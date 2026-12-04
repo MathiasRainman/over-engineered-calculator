@@ -27,7 +27,7 @@ func unreachable(t *testing.T) *Service {
 		t.Fatal(err)
 	}
 	t.Cleanup(pool.Close)
-	return New(pool, bigArith{}, slog.New(slog.DiscardHandler))
+	return New(pool, bigArith{}, defaults{}, slog.New(slog.DiscardHandler))
 }
 
 func TestReadyzWithoutConsumerOrDatabase(t *testing.T) {
@@ -95,7 +95,7 @@ func (c *clock) now() time.Time { return c.t }
 
 func newService(t *testing.T) (*Service, *clock) {
 	t.Helper()
-	s := New(migratedPool(t), bigArith{}, slog.New(slog.DiscardHandler))
+	s := New(migratedPool(t), bigArith{}, defaults{}, slog.New(slog.DiscardHandler))
 	c := &clock{t0}
 	s.SetClock(c.now)
 	return s, c
@@ -240,7 +240,7 @@ func TestCreditArithmeticErrors(t *testing.T) {
 		{fmt.Errorf("%w: out of range", ErrArithmetic), outcomeRejected},
 		{errors.New("magnitude wasm trapped"), outcomeFailed},
 	} {
-		s := New(pool, failingArith{err: tt.err}, slog.New(slog.DiscardHandler))
+		s := New(pool, failingArith{err: tt.err}, defaults{}, slog.New(slog.DiscardHandler))
 		s.SetClock(func() time.Time { return t0 })
 		attrs, data := event("u9", "42") // exact: the bonus is doubled with Mul
 		if got, err := s.credit(context.Background(), attrs, data); got != tt.want || !errors.Is(err, tt.err) {

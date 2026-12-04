@@ -16,7 +16,13 @@ import (
 	"github.com/MathiasRainman/over-engineered-calculator/internal/platform/auth"
 	"github.com/MathiasRainman/over-engineered-calculator/internal/platform/auth/authtest"
 	"github.com/MathiasRainman/over-engineered-calculator/internal/platform/logging"
+	"github.com/MathiasRainman/over-engineered-calculator/internal/platform/settings"
 )
+
+// defaults is a settings source at the catalogue's defaults.
+type defaults struct{}
+
+func (defaults) Snapshot() *settings.Snapshot { return settings.Defaults() }
 
 func TestRoutesWithoutDatabase(t *testing.T) {
 	pool, err := pgxpool.New(context.Background(), "postgres://u:p@127.0.0.1:1/db?connect_timeout=1")
@@ -30,7 +36,7 @@ func TestRoutesWithoutDatabase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := newHandler(game.New(pool, mag, logger), authtest.Start(t).Verifier(t), logger)
+	h := newHandler(game.New(pool, mag, defaults{}, logger), authtest.Start(t).Verifier(t), logger)
 
 	tests := []struct {
 		method, path string

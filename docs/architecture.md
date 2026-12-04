@@ -7,13 +7,13 @@ the reasons are in the [ADRs](adr/README.md).
 
 ## Services
 
-`docker compose up --build` starts five services, Postgres 18.7, the Pub/Sub
+`docker compose up --build` starts six services, Postgres 18.7, the Pub/Sub
 emulator, Keycloak 26.8, and three one-shot containers: `pubsub-setup` creates
-the topics and the subscriptions of history and game, `keycloak-schema` creates the Postgres schema
+the topics and the subscriptions of history, game and deadletter, `keycloak-schema` creates the Postgres schema
 Keycloak keeps its data in (sign-ups survive a restart), `keycloak-setup` sets
-the web client's secret and the demo user `demo` / `demo`, who has the role
-`config-writer`. The gateway is published on `127.0.0.1:8080`, `config` on
-`127.0.0.1:8081` and Keycloak on `127.0.0.1:8180`, loopback only because the
+the web client's secret and the demo user `demo` / `demo`, who has the roles
+`config-writer` and `deadletter-operator`. The gateway is published on `127.0.0.1:8080`, `config` on
+`127.0.0.1:8081`, `deadletter` on `127.0.0.1:8082` and Keycloak on `127.0.0.1:8180`, loopback only because the
 credentials are inline.
 
 | Service | Does | Keeps |
@@ -23,6 +23,7 @@ credentials are inline.
 | `history` | Consumes the events. Lists, gets and clears entries. | Schema `history`: entries and processed event ids. |
 | `game` | Keeps each logged-in player's idle game ([ADR 0008](adr/0008-a-game-service-that-keeps-the-score.md)): settles production, takes presses, purchases and refactors, credits a bonus and achievements for each calculation from its own subscription, ranks a leaderboard. Amounts through `magnitude` as WebAssembly. | Schema `game`: players, owned operators, upgrades, achievements and processed event ids. |
 | `config` | Serves the runtime settings and stores changes; its relay publishes `ConfigChanged`. Not behind the gateway. | Schema `config`: current values, the change log and the outbox. |
+| `deadletter` | Stores the messages history and game gave up on, lists them to an operator and replays one ([ADR 0011](adr/0011-a-dead-letter-service-for-messages-that-cannot-be-consumed.md)); its relay publishes a replay to the topic the message came from. Not behind the gateway. | Schema `deadletter`: the dead letters and the outbox. |
 
 The gateway calls `calculate`, `history` and `game` over HTTP/JSON, each through its
 own contract and generated client ([ADR 0002](adr/0002-contract-first-http-apis-with-generated-code.md)).
@@ -43,8 +44,10 @@ No service imports another's packages.
 4. `history` receives from the subscription `history-calculations`. In one
    transaction it inserts the event id into `history.processed_events` and the
    entry into `history.entries`, then acks. A known event id is acked with no
-   write. A message that cannot be decoded is logged at error level and acked.
-   Any other failure is nacked, and Pub/Sub redelivers it.
+   write. Any other outcome is nacked, and Pub/Sub redelivers it 10 s to
+   10 min later; a message that cannot be decoded is logged at error level as
+   `rejected`. After the fifth delivery Pub/Sub moves it to the dead-letter
+   topic (see [Dead letters](#dead-letters)).
 5. For a logged-in user, `game` receives the same event from
    `game-calculations` and, in one transaction, records the event id, settles
    the player, credits the bonus and any achievement. It acks and nacks as
@@ -85,8 +88,10 @@ values and secrets stay in the environment.
 
 - The catalogue is `internal/platform/settings`: each key with its type, range,
   default and the services that read it. `log_level` (gateway, calculate,
-  history, game) and `calculate.max_length`, `max_depth`, `max_exponent`,
-  `max_factorial` (the limits under [Expressions](../README.md#expressions)).
+  history, game, deadletter), `calculate.max_length`, `max_depth`, `max_exponent`,
+  `max_factorial` (the limits under [Expressions](../README.md#expressions)),
+  and the game's `game.mantissa_places` (gateway, game), `full_rate_seconds`,
+  `away_cap_hours`, `bonus_every_seconds`, `bonus_burst` (see [Game](#game)).
 - `GET /v1/settings` (`api/configapi/openapi.yaml`) answers the snapshot,
   `{"version": n, "settings": {...}, "stored": [...]}` with every key,
   defaults filled in; `stored` names the keys that hold a stored value.
@@ -118,6 +123,42 @@ values and secrets stay in the environment.
 - `precision` stays a request field with its default of 34 in the public
   contract, so it is not a setting.
 
+## Dead letters
+
+[ADR 0011](adr/0011-a-dead-letter-service-for-messages-that-cannot-be-consumed.md).
+A message a consumer cannot handle is not acked and lost; it ends up in
+`deadletter`, where an operator can see and replay it.
+
+- The consumer subscriptions are listed once, as `<subscription>=<topic>`,
+  in `DEAD_LETTER_SOURCES`. In `compose.yaml` one value feeds `pubsub-setup`
+  and `deadletter`, so adding or removing a consumer is one edit there.
+- Each listed subscription (`history-calculations` and `game-calculations`)
+  carries a dead-letter policy:
+  5 delivery attempts, a retry backoff of 10 s to 10 min, then the message
+  goes to `<subscription>-dead`. Each consumer logs `delivery_attempt` on its
+  line. The config subscriptions have no policy.
+- `deadletter` reads one subscription per dead-letter topic,
+  `deadletter-<subscription>-dead`, which has no policy of its own. It stores
+  each message once, keyed by the source subscription and message id, with
+  the source's topic, event id, type, delivery count, publish time and
+  payload, and acks; a
+  failed write is nacked. A redelivery is a no-op.
+- `GET /v1/dead-letters` (`api/deadletterapi/openapi.yaml`) pages through
+  them, newest first, without the payload. `POST /v1/dead-letters/{id}/replay`
+  marks the row replayed and puts its event in the outbox in one transaction
+  (202); a second replay is 409, since a message that fails again comes back
+  as a new row. The relay publishes the replay to the stored topic with the
+  original attributes and data, so a consumer that had handled the event
+  counts it a duplicate. Both need the realm role `deadletter-operator` (401
+  without a token, 403 without the role).
+- Every hour it deletes replayed rows 30 days after the replay and the rest
+  90 days after they arrived.
+- Its log lines carry ids, type, source subscription, outcome and counts;
+  never the payload or the user.
+- Locally, Pub/Sub moves the message after about 90 s of backoff; the
+  emulator forwards like Pub/Sub, with the
+  `CloudPubSubDeadLetterSource*` attributes and a new message id.
+
 ## Game
 
 [ADR 0008](adr/0008-a-game-service-that-keeps-the-score.md). "Carry the One"
@@ -134,7 +175,8 @@ the page only shows and sends.
 - Every read and write locks the player's row, settles production since the
   last settle, then acts, in one transaction. Production runs from the last
   press, purchase or refactor (`active_at`): full rate for 60 s, half rate
-  beyond, nothing from 8 hours on. Reads and calculation events settle but do
+  beyond, nothing from 8 hours on (the defaults of `game.full_rate_seconds`
+  and `game.away_cap_hours`). Reads and calculation events settle but do
   not move `active_at`, so a polling tab goes to half rate like a closed one.
   Settling pays whole milliseconds, so often or rarely pays the same. A clock
   that goes back pays nothing.
@@ -145,12 +187,13 @@ the page only shows and sends.
   times `settle` pays by. The page shows `rate_now` and a note when it is
   halved or stopped.
 - Prices: first price × 1.15^owned, unrounded, in the browser game too
-  (three places below 1000, as `magnitude` prints). Refactor needs the run to have
+  (three places below 1000, as `magnitude` prints, by default). Refactor needs the run to have
   produced 1e6 × 10^refactors; it doubles the multiplier and clears the
   balance, operators and upgrades.
 - Calculation bonus: 30 s of production plus 10 per digit of the result, at
   least 25, ×2 when exact, ×3 with the upgrade "contract". An allowance of
-  one paid bonus every 5 s, saved up to 12, on the consumer's clock
+  one paid bonus every 5 s, saved up to 12 (`game.bonus_every_seconds`,
+  `game.bonus_burst`), on the consumer's clock
   (`bonus_at`); a calculation beyond it pays nothing but still counts. Achievements come
   only from events and are stored once per player. "Show your work" needs an event with 10 or more
   steps; a calculation with more than 32 steps carries none (ADR 0001), so it
@@ -162,6 +205,20 @@ the page only shows and sends.
   `wazero`, one instance behind a mutex; `scripts/wasm.sh` builds it into
   `internal/game/magwasm/magnitude.wasm` (not tracked, embedded), and the
   image builds its own in a Rust stage.
+- Runtime settings: `game` reads its snapshot once per request or event, so
+  a change applies from the next one, without a restart. `game.mantissa_places`
+  (0 to 20, default 3) is the decimal places of every `display`, in the
+  state, the prices and the leaderboard alike; display texts are made on
+  each answer, never stored or parsed back, and every check (a price
+  affordable, a refactor reached) compares the exact amounts. Few places show
+  a price rounded, possibly below what it costs. The timings
+  (`full_rate_seconds` 10 to 600, `away_cap_hours` 1 to 24, so the window
+  always ends before the cap; `bonus_every_seconds` 1 to 60, `bonus_burst`
+  1 to 60) apply to the time a player has not been paid for yet: the next
+  settle pays everything since the last one by the current values, and time
+  already paid is never paid again or taken back. The press allowance, the
+  half rate, the bonus sizes, prices, operators, upgrades and the refactor
+  threshold are fixed: they are the game's economy.
 - The leaderboard ranks lifetime digits produced, non-zero first, then exponent,
   then mantissa, and shows the username from the token. A player the
   consumer created before they opened the game has no username yet and is
@@ -241,7 +298,11 @@ as where exactness was lost.
   (`data-game-mode="server"`): `static/game-server.js` polls `/web/game` every
   2 s, sends presses in batches, and the `/web/game` routes relay to `game`
   with the session's token; the page never computes an amount. Both modes draw
-  through `static/game-kit.js`. Nothing is uploaded at login.
+  through `static/game-kit.js`. Nothing is uploaded at login. The page
+  passes `game.mantissa_places`, from the gateway's own snapshot, as
+  `data-game-places`, so the browser game prints the same places; its
+  timings are its own copies of the defaults and do not follow the game
+  settings, which apply to the server game only.
 - The settings page `/settings` is for users whose token has the realm role
   `config-writer`: the navigation links to it only for them, and anyone else,
   anonymous included, gets 403 on both its routes. The session's user carries
@@ -294,7 +355,8 @@ problem and exits with status 2 when any is wrong. Runtime settings are under
 | `LOG_LEVEL` | all | `info`; the fallback until the runtime `log_level` arrives |
 | `ENVIRONMENT` | all | `local`; a log label only |
 | `CALCULATE_URL`, `HISTORY_URL`, `GAME_URL` | gateway | required |
-| `CONFIG_URL` | gateway, calculate, history, game | required |
+| `CONFIG_URL` | gateway, calculate, history, game, deadletter | required |
+| `DEAD_LETTER_SOURCES` | deadletter | required; `<subscription>=<topic>`, comma separated |
 | `PUBSUB_PROJECT_ID` | all | required |
 | `PUBSUB_EMULATOR_HOST` | all | unset in the cloud |
 | `OIDC_ISSUER_URL`, `OIDC_AUDIENCE` | all | required |
@@ -312,7 +374,7 @@ problem and exits with status 2 when any is wrong. Runtime settings are under
   is ready when Postgres answers; `history` when Postgres answers and its
   consumer runs; `game` likewise; the gateway when
   `calculate`, `history`, `game` and its own Postgres are ready; `config` when
-  Postgres answers. `calculate` stays ready while Pub/Sub is down, and no
+  Postgres answers; `deadletter` when Postgres answers and its consumers run. `calculate` stays ready while Pub/Sub is down, and no
 service's readiness depends on `config` once it has started.
 - Logs are JSON from `log/slog` on stdout with `severity`, `message`,
   `service`, `version`, `environment` and `request_id`. One access line per

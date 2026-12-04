@@ -23,6 +23,7 @@ import (
 	"github.com/MathiasRainman/over-engineered-calculator/internal/game/gamedb"
 	"github.com/MathiasRainman/over-engineered-calculator/internal/platform/auth"
 	"github.com/MathiasRainman/over-engineered-calculator/internal/platform/logging"
+	"github.com/MathiasRainman/over-engineered-calculator/internal/platform/settings"
 )
 
 // Leaderboard sizes.
@@ -37,11 +38,18 @@ const (
 	maxPresses = 1000
 )
 
+// Settings is the source of the current runtime settings, read once per
+// request or event.
+type Settings interface {
+	Snapshot() *settings.Snapshot
+}
+
 // Service serves the game contract and consumes the calculation events.
 type Service struct {
 	pool       *pgxpool.Pool
 	q          *gamedb.Queries
 	ar         Arithmetic
+	settings   Settings
 	logger     *slog.Logger
 	now        func() time.Time
 	subscribed atomic.Bool
@@ -50,10 +58,14 @@ type Service struct {
 var _ gameapi.StrictServerInterface = (*Service)(nil)
 
 // New returns a Service on pool, whose migrations have been applied, with
-// magnitude as ar.
-func New(pool *pgxpool.Pool, ar Arithmetic, logger *slog.Logger) *Service {
-	return &Service{pool: pool, q: gamedb.New(pool), ar: ar, logger: logger, now: time.Now}
+// magnitude as ar, that takes its display places and timings from s.
+func New(pool *pgxpool.Pool, ar Arithmetic, s Settings, logger *slog.Logger) *Service {
+	return &Service{pool: pool, q: gamedb.New(pool), ar: ar, settings: s, logger: logger, now: time.Now}
 }
+
+// rules reads the current runtime settings; call it once per request or
+// event, so all of it uses one snapshot.
+func (s *Service) rules() rules { return rulesFrom(s.settings.Snapshot()) }
 
 // SetClock replaces the clock, for tests.
 func (s *Service) SetClock(now func() time.Time) { s.now = now }
@@ -175,7 +187,7 @@ func (s *Service) GetLeaderboard(ctx context.Context, req gameapi.GetLeaderboard
 	if err != nil {
 		return nil, fmt.Errorf("read leaderboard: %w", err)
 	}
-	c := &calc{ar: s.ar}
+	c := &calc{ar: s.ar, rules: s.rules()}
 	board := gameapi.GetLeaderboard200JSONResponse{Entries: []api.LeaderboardEntry{}}
 	for i, r := range rows {
 		board.Entries = append(board.Entries, api.LeaderboardEntry{
@@ -215,13 +227,14 @@ func (s *Service) GetReadyz(ctx context.Context, _ gameapi.GetReadyzRequestObjec
 // play changes the caller's game and returns its state. The token's
 // preferred_username is kept for the leaderboard.
 func (s *Service) play(ctx context.Context, user auth.User, now time.Time, fn func(c *calc, p *Player) error) (api.GameState, error) {
-	p, achs, err := s.change(ctx, user.ID, user.Name, now, func(_ *gamedb.Queries, c *calc, p *Player) error {
+	r := s.rules()
+	p, achs, err := s.change(ctx, r, user.ID, user.Name, now, func(_ *gamedb.Queries, c *calc, p *Player) error {
 		return fn(c, p)
 	})
 	if err != nil {
 		return api.GameState{}, err
 	}
-	return s.state(p, achs)
+	return s.state(r, p, achs)
 }
 
 func unauthorized(ctx context.Context) gameapi.UnauthorizedApplicationProblemPlusJSONResponse {

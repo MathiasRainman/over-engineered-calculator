@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/MathiasRainman/over-engineered-calculator/api/events"
+	"github.com/MathiasRainman/over-engineered-calculator/internal/platform/settings"
 )
 
 var t0 = time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)
@@ -17,7 +18,7 @@ func newPlayer() *Player {
 	return &Player{UserID: "u1", Multiplier: one, Owned: map[string]int32{}, SettledAt: t0, PressAt: t0, ActiveAt: t0}
 }
 
-func newCalc() *calc { return &calc{ar: bigArith{}} }
+func newCalc() *calc { return &calc{ar: bigArith{}, rules: rulesFrom(settings.Defaults())} }
 
 // is reports whether got equals want = m × 10^e, normalized.
 func is(t *testing.T, what string, got Amount, m float64, e int32) {
@@ -188,7 +189,7 @@ func TestRateNow(t *testing.T) {
 	} {
 		c, p := newCalc(), newPlayer()
 		p.Owned["add"] = 1
-		if got := p.presence(t0.Add(tt.at)); got != tt.presence {
+		if got := c.presence(p, t0.Add(tt.at)); got != tt.presence {
 			t.Errorf("presence at %v = %s, want %s", tt.at, got, tt.presence)
 		}
 		is(t, fmt.Sprint("rate now at ", tt.at), c.rateNow(p, t0.Add(tt.at)), tt.m, tt.e)
@@ -196,26 +197,26 @@ func TestRateNow(t *testing.T) {
 }
 
 func TestBonusAllowance(t *testing.T) {
-	p := newPlayer() // BonusAt is the zero time: a full allowance
+	c, p := newCalc(), newPlayer() // BonusAt is the zero time: a full allowance
 	paid := 0
 	for range 20 {
-		if bonusAllowed(p, t0) {
+		if c.bonusAllowed(p, t0) {
 			paid++
 		}
 	}
 	if paid != bonusBurst {
 		t.Errorf("a burst paid %d, want %d", paid, bonusBurst)
 	}
-	if bonusAllowed(p, t0.Add(4*time.Second)) {
+	if c.bonusAllowed(p, t0.Add(4*time.Second)) {
 		t.Error("paid before 5 s")
 	}
-	if !bonusAllowed(p, t0.Add(5*time.Second)) || bonusAllowed(p, t0.Add(5*time.Second)) {
+	if !c.bonusAllowed(p, t0.Add(5*time.Second)) || c.bonusAllowed(p, t0.Add(5*time.Second)) {
 		t.Error("5 s later: want exactly one")
 	}
 	// A minute or more saves up 12, no more.
 	paid = 0
 	for range 20 {
-		if bonusAllowed(p, t0.Add(time.Hour)) {
+		if c.bonusAllowed(p, t0.Add(time.Hour)) {
 			paid++
 		}
 	}
@@ -224,13 +225,13 @@ func TestBonusAllowance(t *testing.T) {
 	}
 	// A clock that went back pays nothing and keeps BonusAt.
 	at := p.BonusAt
-	if bonusAllowed(p, t0) || !p.BonusAt.Equal(at) {
+	if c.bonusAllowed(p, t0) || !p.BonusAt.Equal(at) {
 		t.Errorf("clock back: BonusAt %v", p.BonusAt)
 	}
 	// One every 5 s for an hour, as a fast hand might: all paid.
 	p = newPlayer()
 	for i := range 720 {
-		if !bonusAllowed(p, t0.Add(time.Duration(i)*bonusEvery)) {
+		if !c.bonusAllowed(p, t0.Add(time.Duration(i)*bonusEvery)) {
 			t.Fatalf("calculation %d at 5 s intervals unpaid", i)
 		}
 	}

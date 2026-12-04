@@ -26,7 +26,7 @@
 <script src="/web/static/game-server.js" defer></script>
 <script src="/web/static/charts.js" defer></script>
 </head>
-<body{{if .User}} data-game-mode="server"{{end}}>
+<body data-game-places="{{.Places}}"{{if .User}} data-game-mode="server"{{end}}>
 {{if eq .Page "settings"}}<a class="skip" href="#settings-page">Skip to the settings</a>{{else}}<a class="skip" href="{{if eq .Page "game"}}#game{{else}}#calculator{{end}}">Skip to the {{if eq .Page "game"}}game{{else}}calculator{{end}}</a>{{end}}
 
 <header class="site-nav">

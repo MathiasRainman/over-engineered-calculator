@@ -171,3 +171,50 @@ part is not decided until a person accepts it.
   a test and a page entry. The boolean kind, `Bool` and the first switch come
   in one change with the feature they switch, so that change shows why the
   kind is needed and how it is used.
+
+## Addition (accepted, 2026-12-04): settings subscriptions come from infrastructure
+
+- **Why.** Creating a subscription is a right on the whole Pub/Sub project.
+  A service that may create and delete its own settings subscription may
+  therefore also read and delete every other subscription, which breaks
+  ADR 0009: each consumer may read only its own subscription. The exception
+  this record gave the config client is withdrawn.
+- **One subscription per service.** Each service that reads settings has one
+  subscription on `config-changed`, named `config-changed-<service>`. It is
+  created by `pubsub-setup` locally and by `deploy/tofu` in the cloud, never
+  by a service. It does not expire, and it keeps an unacknowledged event for
+  10 minutes, since the refetch replaces anything older.
+- **Rights.** A service identity may consume from its own settings
+  subscription and nothing else on `config-changed`. No service identity may
+  create, change or delete a subscription. The project-wide role in
+  `deploy/tofu` goes away.
+- **The client.** It opens the subscription by name and neither creates nor
+  deletes it. A missing subscription stops the start, as a missing topic
+  does. Versions, validation and the refetch are unchanged.
+- **More than one replica.** The replicas of a service share its
+  subscription, so one of them gets each event and applies it at once. The
+  others apply the change at their next refetch, at most 5 minutes later.
+  The refetch is what guarantees that every replica reaches the current
+  version; the event only makes it faster for the replica that receives it.
+  With one replica per service (ADR 0009) every change still arrives at
+  once.
+- **What this replaces above.** "Each replica has its own subscription with
+  an expiry of 24 h" in the decision; the exception in "Changes to the
+  invariants", so the invariant reads again "Services never create Pub/Sub
+  topics or subscriptions", with no exception; and "about seconds" in the
+  consequences, which becomes at most the refetch interval when a service
+  has more than one replica. The alternative "a shared subscription for all
+  replicas" was rejected because the other replicas would never see the
+  event; the refetch answers that, at the cost of the delay.
+- **Alternatives looked at.** A subscription per replica created by
+  infrastructure: every replica gets every event, but replicas need stable
+  names, so Deployments become StatefulSets and scaling becomes an
+  infrastructure change. Per-replica subscriptions in a second cloud project:
+  the calculation subscriptions are out of reach, but services can still
+  delete each other's settings subscriptions and there is a second project
+  to run. No Pub/Sub for settings: no rights at all, but every change waits
+  for a poll.
+- **In the same change as the code.** The invariant in
+  `docs/handbook/rules.md` and its copy in `AGENTS.md`, the client,
+  `pubsub-setup` in `compose.yaml`, `deploy/tofu`, and the tests, which
+  create their own subscription.
