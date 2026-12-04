@@ -1,0 +1,46 @@
+Over-engineered calculator: overview
+Source of overview.svg. [built] solid border, [planned] dashed. "->" is an arrow, ": " its label.
+
+Boxes (built)
+  API client
+  browser
+  gateway: public API and web page, keeps web sessions
+    middleware: request id, access log, recover, 10 s deadline, 64 KiB body limit
+    api: public OpenAPI contract; /v1/calculations /healthz /readyz /docs
+    web: HTML page, htmx; / and /web/...
+  calculate
+    calculate contract: POST /v1/calculations
+    expr: parser, exact decimals
+    outbox relay: polls every 0.5 s
+  history
+    history contract: GET DELETE /v1/calculations
+    consumer: idempotent on event id
+    newest first, keyset cursor
+  game: Carry the One for logged-in players; /v1/game presses, purchases, refactor, leaderboard
+    consumer: bonus and achievements per calculation, idempotent on event id
+    magnitude as wasm, in-process (wazero); its writes go to schema game (no arrow drawn)
+  config: runtime settings, versioned; GET PATCH /v1/settings; outbox relay publishes ConfigChanged;
+          every other service fetches the snapshot and subscribes per replica
+  Pub/Sub: topics calculations, config-changed, emulator locally; CalculationPerformed, ConfigChanged
+  Postgres: one database; schema gateway (sessions, logins); schema calculate (outbox); schema history (entries, processed_events); schema game (players, achievements, processed_events); schema config (settings, changes, outbox)
+  login: Keycloak, accounts, sessions for web, tokens for the API
+  gate: scripts/check.sh, run by the pre-push hook and by CI
+
+Arrows (built)
+  API client -> gateway: REST
+  browser -> gateway: HTML
+  gateway -> calculate: HTTP/JSON: create
+  gateway -> history: HTTP/JSON: list, get, clear
+  gateway -> game: HTTP/JSON: state, press, buy, refactor
+  calculate -> Postgres: outbox row, 1 tx
+  calculate -> Pub/Sub: publish
+  Pub/Sub -> history: at least once
+  history -> Postgres: entry + event id
+  Pub/Sub -> game: at least once
+  config -> Postgres: change + outbox row, 1 tx
+
+Boxes (planned)
+  left:   silly topology: split past reason, to measure the cost
+  left:   cloud deploy: Kubernetes, OpenTofu, deploy from CI
+  right:  dead-letter service: stores failed events, replays them
+  right:  telemetry: OpenTelemetry traces, metrics and logs

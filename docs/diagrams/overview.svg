@@ -1,0 +1,195 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 920" width="1200" height="920" role="img" aria-labelledby="title">
+  <title id="title">Over-engineered calculator: overview</title>
+  <style>
+    svg { --fg: #1f2328; --muted: #6e7781; --accent: #0969da; --line: #57606a; --bg: #ffffff; --pfill: #f6f8fa; }
+    @media (prefers-color-scheme: dark) {
+      svg { --fg: #e6edf3; --muted: #8d96a0; --accent: #4493f8; --line: #9198a1; --bg: #0d1117; --pfill: #161b22; }
+    }
+    text { font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 15px; fill: var(--fg); }
+    .title { font-size: 22px; font-weight: 600; }
+    .h { font-size: 17px; font-weight: 600; }
+    .code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 15px; }
+    .c { text-anchor: middle; }
+    .e { text-anchor: end; }
+    .built { fill: var(--bg); stroke: var(--accent); stroke-width: 2; }
+    .sub { fill: var(--bg); stroke: var(--accent); stroke-width: 1.2; }
+    .group { fill: none; stroke: var(--accent); stroke-width: 2; }
+    .planned { fill: var(--pfill); stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 6 4; }
+    .pt { fill: var(--muted); }
+    .ph { fill: var(--muted); font-size: 16px; font-weight: 600; }
+    .edge { fill: none; stroke: var(--line); stroke-width: 1.6; }
+    .head { fill: var(--line); }
+    .lbg { fill: var(--bg); }
+    .lab { font-size: 15px; fill: var(--fg); }
+  </style>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path class="head" d="M0,0 L10,5 L0,10 z"/>
+    </marker>
+  </defs>
+
+  <!-- Title and legend -->
+  <text class="title" x="40" y="48">Over-engineered calculator: overview</text>
+  <rect class="built" x="940" y="32" width="28" height="18" rx="3"/>
+  <text x="976" y="46">built</text>
+  <rect class="planned" x="1040" y="32" width="28" height="18" rx="3"/>
+  <text class="pt" x="1076" y="46">planned</text>
+
+  <!-- Clients -->
+  <rect class="built" x="440" y="72" width="140" height="56" rx="6"/>
+  <text class="h c" x="510" y="106">API client</text>
+  <rect class="built" x="760" y="72" width="140" height="56" rx="6"/>
+  <text class="h c" x="830" y="106">browser</text>
+
+  <!-- gateway -->
+  <rect class="group" x="260" y="168" width="680" height="176" rx="10"/>
+  <text class="h" x="280" y="194">gateway</text>
+  <text class="pt" x="355" y="194">· public API and web page · keeps web sessions</text>
+  <rect class="sub" x="268" y="206" width="664" height="40" rx="4"/>
+  <text class="c" x="600" y="231">request id · access log · recover · 10 s deadline · 64 KiB body limit</text>
+  <rect class="sub" x="268" y="254" width="420" height="78" rx="4"/>
+  <text class="h c" x="478" y="276">api</text>
+  <text class="c" x="478" y="297">public OpenAPI contract</text>
+  <text class="code c" x="478" y="319" style="font-size:13px">/v1/calculations /v1/game /healthz /readyz /docs</text>
+  <rect class="sub" x="700" y="254" width="232" height="78" rx="4"/>
+  <text class="h c" x="816" y="276">web</text>
+  <text class="c" x="816" y="297">HTML page · htmx</text>
+  <text class="code c" x="816" y="319">/  /web/…</text>
+
+  <!-- calculate -->
+  <rect class="group" x="260" y="400" width="300" height="196" rx="10"/>
+  <text class="h" x="280" y="426">calculate</text>
+  <rect class="sub" x="272" y="440" width="276" height="44" rx="4"/>
+  <text class="c" x="410" y="458">calculate contract</text>
+  <text class="code c" x="410" y="477">POST /v1/calculations</text>
+  <rect class="sub" x="272" y="494" width="276" height="44" rx="4"/>
+  <text class="c" x="410" y="521"><tspan class="code">expr</tspan> · parser, exact decimals</text>
+  <rect class="sub" x="272" y="548" width="276" height="40" rx="4"/>
+  <text class="c" x="410" y="573">outbox relay · polls every 0.5 s</text>
+
+  <!-- history -->
+  <rect class="group" x="640" y="400" width="300" height="196" rx="10"/>
+  <text class="h" x="660" y="426">history</text>
+  <rect class="sub" x="652" y="440" width="276" height="44" rx="4"/>
+  <text class="c" x="790" y="458">history contract</text>
+  <text class="code c" x="790" y="477">GET DELETE /v1/calculations</text>
+  <rect class="sub" x="652" y="494" width="276" height="44" rx="4"/>
+  <text class="c" x="790" y="521">consumer · idempotent on event id</text>
+  <rect class="sub" x="652" y="548" width="276" height="40" rx="4"/>
+  <text class="c" x="790" y="573">newest first, keyset cursor</text>
+
+  <!-- Pub/Sub -->
+  <rect class="built" x="440" y="620" width="320" height="76" rx="6"/>
+  <text class="h c" x="600" y="645">Pub/Sub · emulator</text>
+  <text class="c" x="600" y="666">topics calculations, config-changed</text>
+  <text class="code c" x="600" y="686" style="font-size:13px">CalculationPerformed, ConfigChanged</text>
+
+  <!-- Postgres -->
+  <rect class="built" x="260" y="722" width="680" height="102" rx="6"/>
+  <text class="h c" x="600" y="746">Postgres · one database</text>
+  <text class="c" x="330" y="770" style="font-size:14px">schema gateway</text>
+  <text class="code c" x="330" y="790" style="font-size:11px">sessions, logins</text>
+  <text class="c" x="452" y="770" style="font-size:14px">schema calculate</text>
+  <text class="code c" x="452" y="790" style="font-size:11px">outbox</text>
+  <text class="c" x="582" y="770" style="font-size:14px">schema history</text>
+  <text class="code c" x="582" y="790" style="font-size:11px">entries,</text>
+  <text class="code c" x="582" y="808" style="font-size:11px">processed_events</text>
+  <text class="c" x="722" y="770" style="font-size:14px">schema game</text>
+  <text class="code c" x="722" y="790" style="font-size:11px">players, achievements,</text>
+  <text class="code c" x="722" y="808" style="font-size:11px">processed_events</text>
+  <text class="c" x="866" y="770" style="font-size:14px">schema config</text>
+  <text class="code c" x="866" y="790" style="font-size:11px">settings, changes,</text>
+  <text class="code c" x="866" y="808" style="font-size:11px">outbox</text>
+
+  <!-- Gate -->
+  <rect class="built" x="260" y="848" width="680" height="54" rx="6"/>
+  <text class="h c" x="600" y="870">gate: <tspan class="code">scripts/check.sh</tspan></text>
+  <text class="c" x="600" y="892">run by the pre-push hook and by CI</text>
+
+  <!-- Edges -->
+  <path class="edge" d="M510,128 V166" marker-end="url(#a)"/>
+  <rect class="lbg" x="515" y="137" width="46" height="20"/>
+  <text class="lab" x="518" y="152">REST</text>
+  <path class="edge" d="M830,128 V166" marker-end="url(#a)"/>
+  <rect class="lbg" x="835" y="137" width="48" height="20"/>
+  <text class="lab" x="838" y="152">HTML</text>
+
+  <path class="edge" d="M410,344 V398" marker-end="url(#a)"/>
+  <rect class="lbg" x="415" y="362" width="142" height="20"/>
+  <text class="lab" x="418" y="377">HTTP/JSON: create</text>
+  <path class="edge" d="M790,344 V398" marker-end="url(#a)"/>
+  <rect class="lbg" x="590" y="362" width="194" height="20"/>
+  <text class="lab e" x="782" y="377">HTTP/JSON: list, get, clear</text>
+
+  <path class="edge" d="M420,596 V656 H438" marker-end="url(#a)"/>
+  <rect class="lbg" x="425" y="606" width="56" height="20"/>
+  <text class="lab" x="428" y="621">publish</text>
+  <path class="edge" d="M762,656 H780 V598" marker-end="url(#a)"/>
+  <rect class="lbg" x="785" y="606" width="100" height="20"/>
+  <text class="lab" x="788" y="621">at least once</text>
+
+  <path class="edge" d="M300,596 V720" marker-end="url(#a)"/>
+  <rect class="lbg" x="305" y="676" width="110" height="20"/>
+  <text class="lab" x="308" y="691">outbox row, 1 tx</text>
+  <path class="edge" d="M900,596 V720" marker-end="url(#a)"/>
+  <rect class="lbg" x="788" y="676" width="108" height="20"/>
+  <text class="lab e" x="894" y="691">entry + event id</text>
+
+  <!-- Login, built; planned, left -->
+  <rect class="built" x="40" y="168" width="190" height="120" rx="6"/>
+  <text class="h c" x="135" y="194">login</text>
+  <text class="pt c" x="135" y="220">Keycloak, accounts,</text>
+  <text class="pt c" x="135" y="242">sessions for web,</text>
+  <text class="pt c" x="135" y="264">tokens for the API</text>
+
+  <!-- game, built, left (ADR 0008) -->
+  <rect class="built" x="40" y="312" width="190" height="140" rx="6"/>
+  <text class="h c" x="135" y="338">game</text>
+  <text class="pt c" x="135" y="362">Carry the One, kept</text>
+  <text class="pt c" x="135" y="384">per logged-in player</text>
+  <text class="pt c" x="135" y="408"><tspan class="code">magnitude</tspan> as wasm</text>
+  <text class="pt c" x="135" y="432">bonus per calculation</text>
+  <path class="edge" d="M258,300 H200 V310" marker-end="url(#a)"/>
+  <rect class="lbg" x="88" y="291" width="108" height="19"/>
+  <text class="lab e" x="194" y="305">HTTP/JSON: play</text>
+  <path class="edge" d="M438,640 H245 V440 H232" marker-end="url(#a)"/>
+  <rect class="lbg" x="234" y="466" width="20" height="102"/>
+  <text class="lab" transform="translate(239,470) rotate(90)">at least once</text>
+
+  <rect class="planned" x="40" y="476" width="190" height="120" rx="6"/>
+  <text class="ph c" x="135" y="502">silly topology</text>
+  <text class="pt c" x="135" y="528">split past reason,</text>
+  <text class="pt c" x="135" y="550">to measure the cost</text>
+
+  <rect class="planned" x="40" y="722" width="190" height="84" rx="6"/>
+  <text class="ph c" x="135" y="748">cloud deploy</text>
+  <text class="pt c" x="135" y="772">Kubernetes, OpenTofu,</text>
+  <text class="pt c" x="135" y="794">deploy from CI</text>
+
+  <!-- config, built, right -->
+  <rect class="built" x="970" y="168" width="190" height="204" rx="6"/>
+  <text class="h c" x="1065" y="194">config</text>
+  <text class="pt c" x="1065" y="218">runtime settings,</text>
+  <text class="pt c" x="1065" y="238">versioned</text>
+  <text class="code c" x="1065" y="262" style="font-size:12px">GET PATCH /v1/settings</text>
+  <text class="pt c" x="1065" y="286">relay publishes</text>
+  <text class="code c" x="1065" y="306" style="font-size:13px">ConfigChanged</text>
+  <text class="pt c" x="1065" y="328">read by every service,</text>
+  <text class="pt c" x="1065" y="346">each replica with its</text>
+  <text class="pt c" x="1065" y="364">own subscription</text>
+  <path class="edge" d="M970,340 H955 V764 H942" marker-end="url(#a)"/>
+  <rect class="lbg" x="944" y="440" width="22" height="196"/>
+  <text class="lab" transform="translate(950,446) rotate(90)">change + outbox row, 1 tx</text>
+
+  <!-- Planned, right -->
+
+  <rect class="planned" x="970" y="476" width="190" height="120" rx="6"/>
+  <text class="ph c" x="1065" y="502">dead-letter service</text>
+  <text class="pt c" x="1065" y="528">stores failed events,</text>
+  <text class="pt c" x="1065" y="550">replays them</text>
+
+  <rect class="planned" x="970" y="722" width="190" height="84" rx="6"/>
+  <text class="ph c" x="1065" y="748">telemetry</text>
+  <text class="pt c" x="1065" y="772">OpenTelemetry traces,</text>
+  <text class="pt c" x="1065" y="794">metrics and logs</text>
+</svg>

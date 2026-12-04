@@ -1,0 +1,56 @@
+# Architecture: planned
+
+What is not built yet. What is built is in [architecture.md](architecture.md). Each part
+gets its ADR in the change that builds it. **decided** means an ADR says how;
+**planned** means decided in outline; **open** means not decided, with a best
+guess.
+
+## Game service
+
+- **planned**: pruning old rows of `game.processed_events`.
+
+## `magnituded`
+
+**planned.** A gRPC server around the crate in `magnitude/`. `calculate` may
+ask it to format a very large result with a suffix, for display only.
+
+- **decided**: `game` does not go through `magnituded`. It runs the crate
+  in-process as WebAssembly, see
+  [ADR 0008](adr/0008-a-game-service-that-keeps-the-score.md).
+
+## Config service
+
+- **planned**: feature switches, once there is a feature to switch; proposed
+  in [ADR 0010](adr/0010-a-config-service-and-one-way-for-settings-to-reach-services.md#addition-proposed-feature-switches).
+
+## Dead-letter service
+
+**planned.** Every subscription gets a dead-letter topic and a maximum number
+of delivery attempts. A message that can never succeed goes there at once
+instead of being acked and logged. A `deadletter` service stores each with its
+attributes, subscription, attempts and last error, lists them and replays
+them to the original topic; replay is safe because consumers are idempotent.
+
+- **open**: whether the emulator forwards to dead-letter topics.
+
+## Cloud deploy
+
+**decided**, see [ADR 0009](adr/0009-deploy-to-gke-autopilot-with-opentofu.md);
+not built yet. GKE Autopilot, infrastructure in OpenTofu, deploy from CI
+without key files. One Cloud SQL instance with a role per service that owns
+only its schema. Real Pub/Sub with rights per service. Keycloak in the
+cluster. Secrets in Secret Manager, never in the repository.
+
+- **open**: the domain. A real one is needed, since TLS and login depend on it.
+
+## Telemetry
+
+**planned.** Every service emits OpenTelemetry traces, metrics and logs; trace
+ids join the log lines.
+
+## Other
+
+- **planned**: a `silly` topology, split past reason (best guess: one service
+  per operator), with measured cost in the README.
+- **planned**: pruning old rows of `history.processed_events`.
+- **planned**: failure tests for a relay killed mid-batch and a slow consumer.

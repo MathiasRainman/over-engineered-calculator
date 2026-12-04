@@ -1,0 +1,99 @@
+# 0012. OpenTelemetry in every service, dashboards from the repo
+
+Status: Proposed. Date: 2026-12-03.
+
+## Context
+
+Today a calculation can be followed only by reading logs: `request_id` joins
+the gateway and the services over HTTP, and the event id joins the consumer
+lines. Nothing joins the HTTP request to the outbox row, the message and the
+two consumers. There are no metrics: nobody can see outbox lag, redeliveries
+or the settings version a replica holds. ADR 0009 leaves traces and metrics
+open and says logs already have the shape Cloud Logging reads.
+
+## Decision
+
+- **Traces.** Every service uses the OpenTelemetry Go SDK and exports over
+  OTLP. HTTP servers and clients are instrumented, so one trace runs from the
+  gateway through `calculate`, `history` and `game`. `calculate` adds a
+  `traceparent` column to its outbox (and `config` to its own), filled in the
+  transaction that writes the row. The relay publishes it as the message
+  attribute `traceparent` next to `event_id` and `type`, and the consumers
+  start their span from it. The relay and the consumers start new spans linked
+  to the one in the message, so a slow consumer does not lengthen the request
+  trace. A calculation can then be followed from the page to the history row
+  and the game credit. A message without the attribute starts its own trace.
+- **Metrics.** Few, with fixed label sets:
+  - request rate, errors and duration per service and route pattern (not the
+    path);
+  - `outbox_oldest_age_seconds` and `outbox_rows`, read at each relay poll in
+    `calculate` and `config`;
+  - `consumer_messages_total` by service, subscription and `outcome`
+    (`recorded` or `credited`, `duplicate`, `rejected`, `failed`), and the
+    delivery attempt of each message once ADR 0011 sets a policy, so
+    redeliveries show;
+  - `settings_version` per replica, so a replica that stopped following
+    `config` stands out; the replica is the resource attribute
+    `service.instance.id`, not a label;
+  - `game_wasm_call_duration_seconds` by operation (`add`, `mul`, `format`,
+    and so on).
+- **Logs stay `log/slog` JSON on stdout.** The logging package adds `trace_id`
+  and `span_id` as fixed field names to every line whose context has a span,
+  using the names Cloud Logging reads for trace correlation in the cloud.
+  `request_id` stays. Bodies, tokens and e-mail addresses stay out, in spans
+  and attributes too: spans carry the route, status, event id and outcome, not
+  the expression, the result or the user id.
+- **Locally.** `compose.yaml` gets one container, the Grafana LGTM image
+  (`grafana/otel-lgtm`, pinned by digest): an OpenTelemetry collector with
+  Tempo, Prometheus, Loki and Grafana in one process, one port for OTLP and
+  one for Grafana on loopback. It is the cheapest backend that shows traces,
+  metrics and logs together, with no setup beyond mounting the repo's files.
+  Services get `OTEL_EXPORTER_OTLP_ENDPOINT`; unset, telemetry is off and
+  nothing else changes. Logs reach Loki by the collector reading the
+  containers, not by a second logging path in the code.
+- **In the cloud.** Services export OTLP to a collector in the cluster that
+  sends traces to Cloud Trace and metrics to Cloud Monitoring (managed
+  Prometheus), with Workload Identity as in ADR 0009; logs keep going to
+  Cloud Logging from stdout. Local and cloud differ only in
+  `OTEL_EXPORTER_OTLP_ENDPOINT` and the collector's configuration.
+- **As files.** `deploy/observability/` holds the Grafana dashboards (JSON,
+  provisioned locally) and the alert rules; OpenTofu applies the alert rules
+  in the cloud. First alerts: 5xx rate, `outbox_oldest_age_seconds` over a
+  minute, `failed` outcomes, and those of ADR 0011.
+- **Cost and cardinality.** No user id, event id, expression or path as a
+  metric label; those are allowed in traces and logs, except as above. Traces
+  are sampled at 10 % in the cloud (always when an error is recorded) and 100
+  % locally. Metric labels come from a short list in the shared telemetry
+  package, so a new one is a code change in review. Histograms use the default
+  buckets.
+- **The gate.** `scripts/check.sh` checks that every dashboard and rule file
+  parses, that every metric a dashboard or rule uses is registered in code,
+  that a test makes a calculation and finds one trace through the gateway,
+  `calculate`, the relay, `history` and `game`, and that logs carry
+  `trace_id` inside a span.
+
+## Alternatives
+
+- Logs only, with `request_id`: free, but no outbox or consumer in the same
+  picture.
+- Separate Tempo, Prometheus, Loki and Grafana containers: the same result,
+  four images to pin and wire.
+- Jaeger alone: traces only; no dashboards and no metrics.
+- Cloud-vendor SDKs in the services: the code would differ from local to
+  cloud, against the invariant.
+- Propagate the trace by making the consumer a child of the request: one long
+  trace, but a stuck message would keep it open and distort its duration.
+
+## Consequences
+
+- One trace answers "where did this calculation go"; the dashboards answer
+  "is the system healthy" without reading logs.
+- Every service gains an SDK dependency (one line of reason each), a collector
+  endpoint, a migration for the outbox column in two schemas, and a change
+  to the message attributes that consumers must tolerate when absent.
+- A heavier local stack: the LGTM image is large and uses about a gigabyte of
+  memory, so it sits behind a compose profile and starts only when asked.
+- In the cloud, Cloud Monitoring and Cloud Trace bill by volume; the sampling
+  and the label rules above keep that small, and the README states the
+  measured cost once it has run for a week.
+- Not decided: a service-level objective per route.
