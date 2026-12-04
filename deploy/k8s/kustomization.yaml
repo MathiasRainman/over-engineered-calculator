@@ -17,6 +17,7 @@ resources:
   - game.yaml
   - config.yaml
   - deadletter.yaml
+  - collector.yaml
   - keycloak.yaml
   - keycloak-setup.yaml
   - ingress.yaml
@@ -42,6 +43,11 @@ configMapGenerator:
       # Pods use the public issuer too, so OIDC_DISCOVERY_URL stays unset.
       - OIDC_ISSUER_URL=https://AUTH_HOST/realms/calculator
       - PUBSUB_PROJECT_ID=PROJECT_ID
+      # Telemetry goes to the collector (ADR 0012); 10 % of new traces are kept.
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://collector:4318
+      - OTEL_TRACES_SAMPLER_ARG=0.1
+      # Log lines name their trace projects/<id>/traces/<trace id>, which Cloud Logging links.
+      - LOG_TRACE_PROJECT=PROJECT_ID
   # A copy of keycloak/realm.json: kustomize reads no file outside this directory.
   - name: keycloak-realm
     files:
@@ -56,6 +62,7 @@ replacements:
       - select: {kind: Deployment}
         reject:
           - name: keycloak
+          - name: collector
         fieldPaths:
           - spec.template.spec.containers.[name=app].image
         options: {delimiter: "/", index: 0}
@@ -64,6 +71,7 @@ replacements:
       - select: {kind: Deployment}
         reject:
           - name: keycloak
+          - name: collector
         fieldPaths:
           - spec.template.spec.containers.[name=app].image
         options: {delimiter: ":", index: 1}
@@ -72,6 +80,7 @@ replacements:
       - select: {kind: ConfigMap, name: services}
         fieldPaths:
           - data.PUBSUB_PROJECT_ID
+          - data.LOG_TRACE_PROJECT
   - source: {kind: ConfigMap, name: params, fieldPath: data.AUTH_HOST}
     targets:
       - select: {kind: ConfigMap, name: services}

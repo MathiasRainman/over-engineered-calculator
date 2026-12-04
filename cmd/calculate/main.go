@@ -42,7 +42,7 @@ func main() {
 	cfg, err := loadConfig(os.LookupEnv)
 	cfg.level = new(slog.LevelVar)
 	cfg.level.Set(cfg.LogLevel)
-	opts := logging.Options{Level: cfg.level, Service: serviceName, Version: process.Version(buildVersion), Environment: cfg.Environment}
+	opts := logging.Options{Level: cfg.level, Service: serviceName, Version: process.Version(buildVersion), Environment: cfg.Environment, TraceProject: cfg.LogTraceProject}
 	os.Exit(process.Start(opts, cfg.Telemetry, err, func(ctx context.Context, logger *slog.Logger) error {
 		return run(ctx, cfg, logger, nil)
 	}))
