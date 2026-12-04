@@ -2,8 +2,8 @@
 
 OpenTofu code for every Google Cloud resource of the system, as decided in
 [ADR 0009](../../docs/adr/0009-deploy-to-gke-autopilot-with-opentofu.md).
-The Kubernetes Deployments, Services and the Gateway are not here, and
-`deploy/k8s` is not written yet.
+The Kubernetes Deployments, Services and the Gateway are not here; they are
+in [`deploy/k8s`](../k8s/README.md).
 
 ## What it creates
 
@@ -115,16 +115,17 @@ tofu plan -out=plan
 tofu apply plan
 ```
 
-This code has not been applied yet, so the two notes below are expectations,
-not measurements:
+This code has been applied once, to one project:
 
-- A first apply should take roughly 20 minutes. That is an estimate from the
-  usual creation times of a Cloud SQL instance and an Autopilot cluster.
+- A first apply takes roughly 20 minutes; the Cloud SQL instance and the
+  Autopilot cluster take most of it.
 - The Kubernetes provider is configured from the cluster that the same apply
-  creates (`providers.tf`). If the plan fails because the cluster does not
-  exist yet, create it first with
-  `tofu apply -target=google_container_cluster.main`, then run the full
-  apply. This fallback is untested here.
+  creates (`providers.tf`), so its resources wait for the cluster.
+
+Without a domain: create the address first with
+`tofu apply -target=google_compute_global_address.ingress`, then set `domain`
+to `<address with dashes>.sslip.io`, for example `34-117-108-151.sslip.io`.
+The two names then resolve to the address with no DNS records.
 
 Then point DNS at the address:
 
@@ -134,7 +135,7 @@ tofu output ingress_address
 
 Create A records for `calc.<domain>` and `auth.<domain>` with that address.
 Google issues the certificate only after both names resolve to it and the
-Gateway serves them (its manifest is not written yet). That can take up to an hour.
+Gateway serves them. That took about ten minutes here; it can take up to an hour.
 
 Other outputs: `registry` (where to push images), `cluster_name` and
 `cluster_location` (for `gcloud container clusters get-credentials`),
@@ -144,7 +145,7 @@ Other outputs: `registry` (where to push images), `cluster_name` and
 ## Destroy
 
 ```sh
-kubectl delete -k deploy/k8s      # once it exists; first, so the load balancer lets go of the address
+kubectl delete -k deploy/k8s      # first, so the load balancer lets go of the address
 cd deploy/tofu
 tofu destroy
 ```

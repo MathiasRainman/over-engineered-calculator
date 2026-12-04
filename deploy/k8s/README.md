@@ -1,0 +1,61 @@
+# deploy/k8s
+
+The Kubernetes manifests of the system on GKE Autopilot, as decided in
+[ADR 0009](../../docs/adr/0009-deploy-to-gke-autopilot-with-opentofu.md).
+Run `deploy/tofu` first: it creates the namespace, the Secrets, the service
+accounts, the address and the certificate map these manifests use.
+
+Everything that differs per installation is in `params.env`: project, image
+registry, image tag and the two host names. `kustomization.yaml` copies the
+values into the manifests.
+
+`keycloak/realm.json` is a copy of the one at the repository root, because
+kustomize reads no file outside this directory. Change both together.
+
+## Build and push the images
+
+One image per service, from the root of the repository:
+
+```sh
+REGISTRY=europe-north1-docker.pkg.dev/oec-mathias-test/calculator
+gcloud auth configure-docker europe-north1-docker.pkg.dev
+for service in gateway calculate history game config deadletter; do
+  docker buildx build --platform linux/amd64 --build-arg CMD=$service \
+    --build-arg VERSION=demo -t $REGISTRY/$service:demo --push .
+done
+```
+
+## Apply
+
+```sh
+gcloud container clusters get-credentials calculator \
+  --region europe-north1 --project oec-mathias-test
+kubectl -n calculator delete job keycloak-setup --ignore-not-found
+kubectl apply -k deploy/k8s
+```
+
+A Job cannot be changed in place, so the old `keycloak-setup` is deleted
+first. Running it again is harmless.
+
+## Watch it come up
+
+```sh
+kubectl -n calculator get pods --watch
+kubectl -n calculator logs job/keycloak-setup --follow
+kubectl -n calculator describe gateway calculator
+```
+
+Keycloak takes a few minutes on its first start. The other services restart
+until Keycloak and `config` answer. The certificate is issued once both host
+names resolve to the address; until then HTTPS fails.
+
+`config` and `deadletter` are not public. Reach them with
+`kubectl -n calculator port-forward svc/config 8081:8080`.
+
+## Delete
+
+```sh
+kubectl delete -k deploy/k8s
+```
+
+Do this before `tofu destroy`, so the load balancer lets go of the address.

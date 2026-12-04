@@ -2,9 +2,6 @@
 -- to this file or to a password. Safe to run again.
 \set ON_ERROR_STOP on
 
--- postgres creates the roles, and so may SET ROLE to them; CREATE SCHEMA
--- ... AUTHORIZATION and CREATE DATABASE ... OWNER need that.
-SET createrole_self_grant = 'set, inherit';
 
 -- One login role per service and one for Keycloak. They are not members of
 -- cloudsqlsuperuser and cannot create roles or databases.
@@ -12,6 +9,8 @@ SET createrole_self_grant = 'set, inherit';
 SELECT 'CREATE ROLE ${role} LOGIN' WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '${role}') \gexec
 \getenv password_${role} PASSWORD_${upper(role)}
 ALTER ROLE ${role} WITH LOGIN NOCREATEDB NOCREATEROLE PASSWORD :'password_${role}';
+-- CREATE SCHEMA ... AUTHORIZATION and CREATE DATABASE ... OWNER need SET ROLE.
+GRANT ${role} TO CURRENT_USER WITH SET TRUE;
 %{ endfor ~}
 
 SELECT 'CREATE DATABASE calculator' WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'calculator') \gexec
