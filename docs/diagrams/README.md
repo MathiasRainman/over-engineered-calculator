@@ -11,6 +11,8 @@ source; change both together.
 | [calculate-request.md](calculate-request.md) | One calculation: the request, then the event from outbox to history. |
 | [data-model.md](data-model.md) | The tables, by schema. |
 
-Conventions: Mermaid 11, no colours set, so both themes read the same. Every
-edge has a label. Each file has a status line, at most two diagrams, except data-model.md, which has one per schema and a few
-lines of notes. Diagrams change in the same change as the code.
+Conventions: Mermaid 11, with no colours set, so the diagrams read the same in
+light and dark themes. Every edge has a label. Each file starts with a status
+line and has at most two diagrams. The exception is data-model.md, which has
+one diagram per schema and a few lines of notes. Diagrams change in the same
+change as the code.

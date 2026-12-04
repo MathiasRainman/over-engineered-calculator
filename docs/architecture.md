@@ -10,11 +10,14 @@ the reasons are in the [ADRs](adr/README.md).
 `docker compose up --build` starts six services, Postgres 18.7, the Pub/Sub
 emulator, Keycloak 26.8, and three one-shot containers: `pubsub-setup` creates
 the topics and the subscriptions of history, game and deadletter, `keycloak-schema` creates the Postgres schema
-Keycloak keeps its data in (sign-ups survive a restart), `keycloak-setup` sets
-the web client's secret and the demo user `demo` / `demo`, who has the roles
-`config-writer` and `deadletter-operator`. The gateway is published on `127.0.0.1:8080`, `config` on
-`127.0.0.1:8081`, `deadletter` on `127.0.0.1:8082` and Keycloak on `127.0.0.1:8180`, loopback only because the
-credentials are inline.
+where Keycloak stores its data, so sign-ups survive a restart, and
+`keycloak-setup` sets the web client's secret and the demo user `demo` /
+`demo`, who has the roles `config-writer` and `deadletter-operator`. The
+gateway is published on `127.0.0.1:8080`, `config` on `127.0.0.1:8081`,
+`deadletter` on `127.0.0.1:8082` and Keycloak on `127.0.0.1:8180`. The ports
+are published on 127.0.0.1 only: the local passwords are written in
+`compose.yaml` for anyone to read, so nothing should be reachable from
+another machine.
 
 | Service | Does | Keeps |
 | --- | --- | --- |
@@ -63,10 +66,11 @@ within a second.
 - `POST /v1/calculations` returns 201 with the result and a `Location`.
 - `GET /v1/calculations/{id}` right after can be a 404. Its detail says the
   calculation may not be recorded yet; a client retries.
-- The list sorts by calculation time, not arrival. An entry that arrives late
-  can be missed by a client paging through at that moment.
+- The list is ordered by when the calculation was made, not by when its event
+  arrived. A client that is paging through the list can miss an entry whose
+  event arrives after the client has passed that position.
 - `DELETE /v1/calculations` clears what has arrived. An event still in flight
-  lands after the clear. Processed event ids survive a clear, so a redelivered
+  is stored after the clear, so its entry appears later. Processed event ids survive a clear, so a redelivered
   event never brings a cleared entry back.
 - The web page shows the result at once and adds it to the top of the shown
   history from the same response. A reload shows what `history` has stored.
@@ -86,12 +90,14 @@ What happens when a part is down:
 Settings that may change while a service runs live in `config`; bootstrap
 values and secrets stay in the environment.
 
-- The catalogue is `internal/platform/settings`: each key with its type, range,
-  default and the services that read it. `log_level` (gateway, calculate,
-  history, game, deadletter), `calculate.max_length`, `max_depth`, `max_exponent`,
-  `max_factorial` (the limits under [Expressions](../README.md#expressions)),
-  and the game's `game.mantissa_places` (gateway, game), `full_rate_seconds`,
-  `away_cap_hours`, `bonus_every_seconds`, `bonus_burst` (see [Game](#game)).
+- The catalogue is `internal/platform/settings`. It lists each key with its
+  type, range, default and the services that read it. The keys are `log_level`
+  (read by gateway, calculate, history, game and deadletter),
+  `calculate.max_length`, `max_depth`, `max_exponent` and `max_factorial`,
+  the limits listed under [Expressions](../README.md#expressions), and the
+  game's `game.mantissa_places` (read by gateway and game),
+  `full_rate_seconds`, `away_cap_hours`, `bonus_every_seconds` and
+  `bonus_burst` (see [Game](#game)).
 - `GET /v1/settings` (`api/configapi/openapi.yaml`) answers the snapshot,
   `{"version": n, "settings": {...}, "stored": [...]}` with every key,
   defaults filled in; `stored` names the keys that hold a stored value.
@@ -102,26 +108,28 @@ values and secrets stay in the environment.
   the realm role `config-writer` (401 without a token, 403 without the role)
   and a value the catalogue accepts (400 naming each bad key). `null` as a
   value unsets the key: its row goes and it follows the catalogue's default
-  again. In one transaction it locks the change log, stores the change as the
-  next version with the user id (an unset as `null`), updates or deletes the
-  current values and puts a `ConfigChanged` with the whole snapshot in the
-  outbox. Its relay publishes to `config-changed` like `calculate`'s.
+  again. A change runs in one transaction. It locks the change log, stores the
+  change as the next version with the user id (an unset is stored as `null`),
+  updates or deletes the current values, and writes a `ConfigChanged` event
+  with the whole snapshot to the outbox. The relay in `config` publishes it to
+  `config-changed`, as the relay in `calculate` does for its events.
 - The gateway's page `/settings` lets a user with `config-writer` do the same
   in a browser (see [Web page](#web-page)); it calls `config` over its
   contract with the session's token, and `config` checks the role again.
 - Every other service uses the client in `internal/platform/settings`. At
   start it creates its own subscription `config-changed-<service>-<random>`
-  with a 24 h expiry, then fetches the snapshot, retrying for 30 s; without an
-  answer, or with a value the catalogue refuses, the replica exits. While
-  running it applies a newer version from an event, refetches every 5 min in
-  case an event was lost, keeps the last good snapshot when config is down or
-  sends a bad value (logged once), and deletes its subscription on shutdown.
-  Code reads `Snapshot()` on each use.
+  with a 24 h expiry. It then fetches the snapshot, retrying for 30 s. If
+  there is no answer, or the catalogue refuses a value, the replica exits.
+  While running, it applies a newer version when an event brings one, and it
+  refetches every 5 min in case an event was lost. If `config` is down or
+  sends a bad value, it keeps the last good snapshot and logs the problem
+  once. On shutdown it deletes its subscription. Code reads `Snapshot()` on
+  each use.
 - `LOG_LEVEL` from the environment is the level until the first snapshot
   arrives; from then on `log_level` sets it. `config` itself logs at
   `LOG_LEVEL`.
-- `precision` stays a request field with its default of 34 in the public
-  contract, so it is not a setting.
+- `precision` is not a setting. It stays a request field in the public
+  contract, with a default of 34.
 
 ## Dead letters
 
@@ -172,36 +180,39 @@ the page only shows and sends.
   (1 to 100, default 10). A purchase or refactor the state does not allow is
   a 409; an unknown id is a 400. Contract: `api/gameapi/openapi.yaml`, the
   public one carries the same paths.
-- Every read and write locks the player's row, settles production since the
-  last settle, then acts, in one transaction. Production runs from the last
-  press, purchase or refactor (`active_at`): full rate for 60 s, half rate
-  beyond, nothing from 8 hours on (the defaults of `game.full_rate_seconds`
-  and `game.away_cap_hours`). Reads and calculation events settle but do
-  not move `active_at`, so a polling tab goes to half rate like a closed one.
-  Settling pays whole milliseconds, so often or rarely pays the same. A clock
-  that goes back pays nothing.
-- Presses: an allowance of 20 a second, saved up for at most 10 s; a batch
-  beyond it is accepted in part.
-- The state carries `rate` (full) and `rate_now` with `presence` (`active`,
-  `idle`, `away`): the rate that applies at the settle time, from the same
-  times `settle` pays by. The page shows `rate_now` and a note when it is
-  halved or stopped.
-- Prices: first price × 1.15^owned, unrounded, in the browser game too
-  (three places below 1000, as `magnitude` prints, by default). Refactor needs the run to have
-  produced 1e6 × 10^refactors; it doubles the multiplier and clears the
-  balance, operators and upgrades.
-- Calculation bonus: 30 s of production plus 10 per digit of the result, at
-  least 25, ×2 when exact, ×3 with the upgrade "contract". An allowance of
-  one paid bonus every 5 s, saved up to 12 (`game.bonus_every_seconds`,
-  `game.bonus_burst`), on the consumer's clock
-  (`bonus_at`); a calculation beyond it pays nothing but still counts. Achievements come
-  only from events and are stored once per player. "Show your work" needs an event with 10 or more
-  steps; a calculation with more than 32 steps carries none (ADR 0001), so it
-  does not count.
+- Every read and write is one transaction. It locks the player's row, pays out
+  the production since the last settle, then acts. How much is paid depends on
+  `active_at`, the time of the last press, purchase or refactor. For 60 s after
+  it the rate is full, after that it is half, and from 8 hours on it is zero.
+  These are the defaults of `game.full_rate_seconds` and
+  `game.away_cap_hours`. Reads and calculation events settle too but leave
+  `active_at` alone, so a tab that only polls drops to half rate, like a
+  closed one. Settling pays whole milliseconds, so settling often or rarely
+  pays the same total. If the clock goes back, nothing is paid.
+- Presses are limited to 20 a second. Unused allowance builds up for at most
+  10 s. A batch over the limit is accepted in part.
+- The state has `rate` (the full rate), and `rate_now` with `presence`
+  (`active`, `idle` or `away`). `rate_now` is the rate that applies at the
+  settle time, worked out from the same times that `settle` uses to pay. The
+  page shows `rate_now`, with a note when it is halved or stopped.
+- A price is the first price × 1.15^owned. It is not rounded, in the browser
+  game too; by default it is shown to three places below 1000, as `magnitude`
+  prints it. A refactor needs the current run to have produced
+  1e6 × 10^refactors. It doubles the multiplier and clears the balance,
+  operators and upgrades.
+- A calculation pays a bonus of 30 s of production plus 10 per digit of the
+  result, with a minimum of 25. It is doubled when the result is exact and
+  tripled with the upgrade "contract". Bonuses are limited to one every 5 s,
+  with up to 12 saved up (`game.bonus_every_seconds`, `game.bonus_burst`),
+  measured on the consumer's clock (`bonus_at`). A calculation over the limit
+  pays no bonus but still counts. Achievements come only from events and are
+  stored once per player. "Show your work" needs an event with 10 or more
+  steps. A calculation with more than 32 steps carries no steps (ADR 0001),
+  so it never earns it.
 - Amounts are `magnitude` values: `{"mantissa", "exponent", "display"}` in
-  the contract, two columns in the database (CHECKed non-negative). No
-  `float64` arithmetic in Go; a test in `internal/game` type-checks the
-  package to keep it so. The crate runs in-process as WebAssembly under
+  the contract, two columns in the database (a CHECK constraint keeps them
+  non-negative). There is no `float64` arithmetic in Go; a test in
+  `internal/game` type-checks the package and fails if it finds any. The crate runs in-process as WebAssembly under
   `wazero`, one instance behind a mutex; `scripts/wasm.sh` builds it into
   `internal/game/magwasm/magnitude.wasm` (not tracked, embedded), and the
   image builds its own in a Rust stage.
@@ -219,10 +230,10 @@ the page only shows and sends.
   already paid is never paid again or taken back. The press allowance, the
   half rate, the bonus sizes, prices, operators, upgrades and the refactor
   threshold are fixed: they are the game's economy.
-- The leaderboard ranks lifetime digits produced, non-zero first, then exponent,
-  then mantissa, and shows the username from the token. A player the
-  consumer created before they opened the game has no username yet and is
-  not listed.
+- The leaderboard ranks players by their lifetime total of digits produced: non-zero totals
+  first, then by exponent, then by mantissa. It shows the username from the
+  token. The consumer can create a player, on a calculation event, before that
+  person opens the game. Such a player has no username yet and is not listed.
 
 ## API
 
@@ -235,10 +246,11 @@ the page only shows and sends.
   `calculator-api`, expiry) and the gateway forwards it. Calculating works
   without one; the history routes answer 401 and show only the caller's
   entries. A bad token is a 401 everywhere. `scripts/token.sh` prints a demo
-  token. `go-oidc` and `x/oauth2` do the protocol so no JWT or OAuth code is
-  hand-written; `go-jose` only signs tokens in tests.
-- Internal contracts use the same paths and bodies for their operations, so the
-  gateway passes 4xx problems through unchanged and adds nothing.
+  token. The libraries `go-oidc` and `x/oauth2` handle the protocol, so no JWT
+  or OAuth code is written by hand; `go-jose` only signs tokens in tests.
+- Internal contracts use the same paths and bodies as the public one for their
+  operations, so the gateway can pass a service's 4xx problem to the client
+  unchanged.
 - Results are decimal strings, never JSON numbers.
 - Bodies are checked strictly before decoding, by the gateway and by
   `calculate`: another media type is a 415; unknown members, trailing data or a
@@ -260,8 +272,8 @@ I/O and no global state; only `calculate` uses it. The syntax tree prints back
 in a canonical form, returned as `canonical`. The evaluator records each
 operation, function call and constant as a step (its canonical text, its value
 rounded to the precision, and whether that value is exact), returned as
-`steps`; more than 32 steps are dropped together. Scientific functions are part of
-the one engine; there is no second mode. The grammar and measured time bounds
+`steps`. If there are more than 32 steps, none are returned. Scientific
+functions are part of the one engine; there is no second mode. The grammar and measured time bounds
 are in `internal/expr/doc.go`.
 
 ## Web page
@@ -282,8 +294,8 @@ as where exactness was lost.
   `POST /auth/logout`, `GET /settings`, `POST /web/settings`.
 - Login is the authorization code flow with PKCE and a nonce, as the
   confidential client `calculator-web`. The gateway keeps the session: the
-  cookie holds a random id, the row its hash and the tokens sealed with
-  AES-GCM under `SESSION_KEY`. It refreshes the access token near expiry; a
+  cookie holds a random id. The database row holds the id's hash and the
+  tokens, encrypted with AES-GCM under `SESSION_KEY`. The gateway refreshes the access token near expiry; a
   refused refresh ends the session. Logged out, the page calculates and asks
   for a login instead of a history.
 - The page renders the history itself; a failed read shows in the history
@@ -306,16 +318,16 @@ as where exactness was lost.
 - The settings page `/settings` is for users whose token has the realm role
   `config-writer`: the navigation links to it only for them, and anyone else,
   anonymous included, gets 403 on both its routes. The session's user carries
-  the access token's realm roles, read without a second signature check since
-  the token came from the issuer's token endpoint; `config` verifies it on
-  every change. The page lists every catalogue entry with its doc, the
+  the realm roles from the access token. The gateway does not check the
+  token's signature again, because it received the token straight from the
+  issuer; `config` verifies it on every change. The page lists every catalogue entry with its doc, the
   services that read it, its current value, whether it is stored or the
   default, and the snapshot's version. Each setting is a form whose Save or
   "Reset to default" posts to `POST /web/settings` (`action` `set` or
   `reset`, the latter a `null` in the change); htmx swaps the whole list, so
   the version and every row stay current. A value `config` refuses stays in
-  its field with `config`'s reason under it. No script of its own; without
-  htmx the same POST answers the whole page.
+  its field with `config`'s reason under it. The page has no script of
+  its own. Without htmx, the same POST answers with the whole page.
 
 ## Storage
 
@@ -335,7 +347,8 @@ One Postgres database, one schema per service
 - `CalculationPerformed` carries the calculation with the same fields and
   names as the API, `steps` included, plus `user_id`. Events from before steps
   existed have none, and `history` stores those as `NULL`; an entry without
-  steps is answered without the member. An anonymous calculation stores no event. Message attributes: `event_id` and `type`.
+  steps is answered without the member. An anonymous calculation produces no event. Message attributes are `event_id`
+  and `type`.
 - `ConfigChanged` carries `version` and the whole `settings` snapshot.
 - Services never create topics or subscriptions. Locally `pubsub-setup` creates
   them; a service fails at startup when its topic or subscription is missing.
@@ -374,16 +387,18 @@ problem and exits with status 2 when any is wrong. Runtime settings are under
   is ready when Postgres answers; `history` when Postgres answers and its
   consumer runs; `game` likewise; the gateway when
   `calculate`, `history`, `game` and its own Postgres are ready; `config` when
-  Postgres answers; `deadletter` when Postgres answers and its consumers run. `calculate` stays ready while Pub/Sub is down, and no
-service's readiness depends on `config` once it has started.
+  Postgres answers; `deadletter` when Postgres answers and its consumers
+  run. `calculate` stays ready while Pub/Sub is down. Once a service has
+  started, its readiness does not depend on `config`.
 - Logs are JSON from `log/slog` on stdout with `severity`, `message`,
   `service`, `version`, `environment` and `request_id`. One access line per
   request; one line per consumed message with the event id and outcome.
 - On SIGTERM a service stops accepting, finishes requests and messages in
   flight, and exits within 10 s.
-- Each image is distroless, with base images pinned by digest, a
-  `HEALTHCHECK` that probes its own `/healthz`, and the `VERSION` build
-  argument as its version.
+- Each image holds only the service binary on a minimal base image
+  (distroless), with base images pinned by digest. It has a `HEALTHCHECK` that
+  probes the service's own `/healthz`, and the `VERSION` build argument is its
+  version.
 
 ## `magnitude`
 
