@@ -6,13 +6,11 @@ package pubsub
 import (
 	"context"
 	"fmt"
-	"time"
 
 	"cloud.google.com/go/pubsub/v2"
 	"cloud.google.com/go/pubsub/v2/apiv1/pubsubpb"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-	"google.golang.org/protobuf/types/known/durationpb"
 )
 
 // Message is a received message; call Ack or Nack once.
@@ -55,37 +53,6 @@ func (cli *Client) Subscriber(ctx context.Context, subscription string) (*Subscr
 		return nil, missing("subscription", name, err)
 	}
 	return cli.client.Subscriber(subscription), nil
-}
-
-// CreateSubscription creates a subscription of the caller's own to topic,
-// which Pub/Sub deletes after expiry without a subscriber, and returns its
-// subscriber. It is the one exception to "services never create
-// subscriptions" (ADR 0010): the config client's per-replica subscription.
-// The topic is never created; it fails when the topic does not exist.
-func (cli *Client) CreateSubscription(ctx context.Context, topic, subscription string, expiry time.Duration) (*Subscriber, error) {
-	topicName := fmt.Sprintf("projects/%s/topics/%s", cli.client.Project(), topic)
-	if _, err := cli.client.TopicAdminClient.GetTopic(ctx, &pubsubpb.GetTopicRequest{Topic: topicName}); err != nil {
-		return nil, missing("topic", topicName, err)
-	}
-	name := fmt.Sprintf("projects/%s/subscriptions/%s", cli.client.Project(), subscription)
-	if _, err := cli.client.SubscriptionAdminClient.CreateSubscription(ctx, &pubsubpb.Subscription{
-		Name:               name,
-		Topic:              topicName,
-		AckDeadlineSeconds: 10,
-		ExpirationPolicy:   &pubsubpb.ExpirationPolicy{Ttl: durationpb.New(expiry)},
-	}); err != nil {
-		return nil, fmt.Errorf("pubsub: create subscription %s: %w", name, err)
-	}
-	return cli.client.Subscriber(subscription), nil
-}
-
-// DeleteSubscription deletes a subscription made by CreateSubscription.
-func (cli *Client) DeleteSubscription(ctx context.Context, subscription string) error {
-	name := fmt.Sprintf("projects/%s/subscriptions/%s", cli.client.Project(), subscription)
-	if err := cli.client.SubscriptionAdminClient.DeleteSubscription(ctx, &pubsubpb.DeleteSubscriptionRequest{Subscription: name}); err != nil {
-		return fmt.Errorf("pubsub: delete subscription %s: %w", name, err)
-	}
-	return nil
 }
 
 func missing(kind, name string, err error) error {

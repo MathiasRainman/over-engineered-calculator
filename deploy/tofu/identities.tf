@@ -72,49 +72,16 @@ resource "google_pubsub_subscription_iam_member" "game_consumes" {
   member       = google_service_account.service["game"].member
 }
 
-# The config client (internal/platform/settings) gets the topic
-# config-changed, creates a subscription named config-changed-<service>-<random>,
-# pulls from it and deletes it on shutdown. On the topic that needs
-# pubsub.topics.get and pubsub.topics.attachSubscription.
+# The config client (internal/platform/settings) reads its service's own
+# subscription on config-changed, looked up first (pubsub.subscriptions.get).
 
-resource "google_pubsub_topic_iam_member" "config_client_viewer" {
-  for_each = local.config_clients
+resource "google_pubsub_subscription_iam_member" "config_consumes" {
+  for_each = {
+    for pair in setproduct(local.config_clients, ["roles/pubsub.subscriber", "roles/pubsub.viewer"]) :
+    "${pair[0]}-${pair[1]}" => { service = pair[0], role = pair[1] }
+  }
 
-  topic  = google_pubsub_topic.config_changed.id
-  role   = "roles/pubsub.viewer"
-  member = google_service_account.service[each.value].member
-}
-
-resource "google_pubsub_topic_iam_member" "config_client_attach" {
-  for_each = local.config_clients
-
-  topic  = google_pubsub_topic.config_changed.id
-  role   = "roles/pubsub.subscriber"
-  member = google_service_account.service[each.value].member
-}
-
-# Creating, pulling from and deleting a subscription whose name is not known
-# in advance can only be granted on the project: Pub/Sub does not support IAM
-# conditions on resource names. So these four can also pull from and delete
-# every other subscription in the project, history-calculations and
-# game-calculations included.
-resource "google_project_iam_custom_role" "config_client" {
-  role_id     = "calculatorConfigClient"
-  title       = "Config client subscription"
-  description = "Create, pull from and delete a per-replica subscription on config-changed (ADR 0010)."
-  permissions = [
-    "pubsub.subscriptions.create",
-    "pubsub.subscriptions.consume",
-    "pubsub.subscriptions.delete",
-  ]
-
-  depends_on = [google_project_service.enabled]
-}
-
-resource "google_project_iam_member" "config_client" {
-  for_each = local.config_clients
-
-  project = var.project_id
-  role    = google_project_iam_custom_role.config_client.id
-  member  = google_service_account.service[each.value].member
+  subscription = google_pubsub_subscription.config_changed[each.value.service].id
+  role         = each.value.role
+  member       = google_service_account.service[each.value.service].member
 }
