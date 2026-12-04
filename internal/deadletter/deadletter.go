@@ -53,12 +53,9 @@ func New(pool *pgxpool.Pool, logger *slog.Logger) *Service {
 }
 
 // ListDeadLetters returns one page of dead letters, metadata only.
-func (s *Service) ListDeadLetters(ctx context.Context, req deadletterapi.ListDeadLettersRequestObject) (deadletterapi.ListDeadLettersResponseObject, error) {
+func (s *Service) ListDeadLetters(ctx context.Context, req listReq) (listRes, error) {
 	if _, refused := operator(ctx); refused != nil {
-		if refused.status == http.StatusUnauthorized {
-			return deadletterapi.ListDeadLetters401ApplicationProblemPlusJSONResponse{UnauthorizedApplicationProblemPlusJSONResponse: refused.unauthorized()}, nil
-		}
-		return deadletterapi.ListDeadLetters403ApplicationProblemPlusJSONResponse{ForbiddenApplicationProblemPlusJSONResponse: refused.forbidden()}, nil
+		return refused.list(), nil
 	}
 	limit := int32(defaultLimit)
 	if req.Params.Limit != nil {
@@ -100,27 +97,21 @@ var (
 
 // ReplayDeadLetter marks a dead letter replayed and puts its event in the
 // outbox, in one transaction.
-func (s *Service) ReplayDeadLetter(ctx context.Context, req deadletterapi.ReplayDeadLetterRequestObject) (deadletterapi.ReplayDeadLetterResponseObject, error) {
+func (s *Service) ReplayDeadLetter(ctx context.Context, req replayReq) (replayRes, error) {
 	u, refused := operator(ctx)
 	if refused != nil {
-		if refused.status == http.StatusUnauthorized {
-			return deadletterapi.ReplayDeadLetter401ApplicationProblemPlusJSONResponse{UnauthorizedApplicationProblemPlusJSONResponse: refused.unauthorized()}, nil
-		}
-		return deadletterapi.ReplayDeadLetter403ApplicationProblemPlusJSONResponse{ForbiddenApplicationProblemPlusJSONResponse: refused.forbidden()}, nil
+		return refused.replay(), nil
 	}
-	notFound := deadletterapi.ReplayDeadLetter404ApplicationProblemPlusJSONResponse(
-		api.NewProblem(ctx, http.StatusNotFound, errNotFound.Error()))
 	id, err := uuid.Parse(req.Id)
 	if err != nil {
-		return notFound, nil
+		return replayNotFound(ctx), nil
 	}
 	row, err := s.replay(ctx, id, u.ID)
 	switch {
 	case errors.Is(err, errNotFound):
-		return notFound, nil
+		return replayNotFound(ctx), nil
 	case errors.Is(err, errReplayed):
-		return deadletterapi.ReplayDeadLetter409ApplicationProblemPlusJSONResponse(
-			api.NewProblem(ctx, http.StatusConflict, errReplayed.Error()+"; a message that failed again is a new dead letter")), nil
+		return replayConflict(ctx), nil
 	case err != nil:
 		return nil, err
 	}
@@ -174,16 +165,14 @@ func (s *Service) GetHealthz(context.Context, deadletterapi.GetHealthzRequestObj
 // GetReadyz answers 200 while the consumers run and Postgres answers.
 func (s *Service) GetReadyz(ctx context.Context, _ deadletterapi.GetReadyzRequestObject) (deadletterapi.GetReadyzResponseObject, error) {
 	if !s.subscribed.Load() {
-		return deadletterapi.GetReadyz503ApplicationProblemPlusJSONResponse(
-			api.NewProblem(ctx, http.StatusServiceUnavailable, "the consumers are not running")), nil
+		return notReady(ctx, "the consumers are not running"), nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	if err := s.pool.Ping(ctx); err != nil {
 		// A warning, not an error: it is expected while the database starts.
 		s.logger.WarnContext(ctx, "not ready: database does not answer", logging.KeyError, err.Error())
-		return deadletterapi.GetReadyz503ApplicationProblemPlusJSONResponse(
-			api.NewProblem(ctx, http.StatusServiceUnavailable, "the database does not answer")), nil
+		return notReady(ctx, "the database does not answer"), nil
 	}
 	return deadletterapi.GetReadyz200JSONResponse{Status: "ok"}, nil
 }
@@ -204,24 +193,6 @@ func operator(ctx context.Context) (auth.User, *refusal) {
 		return auth.User{}, &refusal{http.StatusForbidden, api.NewProblem(ctx, http.StatusForbidden, "the dead letters need the role "+OperatorRole)}
 	}
 	return u, nil
-}
-
-func (r *refusal) unauthorized() deadletterapi.UnauthorizedApplicationProblemPlusJSONResponse {
-	return deadletterapi.UnauthorizedApplicationProblemPlusJSONResponse{
-		Body:    r.body,
-		Headers: deadletterapi.UnauthorizedResponseHeaders{WWWAuthenticate: new("Bearer")},
-	}
-}
-
-func (r *refusal) forbidden() deadletterapi.ForbiddenApplicationProblemPlusJSONResponse {
-	return deadletterapi.ForbiddenApplicationProblemPlusJSONResponse(r.body)
-}
-
-func invalidParam(ctx context.Context, field, detail string) deadletterapi.ListDeadLetters400ApplicationProblemPlusJSONResponse {
-	return deadletterapi.ListDeadLetters400ApplicationProblemPlusJSONResponse{
-		ValidationErrorApplicationProblemPlusJSONResponse: deadletterapi.ValidationErrorApplicationProblemPlusJSONResponse(
-			api.NewValidationProblem(ctx, api.FieldError{Field: field, Detail: detail})),
-	}
 }
 
 // toAPI maps a row, which holds no payload.
