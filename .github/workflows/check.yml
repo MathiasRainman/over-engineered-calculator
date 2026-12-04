@@ -44,13 +44,6 @@ jobs:
         with:
           path: ~/.cache/golangci-lint
           key: golangci-${{ runner.os }}-${{ hashFiles('go.sum', 'tools/go.sum', '.golangci.yml') }}
-      - name: Cache the Rust toolchain
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.rustup/toolchains
-            ~/.rustup/update-hashes
-          key: rustup-${{ runner.os }}-${{ hashFiles('magnitude/rust-toolchain.toml') }}
       # Crates and their compiled output. Cargo rebuilds what changed, so a
       # cache from an older commit is still correct, only less complete.
       - name: Cache Rust crates and build output
@@ -64,8 +57,7 @@ jobs:
           key: cargo-${{ runner.os }}-${{ hashFiles('magnitude/rust-toolchain.toml', 'magnitude/Cargo.lock') }}
       - name: Install Rust toolchain
         # rustup reads the version, profile and components from
-        # magnitude/rust-toolchain.toml. With the cache restored it has
-        # nothing to download.
+        # magnitude/rust-toolchain.toml.
         working-directory: magnitude
         run: rustup toolchain install
       # GitHub Actions sets CI=true, which makes scripts/check.sh and the

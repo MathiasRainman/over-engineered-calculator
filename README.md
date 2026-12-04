@@ -137,10 +137,9 @@ The gate runs gofmt, `go vet`, golangci-lint, govulncheck, the tests with
 `magnitude` as WebAssembly for `game`, a lint of every OpenAPI contract, the Invariants check, actionlint, and `cargo fmt`, `clippy`
 and `test` for `magnitude/`. In CI, a skipped test fails the gate.
 
-CI (`.github/workflows/check.yml`) keeps four things between runs: the Go
+CI (`.github/workflows/check.yml`) keeps three things between runs: the Go
 modules and build output, which include the linters built from `tools/`;
-golangci-lint's results; the Rust toolchain; and the Rust crates with their
-build output. It pulls the two test images in the background while the
+golangci-lint's results; and the Rust crates with their build output. It pulls the two test images in the background while the
 linters run. The caches only save time: a run with empty caches does the same
 checks.
 
