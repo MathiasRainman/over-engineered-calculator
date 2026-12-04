@@ -37,18 +37,30 @@ func (s *Service) Consume(ctx context.Context, sub *pubsub.Subscriber) error {
 			slog.String(events.AttrEventID, m.Attributes[events.AttrEventID]),
 			slog.String(events.AttrType, m.Attributes[events.AttrType]),
 			slog.String("outcome", outcome),
+			// 0 when the subscription has no dead-letter policy, so Pub/Sub does not count.
+			slog.Int("delivery_attempt", deliveryAttempt(m)),
 		}
 		if err != nil {
 			s.logger.LogAttrs(ctx, slog.LevelError, "message consumed", append(attrs, slog.String(logging.KeyError, err.Error()))...)
 		} else {
 			s.logger.LogAttrs(ctx, slog.LevelInfo, "message consumed", attrs...)
 		}
-		if outcome == outcomeFailed {
+		// A rejected message is nacked too (ADR 0011): after the fifth
+		// delivery Pub/Sub forwards it to the dead-letter topic.
+		if outcome == outcomeFailed || outcome == outcomeRejected {
 			m.Nack()
 			return
 		}
 		m.Ack()
 	})
+}
+
+// deliveryAttempt is Pub/Sub's count of deliveries of m, or 0 when it has none.
+func deliveryAttempt(m *pubsub.Message) int {
+	if m.DeliveryAttempt == nil {
+		return 0
+	}
+	return *m.DeliveryAttempt
 }
 
 // credit pays the event's bonus to its user, within the bonus allowance,
@@ -94,7 +106,7 @@ func (s *Service) credit(ctx context.Context, attrs map[string]string, data []by
 	})
 	switch {
 	case errors.Is(err, ErrArithmetic):
-		// No redelivery computes it differently: drop the event.
+		// No redelivery computes it differently: it goes to the dead-letter topic.
 		return outcomeRejected, fmt.Errorf("credit event: %w", err)
 	case err != nil:
 		return outcomeFailed, fmt.Errorf("credit event: %w", err)

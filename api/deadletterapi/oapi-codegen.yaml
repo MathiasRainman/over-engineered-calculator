@@ -1,0 +1,11 @@
+# Configuration for oapi-codegen; run through scripts/generate.sh.
+package: deadletterapi
+output: deadletterapi.gen.go
+generate:
+  models: true
+  std-http-server: true
+  strict-server: true
+  client: true
+# Schemas referenced from the public contract use its Go types.
+import-mapping:
+  ../openapi.yaml: github.com/MathiasRainman/over-engineered-calculator/api

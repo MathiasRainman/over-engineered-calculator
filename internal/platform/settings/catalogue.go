@@ -51,7 +51,7 @@ type Setting struct {
 // expr.Options, which validates them again. game.mantissa_places stops at 20,
 // magnitude's bound. The full-rate and away-cap ranges do not overlap.
 var catalogue = []Setting{
-	{LogLevel, "info", []string{"gateway", "calculate", "history", "game"},
+	{LogLevel, "info", []string{"gateway", "calculate", "history", "game", "deadletter"},
 		"the minimum level logged: debug, info, warn or error; the environment's LOG_LEVEL is used until the first snapshot", parseLevel},
 	{CalculateMaxLength, "1024", []string{"calculate"}, "longest expression in bytes, 1 to 65536", intIn(1, 1<<16)},
 	{CalculateMaxDepth, "64", []string{"calculate"}, "deepest nesting of parentheses, calls, signs and powers, 1 to 1000", intIn(1, 1000)},

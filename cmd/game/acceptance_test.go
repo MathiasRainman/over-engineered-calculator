@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -18,7 +19,6 @@ import (
 	"time"
 	"uuid"
 
-	"cloud.google.com/go/pubsub/v2/apiv1/pubsubpb"
 	"cloud.google.com/go/pubsub/v2/pstest"
 
 	"github.com/MathiasRainman/over-engineered-calculator/api/events"
@@ -60,11 +60,7 @@ func (b *syncBuffer) String() string {
 func startGame(t *testing.T) *harness {
 	t.Helper()
 	h := &harness{t: t, ps: pubsubtest.Start(t), logs: &syncBuffer{}, iss: authtest.Start(t), cfg: settingstest.Start(t)}
-	if _, err := h.ps.GServer.CreateSubscription(t.Context(), &pubsubpb.Subscription{
-		Name:               "projects/" + pubsubtest.ProjectID + "/subscriptions/" + events.GameSubscription,
-		Topic:              "projects/" + pubsubtest.ProjectID + "/topics/" + events.Topic,
-		AckDeadlineSeconds: 10,
-	}); err != nil {
+	if _, err := h.ps.GServer.CreateSubscription(t.Context(), pubsubtest.ConsumerSubscription(events.GameSubscription, events.DeadLetterTopic(events.GameSubscription))); err != nil {
 		t.Fatal(err)
 	}
 	level := new(slog.LevelVar)
@@ -244,4 +240,27 @@ func TestAcceptanceRuntimePlaces(t *testing.T) {
 		code, st := h.do(tok, "GET", "/v1/game", "")
 		return code == 200 && amount(st, "multiplier")["display"] == "1.0"
 	})
+}
+
+// A message the game cannot consume is nacked on each of its five deliveries
+// (ADR 0011), each logged with its attempt, so Pub/Sub dead-letters it.
+func TestAcceptanceRejectedIsNacked(t *testing.T) {
+	h := startGame(t)
+	dead := pubsubtest.WatchDeadLetters(t, h.ps, events.DeadLetterTopic(events.GameSubscription))
+	eventID := uuid.NewV7().String()
+	h.ps.Publish(pubsubtest.TopicName(events.Topic), []byte(`{"id":`), map[string]string{events.AttrEventID: eventID, events.AttrType: events.TypeCalculationPerformed})
+	if out := h.consumed(pubsubtest.MaxDeliveryAttempts); strings.Join(out, ",") != "rejected,rejected,rejected,rejected,rejected" {
+		t.Fatalf("outcomes %v", out)
+	}
+	var attempts []string
+	for line := range strings.Lines(h.logs.String()) {
+		var m map[string]any
+		if json.Unmarshal([]byte(line), &m) == nil && m["message"] == "message consumed" && m[events.AttrEventID] == eventID {
+			attempts = append(attempts, fmt.Sprint(m["delivery_attempt"]))
+		}
+	}
+	if strings.Join(attempts, ",") != "1,2,3,4,5" {
+		t.Errorf("delivery attempts %v, want 1 to 5", attempts)
+	}
+	dead.Wait(t, []byte(`{"id":`))
 }

@@ -107,7 +107,7 @@ step "golangci-lint"
 tool golangci-lint run
 
 step "openapi lint"
-(cd tools && go run ./speclint ../api/openapi.yaml ../api/calculateapi/openapi.yaml ../api/historyapi/openapi.yaml ../api/gameapi/openapi.yaml ../api/configapi/openapi.yaml)
+(cd tools && go run ./speclint ../api/openapi.yaml ../api/calculateapi/openapi.yaml ../api/historyapi/openapi.yaml ../api/gameapi/openapi.yaml ../api/configapi/openapi.yaml ../api/deadletterapi/openapi.yaml)
 
 step "go test -race"
 # CI is set by GitHub Actions. Tests that need Postgres skip without Docker;
