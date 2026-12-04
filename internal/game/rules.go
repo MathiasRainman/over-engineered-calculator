@@ -8,6 +8,7 @@ import (
 	"unicode"
 
 	"github.com/MathiasRainman/over-engineered-calculator/api/events"
+	"github.com/MathiasRainman/over-engineered-calculator/internal/platform/settings"
 )
 
 // The rules of "Carry the One", moved from the page's JavaScript (ADR 0008).
@@ -69,24 +70,49 @@ var (
 	bonusPerDigit  = amt(10, 0)
 )
 
-// The timings of ADR 0008.
+// The press allowance of ADR 0008. It stays fixed: the page batches presses
+// and tells the player the server counts at most 20 a second.
 const (
-	fullRateFor = 60 * time.Second // full rate this long after the player last acted
-	awayCap     = 8 * time.Hour    // no production this long after the player last acted
 	pressesPerS = 20
 	pressBurst  = 10 * time.Second // the allowance saved up at most
 	pressEvery  = time.Second / pressesPerS
 )
 
-// The calculation bonus allowance of ADR 0008: one paid bonus every 5 s,
-// saved up to 12. A person calculating by hand stays inside it; a script
-// earns at most 12 a minute. A calculation beyond it pays nothing but still
-// counts.
+// The defaults of the rules that runtime settings change (ADR 0010), the
+// values of ADR 0008. The catalogue's defaults are the same, which a test
+// checks; the rules read the current values from calc.rules, never these.
+//
+// The calculation bonus allowance: one paid bonus every 5 s, saved up to 12.
+// A person calculating by hand stays inside it; a script earns at most 12 a
+// minute. A calculation beyond it pays nothing but still counts.
 const (
-	bonusEvery = 5 * time.Second
-	bonusBurst = 12
-	bonusSaved = bonusBurst * bonusEvery // the allowance saved up at most
+	fullRateFor = 60 * time.Second // full rate this long after the player last acted
+	awayCap     = 8 * time.Hour    // no production this long after the player last acted
+	bonusEvery  = 5 * time.Second
+	bonusBurst  = 12
 )
+
+// rules are the rules that runtime settings change, read from one snapshot
+// for a whole request or event.
+type rules struct {
+	places      uint32 // of every display text
+	fullRateFor time.Duration
+	awayCap     time.Duration
+	bonusEvery  time.Duration
+	bonusBurst  int
+}
+
+// rulesFrom reads the rules from s. The catalogue's ranges keep the
+// full-rate window below the away cap and the bonus allowance at least one.
+func rulesFrom(s *settings.Snapshot) rules {
+	return rules{
+		places:      uint32(s.Int(settings.GameMantissaPlaces)), //nolint:gosec // 0 to 20, the catalogue's range
+		fullRateFor: time.Duration(s.Int(settings.GameFullRateSeconds)) * time.Second,
+		awayCap:     time.Duration(s.Int(settings.GameAwayCapHours)) * time.Hour,
+		bonusEvery:  time.Duration(s.Int(settings.GameBonusEverySeconds)) * time.Second,
+		bonusBurst:  s.Int(settings.GameBonusBurst),
+	}
+}
 
 // refactorThreshold is the run's production needed for refactor number
 // refactors+1: 1e6, then ten times more each time.
@@ -125,15 +151,23 @@ const (
 )
 
 // fullUntil is when full rate ends; stopAt is when production ends.
-func (p *Player) fullUntil() time.Time { return p.ActiveAt.Add(fullRateFor) }
-func (p *Player) stopAt() time.Time    { return p.ActiveAt.Add(awayCap) }
+//
+// Both come from the current settings, not from the ones that held when the
+// player acted, so a change applies to every player's time not yet settled,
+// from their next settle. That is safe: settle pays only from SettledAt, so
+// time already paid is never paid again or taken back, and it pays a
+// non-negative share of the elapsed time whatever the two values are. A
+// longer cap pays an absent player's unsettled time up to the new cap; a
+// shorter one stops it at the new cap.
+func (c *calc) fullUntil(p *Player) time.Time { return p.ActiveAt.Add(c.rules.fullRateFor) }
+func (c *calc) stopAt(p *Player) time.Time    { return p.ActiveAt.Add(c.rules.awayCap) }
 
 // presence is the player's presence at t; settle pays by the same two times.
-func (p *Player) presence(t time.Time) string {
+func (c *calc) presence(p *Player, t time.Time) string {
 	switch {
-	case !t.Before(p.stopAt()):
+	case !t.Before(c.stopAt(p)):
 		return presenceAway
-	case !t.Before(p.fullUntil()):
+	case !t.Before(c.fullUntil(p)):
 		return presenceIdle
 	}
 	return presenceActive
@@ -142,7 +176,7 @@ func (p *Player) presence(t time.Time) string {
 // rateNow is the production a second that applies at t: the rate, halved
 // when idle and nothing when away.
 func (c *calc) rateNow(p *Player, t time.Time) Amount {
-	switch p.presence(t) {
+	switch c.presence(p, t) {
 	case presenceAway:
 		return zero
 	case presenceIdle:
@@ -257,7 +291,7 @@ func (c *calc) earn(p *Player, n Amount) {
 
 // settle pays the production since SettledAt. The rate depends on the time
 // since ActiveAt, the player's last action: full for 60 s, half beyond,
-// nothing from 8 hours on. Time before ActiveAt, at most the unpaid part of
+// nothing from 8 hours on, by default. Time before ActiveAt, at most the unpaid part of
 // a millisecond when the player acted, counts as full. It pays whole
 // milliseconds, each by the microsecond, and moves SettledAt by as many, so
 // the remainder counts next time and settling often or rarely pays the
@@ -268,7 +302,7 @@ func (c *calc) settle(p *Player, now time.Time) {
 	if !now.After(p.SettledAt) {
 		return
 	}
-	stop := p.stopAt()
+	stop := c.stopAt(p)
 	var elapsed time.Duration
 	if end := minTime(now, stop); end.After(p.SettledAt) {
 		elapsed = end.Sub(p.SettledAt).Truncate(time.Millisecond)
@@ -276,7 +310,7 @@ func (c *calc) settle(p *Player, now time.Time) {
 	if elapsed > 0 {
 		from, to := p.SettledAt, p.SettledAt.Add(elapsed)
 		var full time.Duration
-		if fullUntil := p.fullUntil(); fullUntil.After(from) {
+		if fullUntil := c.fullUntil(p); fullUntil.After(from) {
 			full = minTime(to, fullUntil).Sub(from)
 		}
 		half := elapsed - full
@@ -392,17 +426,25 @@ func (c *calc) refactor(p *Player) error {
 }
 
 // bonusAllowed takes one bonus from the allowance, the time since BonusAt
-// counted from at most 60 s back, 5 s a bonus; false when it is used up.
-// It runs on the consumer's clock, so the order of events does not matter.
-func bonusAllowed(p *Player, now time.Time) bool {
+// counted from at most bonusBurst × bonusEvery back (60 s by default),
+// bonusEvery (5 s) a bonus; false when it is used up. It runs on the
+// consumer's clock, so the order of events does not matter.
+//
+// Both values come from the current settings and are safe to change: the
+// allowance is worked out from BonusAt and now on every call, so a new
+// interval or burst only changes how much of the time since BonusAt counts.
+// It is never negative, and a bonus paid moved BonusAt past its share.
+func (c *calc) bonusAllowed(p *Player, now time.Time) bool {
+	every := c.rules.bonusEvery
+	saved := time.Duration(c.rules.bonusBurst) * every // the allowance saved up at most
 	from := p.BonusAt
-	if earliest := now.Add(-bonusSaved); from.Before(earliest) {
+	if earliest := now.Add(-saved); from.Before(earliest) {
 		from = earliest
 	}
-	if now.Sub(from) < bonusEvery {
+	if now.Sub(from) < every {
 		return false
 	}
-	p.BonusAt = from.Add(bonusEvery)
+	p.BonusAt = from.Add(every)
 	return true
 }
 

@@ -20,7 +20,8 @@ into it), or
 Calculating needs no login; the history does. Log in on the page as `demo` /
 `demo`, or sign up (sign-ups are kept across restarts). `demo` also has the
 realm role `config-writer`, so it sees the runtime settings page at
-`/settings`; a user who signs up does not. Keycloak runs on <http://localhost:8180/>. The ports are
+`/settings` (the calculator's limits, the game's decimal places and its
+timings, the log level); a user who signs up does not. Keycloak runs on <http://localhost:8180/>. The ports are
 bound to loopback, and the credentials in `compose.yaml` are for this local
 demo only.
 

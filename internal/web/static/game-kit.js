@@ -220,6 +220,8 @@ window.CarryTheOne = (function () {
     bought: bought,
     board: board,
     // serverMode: a logged-in player's game lives on the game service.
-    serverMode: document.body.getAttribute("data-game-mode") === "server"
+    serverMode: document.body.getAttribute("data-game-mode") === "server",
+    // places: the runtime setting game.mantissa_places, for the browser game.
+    places: Number(document.body.getAttribute("data-game-places") || 3)
   };
 })();

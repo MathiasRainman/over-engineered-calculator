@@ -43,10 +43,12 @@ var (
 
 // calc runs a sequence of Arithmetic calls and keeps the first error, so the
 // rules read as formulas. After an error every result is the zero; the
-// caller checks err once at the end.
+// caller checks err once at the end. rules are the runtime settings of the
+// request or event it serves.
 type calc struct {
-	ar  Arithmetic
-	err error
+	ar    Arithmetic
+	err   error
+	rules rules
 }
 
 func (c *calc) do(f func() (Amount, error)) Amount {
@@ -112,12 +114,15 @@ func (c *calc) format(a Amount) string {
 	if c.err != nil {
 		return ""
 	}
-	s, err := c.ar.Format(a, displayPlaces)
+	s, err := c.ar.Format(a, c.rules.places)
 	if err != nil {
 		c.err = err
 	}
 	return s
 }
 
-// displayPlaces is the places of every display text, magnitude's default.
+// displayPlaces is the default places of every display text, magnitude's
+// default; the setting game.mantissa_places changes it. Every display text
+// the service makes goes through format, so state, prices and the
+// leaderboard always show the same places; none is stored or read back.
 const displayPlaces = 3

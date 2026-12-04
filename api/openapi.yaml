@@ -565,7 +565,8 @@ components:
         A game amount, `mantissa` times ten to the `exponent`, computed by
         `magnitude` to about 15 significant digits. The mantissa is 1 to under
         10 by absolute value, or 0 with exponent 0. `display` is magnitude's
-        suffix style with 3 places. Show it; never compute with the parts.
+        suffix style with the runtime setting `game.mantissa_places` as its
+        places, 3 by default. Show it; never compute with the parts.
       required: [mantissa, exponent, display]
       properties:
         mantissa:

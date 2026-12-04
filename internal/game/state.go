@@ -13,16 +13,17 @@ func (c *calc) amount(a Amount) api.Amount {
 	return api.Amount{Mantissa: n.Mantissa, Exponent: n.Exponent, Display: c.format(n)}
 }
 
-// state is the contract's view of a settled player.
-func (s *Service) state(p *Player, achs []gamedb.ListAchievementsRow) (api.GameState, error) {
-	c := &calc{ar: s.ar}
+// state is the contract's view of a settled player, by the rules r it was
+// settled with.
+func (s *Service) state(r rules, p *Player, achs []gamedb.ListAchievementsRow) (api.GameState, error) {
+	c := &calc{ar: s.ar, rules: r}
 	st := api.GameState{
 		Balance:       c.amount(p.Balance),
 		Produced:      c.amount(p.Produced),
 		TotalProduced: c.amount(p.Total),
 		Rate:          c.amount(c.rate(p)),
 		RateNow:       c.amount(c.rateNow(p, p.SettledAt)),
-		Presence:      api.GameStatePresence(p.presence(p.SettledAt)),
+		Presence:      api.GameStatePresence(c.presence(p, p.SettledAt)),
 		PressYield:    c.amount(c.pressYield(p)),
 		Multiplier:    c.amount(p.Multiplier),
 		Refactors:     p.Refactors,
