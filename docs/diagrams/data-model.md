@@ -27,7 +27,7 @@ erDiagram
     uuid id PK "event id, UUIDv7"
     text type "CalculationPerformed"
     jsonb payload "the calculation"
-    timestamptz created_at "relay order, with id"
+    timestamptz created_at "the relay sends rows in this order, id breaks ties"
   }
 ```
 
@@ -49,7 +49,7 @@ erDiagram
     uuid id PK "event id, UUIDv7"
     text type "ConfigChanged"
     jsonb payload "version and the whole snapshot"
-    timestamptz created_at "relay order, with id"
+    timestamptz created_at "the relay sends rows in this order, id breaks ties"
   }
 ```
 

@@ -1,12 +1,13 @@
 # syntax=docker/dockerfile:1
 
-# Base images are pinned by digest; the tag beside it is for people. To refresh
+# Base images are pinned by digest. The tag in front of it is only there for
+# readers. To refresh
 # one, see docs/handbook/getting-started.md (base images).
 
 # magnitude as WebAssembly, which the game service embeds (ADR 0008). The tag
 # matches magnitude/rust-toolchain.toml; rustup reads that file and adds the
-# wasm32-unknown-unknown target it lists. Every image runs this stage, but
-# only game links the result; BuildKit's cache makes it cheap for the others.
+# wasm32-unknown-unknown target it lists. Every image build runs this stage,
+# but only game uses the result; BuildKit's cache makes it cheap for the others.
 FROM rust:1.98.1-slim-trixie@sha256:4cd829461bd5c4d511c32e269da9cb8929223b666519d8004e35fc8d1d771ab7 AS wasm
 WORKDIR /src/magnitude
 COPY magnitude/ ./
@@ -21,15 +22,15 @@ FROM golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb
 # CMD names the service to build (gateway, calculate, history, game, config or deadletter); compose
 # passes it, and the build fails without it.
 ARG CMD
-# .git is not in the build context, so debug.ReadBuildInfo cannot name a
-# version; it is passed in and linked as main.buildVersion. Without it the
-# image reports "devel".
+# .git is not in the build context, so debug.ReadBuildInfo cannot find the
+# version. It is passed in instead and linked as main.buildVersion. Without it
+# the image reports "devel".
 ARG VERSION=devel
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
 COPY . .
-# The context leaves out any local copy; the image embeds the one built above.
+# .dockerignore leaves out any local copy; the image embeds the one built above.
 COPY --from=wasm /magnitude.wasm internal/game/magwasm/magnitude.wasm
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \

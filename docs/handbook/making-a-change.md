@@ -4,7 +4,7 @@
    decision (copy `docs/adr/0000-template.md`, add a row to the index).
 2. `scripts/check.sh` is green.
 3. The commit message follows [rules](rules.md#commit-messages).
-4. It reaches `main` through a pull request; the template asks for the same.
+4. It reaches `main` through a pull request; the pull request template asks for the same.
 
 ## Add or change an endpoint
 
@@ -14,8 +14,8 @@
    each operation an `operationId`.
 2. Run `scripts/generate.sh`. The build now fails where nothing implements the
    new method: that is the to-do list.
-3. Put the logic in `internal/<service>/`: a service with plain Go types, then
-   a handler that maps to the generated types. Declare what it needs as a
+3. Put the logic in `internal/<service>/`: the service logic in plain Go
+   types, then a handler that converts to and from the generated types. Declare what it needs as a
    small interface in the same package, with a `//go:generate` moq line.
 4. Stored data: a goose migration in the service's `migrations/`, queries in
    `queries.sql` naming the schema, then `scripts/generate.sh` for sqlc.

@@ -41,7 +41,7 @@ Built, see [Dead letters](architecture.md#dead-letters). Still to come from
 **decided**, see [ADR 0009](adr/0009-deploy-to-gke-autopilot-with-opentofu.md);
 not built yet. GKE Autopilot, infrastructure in OpenTofu, deploy from CI
 without key files. One Cloud SQL instance with a role per service that owns
-only its schema. Real Pub/Sub with rights per service. Keycloak in the
+only its schema. Real Pub/Sub, where each service gets only the permissions it needs. Keycloak in the
 cluster. Secrets in Secret Manager, never in the repository.
 
 - **open**: the domain. A real one is needed, since TLS and login depend on it.
@@ -53,7 +53,8 @@ ids join the log lines.
 
 ## Other
 
-- **planned**: a `silly` topology, split past reason (best guess: one service
-  per operator), with measured cost in the README.
+- **planned**: a `silly` topology: the system split into more services than
+  makes sense (best guess: one per operator), with the cost measured and
+  reported in the README.
 - **planned**: pruning old rows of `history.processed_events`.
 - **planned**: failure tests for a relay killed mid-batch and a slow consumer.

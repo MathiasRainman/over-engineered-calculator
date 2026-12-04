@@ -2,7 +2,7 @@
 
 | Path | Contents |
 | --- | --- |
-| `cmd/gateway/`, `cmd/calculate/`, `cmd/history/`, `cmd/game/`, `cmd/config/`, `cmd/deadletter/` | One binary per service: config, wiring, acceptance tests. |
+| `cmd/gateway/`, `cmd/calculate/`, `cmd/history/`, `cmd/game/`, `cmd/config/`, `cmd/deadletter/` | One binary per service. Each holds the service's configuration, its wiring and its acceptance tests. |
 | `api/` | The public contract `openapi.yaml`, its generated server, problem helpers, Swagger UI. |
 | `api/calculateapi/`, `api/historyapi/`, `api/gameapi/`, `api/configapi/`, `api/deadletterapi/` | The services' contracts, with generated server and client. |
 | `api/events/` | Event types, encoded as JSON. |

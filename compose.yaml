@@ -6,15 +6,16 @@ x-healthcheck: &healthcheck
   start_period: 10s
   retries: 3
 
-# The browser reaches Keycloak at localhost:8180 and the containers at
-# keycloak:8080; tokens name the first, discovery uses the second.
+# The browser reaches Keycloak at localhost:8180 and the containers reach it
+# at keycloak:8080. Tokens carry the first address as their issuer; the
+# containers use the second to fetch Keycloak's settings and keys (discovery).
 x-oidc-env: &oidc-env
   OIDC_ISSUER_URL: http://localhost:8180/realms/calculator
   OIDC_DISCOVERY_URL: http://keycloak:8080/realms/calculator
   OIDC_AUDIENCE: calculator-api
 
 # LOG_LEVEL is the level until the runtime settings arrive from config
-# (ADR 0010); config's own level stays this value.
+# (ADR 0010). config itself keeps this level.
 x-store-env: &store-env
   <<: *oidc-env
   HTTP_ADDR: ":8080"
@@ -56,7 +57,8 @@ services:
         CMD: gateway
         VERSION: ${VERSION:-devel}
     ports:
-      # Loopback only: a local demo with inline credentials.
+      # Published on 127.0.0.1 only: the passwords are in this file, so no other
+      # machine should reach the port.
       - "127.0.0.1:8080:8080"
     environment:
       <<: *oidc-env
@@ -107,8 +109,8 @@ services:
     healthcheck: *healthcheck
     depends_on: *settings-depends
 
-  # Carry the One's server state (ADR 0008): schema `game`, subscription
-  # game-calculations. Reached only through the gateway.
+  # The idle game, "Carry the One", for logged-in players (ADR 0008). It uses
+  # schema `game` and subscription game-calculations; only the gateway calls it.
   game:
     build:
       context: .
@@ -268,8 +270,8 @@ services:
 
   # One-shot: sets the web client's secret and the demo user (demo / demo),
   # which realm.json leaves out, and gives demo the realm roles config-writer
-  # (ADR 0010) and deadletter-operator (ADR 0011), which a realm imported
-  # before they existed lacks. Running it again is harmless.
+  # (ADR 0010) and deadletter-operator (ADR 0011), for a realm that was
+  # imported before those roles existed. Running it again is harmless.
   keycloak-setup:
     image: quay.io/keycloak/keycloak:26.8.2@sha256:7e66a96e4739239070aeaf72e4c5decf0f7f682cfc725b9f7ea2b336eaba38b3
     restart: "no"
