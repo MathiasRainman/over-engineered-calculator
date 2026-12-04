@@ -1,0 +1,26 @@
+/bin/
+*.test
+*.out
+*.cov
+coverage.*
+.env
+
+# Built binaries of cmd/*; sources and test data there stay tracked.
+/gateway
+/calculate
+/history
+/game
+/config
+/cmd/*/*
+!/cmd/*/*.go
+!/cmd/*/testdata/
+
+magnitude/target/
+# Built by scripts/wasm.sh (ADR 0008); the image builds its own.
+/internal/game/magwasm/magnitude.wasm
+
+# Editors
+.idea/
+.vscode/
+*.swp
+*~

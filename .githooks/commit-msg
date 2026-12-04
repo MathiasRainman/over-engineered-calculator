@@ -1,0 +1,38 @@
+#!/bin/sh
+# Conventional commit with a scope, lowercase imperative, at most 72
+# characters in the subject. See docs/handbook/rules.md.
+set -eu
+
+if [ ! -r "${1:-}" ]; then
+	echo "commit-msg: expected the commit message file as the first argument" >&2
+	exit 1
+fi
+for tool in sed grep; do
+	if ! command -v "$tool" >/dev/null 2>&1; then
+		echo "commit-msg: $tool not found; install it" >&2
+		exit 1
+	fi
+done
+
+subject=$(sed -n '1p' "$1")
+
+case $subject in
+"Merge "* | "Revert \""* | "fixup! "* | "squash! "*) exit 0 ;;
+esac
+
+pattern='^(feat|fix|docs|test|refactor|perf|build|ci|chore|revert)\([a-z0-9-]+\)!?: [a-z0-9].*[^.]$'
+if ! printf '%s\n' "$subject" | grep -Eq "$pattern"; then
+	cat >&2 <<MSG
+commit-msg: the subject must be a conventional commit with a scope:
+  type(scope): lowercase imperative summary, no full stop
+  for example: feat(history): add list endpoint
+  types: feat fix docs test refactor perf build ci chore revert
+got: $subject
+MSG
+	exit 1
+fi
+
+if [ "${#subject}" -gt 72 ]; then
+	echo "commit-msg: the subject is ${#subject} characters; the limit is 72" >&2
+	exit 1
+fi

@@ -1,0 +1,21 @@
+#!/bin/sh
+# The full gate, the same one CI runs. Nothing is pushed while it is red.
+# It needs Go, Rust and a running Docker daemon (the tests start Postgres).
+set -eu
+
+if ! command -v git >/dev/null 2>&1; then
+	echo "pre-push: git not found; install git" >&2
+	exit 1
+fi
+cd "$(git rev-parse --show-toplevel)"
+
+if ! command -v docker >/dev/null 2>&1; then
+	echo "pre-push: docker not found; install Docker, the gate's tests start Postgres in a container" >&2
+	exit 1
+fi
+if ! docker info >/dev/null 2>&1; then
+	echo "pre-push: the Docker daemon is not reachable; start it (and check you may use the socket), then push again" >&2
+	exit 1
+fi
+
+exec scripts/check.sh

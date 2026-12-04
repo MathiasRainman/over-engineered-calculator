@@ -1,0 +1,65 @@
+# Rules
+
+These apply to every change, whoever or whatever makes it.
+
+## Ownership
+
+- Whoever opens a pull request owns every line in it and can defend it,
+  whether they typed it or a tool produced it.
+- Tool-assisted work goes through the same gate and review as any other.
+- Keep a change small enough to review in one sitting.
+- Unsure, blocked, or about to guess: stop and say so. Never weaken a test,
+  skip a check or invent a decision to get to green.
+- Agents propose ADRs with status Proposed; a person accepts them.
+
+## Invariants
+
+- `scripts/check.sh` passes before a change is done.
+- Each service is `internal/<service>/` plus a `cmd/<service>/` that only
+  wires. The gateway also owns `internal/web`; `calculate` alone uses
+  `internal/expr`.
+- Services never import each other's packages; they talk over their contracts
+  in `api/`.
+- Interfaces are defined by the package that consumes them.
+- A service owns one Postgres schema and never touches another's.
+- An event leaves a service only through its outbox. Consumers are idempotent
+  on the event id and assume no ordering.
+- Services never create Pub/Sub topics or subscriptions; they fail at startup
+  if one is missing. The one exception: the config client creates its own
+  per-replica subscription on `config-changed`, with an expiry; it still fails
+  at start when the topic is missing. Local and cloud differ only in
+  configuration: `PUBSUB_EMULATOR_HOST` picks the emulator,
+  `OIDC_DISCOVERY_URL` reaches the issuer by an inside host.
+- No `float64` in calculator arithmetic. `magnitude` is for game amounts and
+  display only.
+- Generated code is never edited by hand; change the source and run
+  `scripts/generate.sh`.
+- Every architecture decision gets an ADR in the same change as the code.
+- Logging: `log/slog`, JSON on stdout, fixed field names. An error is logged
+  once, where it is handled; a 4xx is not an error. Never log bodies, tokens,
+  passwords or e-mail addresses.
+- Bootstrap values and secrets come from the environment; runtime settings
+  come from the `config` service. Both are validated once at start and a wrong
+  value stops the start; a wrong value arriving later is rejected and the last
+  good one is kept. No code branches on the environment name.
+- Commit messages follow "Commit messages" in `docs/handbook/rules.md`; the
+  `commit-msg` hook checks them.
+
+## Commit messages
+
+`type(scope): summary`, at most 72 characters, for example
+`feat(history): add list endpoint`.
+
+- `type`: `feat`, `fix`, `docs`, `test`, `refactor`, `perf`, `build`, `ci`,
+  `chore` or `revert`. A `!` after the scope marks a breaking change.
+- `scope`: lowercase letters, digits and hyphens; the service or area.
+- `summary`: imperative, starts lowercase or with a digit, no full stop.
+
+Subjects git writes itself (`Merge`, `Revert`, `fixup!`, `squash!`) pass.
+
+## Do not
+
+- Add a dependency without one line in the change saying why.
+- Put secrets or personal data in logs or in the repository.
+- Bypass the hooks or the gate (`--no-verify`). Fix a wrong hook in its own change.
+- Commit unless asked.

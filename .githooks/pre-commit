@@ -1,0 +1,52 @@
+#!/bin/sh
+# Fast checks on what is staged. The full gate runs in pre-push and in CI.
+set -eu
+
+need() {
+	# need <command> <how to install it>
+	if ! command -v "$1" >/dev/null 2>&1; then
+		printf 'pre-commit: %s not found; %s\n' "$1" "$2" >&2
+		exit 1
+	fi
+}
+
+need git "install git"
+cd "$(git rev-parse --show-toplevel)"
+
+# staged_z lists staged paths NUL-separated, for xargs -0.
+staged_z() { git diff --cached -z --name-only --diff-filter=ACMR -- "$@"; }
+staged() { git diff --cached --name-only --diff-filter=ACMR -- "$@"; }
+
+if [ -n "$(staged '*.go')" ]; then
+	need gofmt "install Go (gofmt ships with it)"
+	unformatted=$(staged_z '*.go' | xargs -0 gofmt -l)
+	if [ -n "$unformatted" ]; then
+		echo "pre-commit: not gofmt-formatted (run gofmt -w):" >&2
+		echo "$unformatted" >&2
+		exit 1
+	fi
+fi
+
+if [ -n "$(staged 'magnitude/*.rs')" ]; then
+	need cargo "install Rust via rustup (https://rustup.rs)"
+	(cd magnitude && cargo fmt --check) || {
+		echo "pre-commit: run cargo fmt in magnitude/" >&2
+		exit 1
+	}
+fi
+
+if [ -n "$(staged AGENTS.md docs/handbook/rules.md)" ]; then
+	need awk "install awk (any POSIX awk)"
+	section() { git show ":$1" | awk '/^## /{p=($0=="## Invariants")} p'; }
+	body_lines() { printf '%s\n' "$1" | sed '1d' | grep -c . || true; }
+	agents=$(section AGENTS.md)
+	rules=$(section docs/handbook/rules.md)
+	if [ "$(body_lines "$agents")" -eq 0 ] || [ "$(body_lines "$rules")" -eq 0 ]; then
+		echo "pre-commit: AGENTS.md or docs/handbook/rules.md has no non-empty Invariants section" >&2
+		exit 1
+	fi
+	if [ "$agents" != "$rules" ]; then
+		echo "pre-commit: the Invariants sections of AGENTS.md and docs/handbook/rules.md differ" >&2
+		exit 1
+	fi
+fi
