@@ -102,10 +102,16 @@ tofu plan -out=plan
 tofu apply plan
 ```
 
-A first apply takes about 20 minutes; the database and the cluster are slow
-to create. If the plan fails because the cluster does not exist yet, create
-it first with `tofu apply -target=google_container_cluster.main`, then run
-the full apply.
+This code has not been applied yet, so the two notes below are expectations,
+not measurements:
+
+- A first apply should take roughly 20 minutes. That is an estimate from the
+  usual creation times of a Cloud SQL instance and an Autopilot cluster.
+- The Kubernetes provider is configured from the cluster that the same apply
+  creates (`providers.tf`). If the plan fails because the cluster does not
+  exist yet, create it first with
+  `tofu apply -target=google_container_cluster.main`, then run the full
+  apply. This fallback is untested here.
 
 Then point DNS at the address:
 
