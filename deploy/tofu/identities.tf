@@ -59,7 +59,7 @@ resource "google_pubsub_topic_iam_member" "config_publishes" {
 resource "google_pubsub_subscription_iam_member" "history_consumes" {
   for_each = toset(["roles/pubsub.subscriber", "roles/pubsub.viewer"])
 
-  subscription = google_pubsub_subscription.history_calculations.id
+  subscription = google_pubsub_subscription.source["history-calculations"].id
   role         = each.value
   member       = google_service_account.service["history"].member
 }
@@ -67,7 +67,7 @@ resource "google_pubsub_subscription_iam_member" "history_consumes" {
 resource "google_pubsub_subscription_iam_member" "game_consumes" {
   for_each = toset(["roles/pubsub.subscriber", "roles/pubsub.viewer"])
 
-  subscription = google_pubsub_subscription.game_calculations.id
+  subscription = google_pubsub_subscription.source["game-calculations"].id
   role         = each.value
   member       = google_service_account.service["game"].member
 }
@@ -84,4 +84,54 @@ resource "google_pubsub_subscription_iam_member" "config_consumes" {
   subscription = google_pubsub_subscription.config_changed[each.value.service].id
   role         = each.value.role
   member       = google_service_account.service[each.value.service].member
+}
+
+# Forwarding (ADR 0011): the Pub/Sub service agent publishes to each
+# dead-letter topic and acks on each source subscription.
+
+locals {
+  pubsub_agent = "serviceAccount:service-${data.google_project.this.number}@gcp-sa-pubsub.iam.gserviceaccount.com"
+}
+
+resource "google_pubsub_topic_iam_member" "agent_forwards" {
+  for_each = local.dead_letter_sources
+
+  topic  = google_pubsub_topic.dead[each.key].id
+  role   = "roles/pubsub.publisher"
+  member = local.pubsub_agent
+}
+
+resource "google_pubsub_subscription_iam_member" "agent_acks" {
+  for_each = local.dead_letter_sources
+
+  subscription = google_pubsub_subscription.source[each.key].id
+  role         = "roles/pubsub.subscriber"
+  member       = local.pubsub_agent
+}
+
+# deadletter reads only its own dead-letter subscriptions, looked up first
+# (pubsub.subscriptions.get).
+
+resource "google_pubsub_subscription_iam_member" "deadletter_consumes" {
+  for_each = {
+    for pair in setproduct(keys(local.dead_letter_sources), ["roles/pubsub.subscriber", "roles/pubsub.viewer"]) :
+    "${pair[0]}-${pair[1]}" => { source = pair[0], role = pair[1] }
+  }
+
+  subscription = google_pubsub_subscription.dead[each.value.source].id
+  role         = each.value.role
+  member       = google_service_account.service["deadletter"].member
+}
+
+# Replay: deadletter's relay publishes to the topic of each source.
+
+resource "google_pubsub_topic_iam_member" "deadletter_replays" {
+  for_each = {
+    for pair in setproduct(toset(values(local.dead_letter_sources)), ["roles/pubsub.publisher", "roles/pubsub.viewer"]) :
+    "${pair[0]}-${pair[1]}" => { topic = pair[0], role = pair[1] }
+  }
+
+  topic  = local.source_topic_ids[each.value.topic]
+  role   = each.value.role
+  member = google_service_account.service["deadletter"].member
 }
