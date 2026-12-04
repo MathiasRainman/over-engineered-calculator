@@ -20,9 +20,10 @@ into it), or
 Calculating needs no login; the history does. Log in on the page as `demo` /
 `demo`, or sign up (sign-ups are kept across restarts). `demo` also has the
 realm role `config-writer`, so it sees the runtime settings page at
-`/settings`; a user who signs up does not. Keycloak runs on <http://localhost:8180/>. The ports are
-bound to loopback, and the credentials in `compose.yaml` are for this local
-demo only.
+`/settings`; a user who signs up does not. Keycloak, which handles login, runs on <http://localhost:8180/>. The ports
+are published on 127.0.0.1 only, so other machines cannot reach them. The
+passwords in `compose.yaml` are written in the open and are for this local demo
+only.
 
 ## The brief
 
@@ -64,7 +65,7 @@ the history a moment later. [Why, and what that means](docs/architecture.md#even
 | Angles | `angle_unit` is `radians` (default) or `degrees`. In degrees, multiples of 30 and 45 are exact: `sin(30)` is `0.5`. |
 | Precision | `precision` is 1 to 100 significant digits, default 34. `exact` is false when any step rounded; `steps` shows each step and which ones rounded. |
 | Not supported | Implicit multiplication: `2pi` and `2(3)` are errors. |
-| Limits | By default 1024 bytes of input, nesting depth 64, factorial up to 1000, non-zero values from `1e-6144` to below `1e6145`. They are runtime settings: see [config](docs/architecture.md). |
+| Limits | By default 1024 bytes of input, nesting depth 64, factorial up to 1000, and non-zero values between `1e-6144` and just under `1e6145`. These limits are runtime settings: see [Runtime settings](docs/architecture.md#runtime-settings). |
 
 Names are case-insensitive. Arithmetic is exact decimal, never binary floating
 point ([ADR 0001](docs/adr/0001-exact-decimals-with-a-hand-written-parser.md)).
@@ -126,16 +127,18 @@ scripts/check.sh     # the gate; CI runs the same script
   tests against GNU `bc`), every service's logic and handlers with generated
   mocks, and the platform packages.
 - Stores, migrations, the outbox relay, the consumer and each service's
-  acceptance tests run against a real Postgres: `TEST_DATABASE_URL`, or a
-  container when Docker runs. Without either they are skipped
+  acceptance tests run against a real Postgres: the one in `TEST_DATABASE_URL`, or a
+  container if Docker is running. With neither, they are skipped
   ([ADR 0006](docs/adr/0006-tests-against-a-real-postgres.md)).
 - `scripts/smoke.sh` checks a running system from outside with curl, as
   anonymous and as the demo user.
 
-The gate runs gofmt, `go vet`, golangci-lint, govulncheck, the tests with
-`-race` and never from cache, a drift check on generated code, a build of
-`magnitude` as WebAssembly for `game`, a lint of every OpenAPI contract, the Invariants check, actionlint, and `cargo fmt`, `clippy`
-and `test` for `magnitude/`. In CI, a skipped test fails the gate.
+The gate runs gofmt, `go vet`, golangci-lint, govulncheck and the tests with
+the race detector and without the test cache. It checks that generated code is
+up to date, builds `magnitude` as WebAssembly for `game`, lints every OpenAPI
+contract, checks that the two copies of the Invariants list match, and runs
+actionlint. For `magnitude/` it runs `cargo fmt`, `clippy` and `test`. In CI, a
+skipped test fails the gate.
 
 Prerequisites and every command: [getting started](docs/handbook/getting-started.md).
 
@@ -144,7 +147,7 @@ Prerequisites and every command: [getting started](docs/handbook/getting-started
 A Rust crate with a big-number type for the idle game's amounts and for
 displaying very large results. It never computes a calculator result. The
 `game` service runs it as WebAssembly: `scripts/wasm.sh` builds it into
-`internal/game/magwasm/` (not tracked), and the image builds its own. See
+`internal/game/magwasm/` (not tracked by git), and the image builds its own. See
 [magnitude/README.md](magnitude/README.md).
 
 ## Documentation

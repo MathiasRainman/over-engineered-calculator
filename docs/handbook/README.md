@@ -10,6 +10,6 @@ How work is done here, for new developers and coding agents alike.
 | [layout.md](layout.md) | You need to find something or place new code. |
 
 `AGENTS.md` is the entry point tools load on their own; `CLAUDE.md` imports it.
-A rule lives in one file and others link to it. The one copy is the Invariants
-section, kept identical in `AGENTS.md` and `rules.md`; the gate and the
-`pre-commit` hook compare them.
+A rule lives in one file and others link to it. The exception is the
+Invariants section: it is copied into `AGENTS.md` and `rules.md` and kept
+identical. The gate and the `pre-commit` hook compare the two copies.

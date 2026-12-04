@@ -22,9 +22,9 @@ need sha256sum "install coreutils (sha256sum)"
 need xargs "install findutils (xargs)"
 need grep "install grep"
 need cmp "install diffutils (cmp; scripts/wasm.sh uses it)"
-# Only rustup reads magnitude/rust-toolchain.toml. Put its proxies first, so a
-# distribution's own cargo earlier on PATH cannot bypass the pinned version or
-# lack the wasm target.
+# Only rustup reads magnitude/rust-toolchain.toml. Put its proxies first on
+# PATH, so that a cargo from the system's package manager cannot ignore the
+# pinned version or be missing the wasm target.
 rustup_bin="${CARGO_HOME:-$HOME/.cargo}/bin"
 if [ -x "$rustup_bin/rustup" ]; then
 	PATH="$rustup_bin:$PATH"
@@ -89,7 +89,7 @@ if [ -z "$wasm_lib" ] || [ ! -d "$wasm_lib" ]; then
 fi
 
 # The game service embeds magnitude as wasm (ADR 0008); go vet and the tests
-# need the copy. It is not tracked, so building it here is all it takes.
+# need the copy. It is not tracked, so the gate builds it here.
 step "build magnitude.wasm for the game service"
 scripts/wasm.sh
 

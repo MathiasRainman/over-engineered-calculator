@@ -4,7 +4,7 @@
 `f64`, such as resources, costs and rates in an idle game. It prints them as
 `1.500K`, `12.345M` or `3.20e45`.
 
-In this repository it is for the planned idle game and for displaying very
+In this repository it is for the idle game's amounts and for displaying very
 large calculator results. The Go core computes every calculator result; this
 crate never does.
 
@@ -33,7 +33,7 @@ precision of an `f64`. `mantissa()` and `exponent()` return the two parts.
 A result whose exponent would leave the `i32` range saturates, as `f64`
 does. Above the range it becomes infinity with the sign of the mantissa;
 below it, it becomes positive zero. This holds for `new` and every operator,
-and nothing panics or wraps in either build profile. `checked_add`,
+and nothing panics or wraps in either the debug or the release build. `checked_add`,
 `checked_sub`, `checked_mul` and `checked_div` return `None` where the
 operator would saturate, and also when the result is infinite or NaN, so
 `Some` always holds a finite value.
