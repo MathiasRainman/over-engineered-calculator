@@ -1,0 +1,53 @@
+# One-shot, as keycloak-setup in compose.yaml. A Job cannot be changed in
+# place: delete it before applying a new version (see README.md).
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: keycloak-setup
+  labels:
+    app.kubernetes.io/name: keycloak-setup
+spec:
+  backoffLimit: 4
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: keycloak-setup
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 0
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: setup
+          image: quay.io/keycloak/keycloak:26.8.2@sha256:7e66a96e4739239070aeaf72e4c5decf0f7f682cfc725b9f7ea2b336eaba38b3
+          command: ["/bin/bash", "/setup/setup.sh"]
+          envFrom:
+            # KEYCLOAK_ADMIN_USERNAME, KEYCLOAK_ADMIN_PASSWORD, OIDC_CLIENT_SECRET, DEMO_PASSWORD.
+            - secretRef:
+                name: keycloak-setup
+          env:
+            # Set from params.env.
+            - name: CALC_HOST
+              value: CALC_HOST
+          volumeMounts:
+            - name: setup
+              mountPath: /setup
+              readOnly: true
+          resources:
+            requests:
+              cpu: 250m
+              memory: 512Mi
+            limits:
+              memory: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+      volumes:
+        - name: setup
+          configMap:
+            name: keycloak-setup

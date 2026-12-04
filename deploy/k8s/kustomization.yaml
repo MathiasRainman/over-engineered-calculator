@@ -1,0 +1,99 @@
+# The system on GKE Autopilot (ADR 0009). Everything that differs per
+# installation is in params.env; the replacements below copy it in.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# Namespace, Secrets and service accounts come from deploy/tofu.
+namespace: calculator
+
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: calculator
+
+resources:
+  - gateway.yaml
+  - calculate.yaml
+  - history.yaml
+  - game.yaml
+  - config.yaml
+  - deadletter.yaml
+  - keycloak.yaml
+  - keycloak-setup.yaml
+  - ingress.yaml
+  - network-policy.yaml
+
+configMapGenerator:
+  # Source of the replacements only; not applied to the cluster.
+  - name: params
+    envs:
+      - params.env
+    options:
+      disableNameSuffixHash: true
+      annotations:
+        config.kubernetes.io/local-config: "true"
+  # The environment every Go service shares, as x-settings-env in compose.yaml.
+  - name: services
+    literals:
+      - HTTP_ADDR=:8080
+      - LOG_LEVEL=info
+      - ENVIRONMENT=production
+      - CONFIG_URL=http://config:8080
+      - OIDC_AUDIENCE=calculator-api
+      # Pods use the public issuer too, so OIDC_DISCOVERY_URL stays unset.
+      - OIDC_ISSUER_URL=https://AUTH_HOST/realms/calculator
+      - PUBSUB_PROJECT_ID=PROJECT_ID
+  # A copy of keycloak/realm.json: kustomize reads no file outside this directory.
+  - name: keycloak-realm
+    files:
+      - keycloak/realm.json
+  - name: keycloak-setup
+    files:
+      - keycloak/setup.sh
+
+replacements:
+  - source: {kind: ConfigMap, name: params, fieldPath: data.REGISTRY}
+    targets:
+      - select: {kind: Deployment}
+        reject:
+          - name: keycloak
+        fieldPaths:
+          - spec.template.spec.containers.[name=app].image
+        options: {delimiter: "/", index: 0}
+  - source: {kind: ConfigMap, name: params, fieldPath: data.IMAGE_TAG}
+    targets:
+      - select: {kind: Deployment}
+        reject:
+          - name: keycloak
+        fieldPaths:
+          - spec.template.spec.containers.[name=app].image
+        options: {delimiter: ":", index: 1}
+  - source: {kind: ConfigMap, name: params, fieldPath: data.PROJECT_ID}
+    targets:
+      - select: {kind: ConfigMap, name: services}
+        fieldPaths:
+          - data.PUBSUB_PROJECT_ID
+  - source: {kind: ConfigMap, name: params, fieldPath: data.AUTH_HOST}
+    targets:
+      - select: {kind: ConfigMap, name: services}
+        fieldPaths:
+          - data.OIDC_ISSUER_URL
+        options: {delimiter: "/", index: 2}
+      - select: {kind: Deployment, name: keycloak}
+        fieldPaths:
+          - spec.template.spec.containers.[name=keycloak].env.[name=KC_HOSTNAME].value
+        options: {delimiter: "/", index: 2}
+      - select: {kind: HTTPRoute, name: auth}
+        fieldPaths:
+          - spec.hostnames.0
+  - source: {kind: ConfigMap, name: params, fieldPath: data.CALC_HOST}
+    targets:
+      - select: {kind: Deployment, name: gateway}
+        fieldPaths:
+          - spec.template.spec.containers.[name=app].env.[name=PUBLIC_URL].value
+        options: {delimiter: "/", index: 2}
+      - select: {kind: Job, name: keycloak-setup}
+        fieldPaths:
+          - spec.template.spec.containers.[name=setup].env.[name=CALC_HOST].value
+      - select: {kind: HTTPRoute, name: calc}
+        fieldPaths:
+          - spec.hostnames.0

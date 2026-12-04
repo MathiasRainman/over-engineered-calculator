@@ -1,0 +1,98 @@
+# The one public entry (ADR 0009): the address and certificate map come from
+# deploy/tofu/ingress.tf. Hosts are set from params.env.
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: calculator
+  annotations:
+    networking.gke.io/certmap: calculator
+spec:
+  gatewayClassName: gke-l7-global-external-managed
+  addresses:
+    - type: NamedAddress
+      value: calculator-ingress
+  listeners:
+    # No tls block: the certificate map serves the certificate.
+    - name: https
+      protocol: HTTPS
+      port: 443
+    - name: http
+      protocol: HTTP
+      port: 80
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: https-redirect
+spec:
+  parentRefs:
+    - name: calculator
+      sectionName: http
+  rules:
+    - filters:
+        - type: RequestRedirect
+          requestRedirect:
+            scheme: https
+            statusCode: 301
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: calc
+spec:
+  parentRefs:
+    - name: calculator
+      sectionName: https
+  hostnames:
+    - CALC_HOST
+  rules:
+    - backendRefs:
+        - name: gateway
+          port: 8080
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: auth
+spec:
+  parentRefs:
+    - name: calculator
+      sectionName: https
+  hostnames:
+    - AUTH_HOST
+  rules:
+    - backendRefs:
+        - name: keycloak
+          port: 8080
+---
+# The load balancer probes / by default, which the gateway may not answer with 200.
+apiVersion: networking.gke.io/v1
+kind: HealthCheckPolicy
+metadata:
+  name: gateway
+spec:
+  default:
+    config:
+      type: HTTP
+      httpHealthCheck:
+        requestPath: /healthz
+  targetRef:
+    group: ""
+    kind: Service
+    name: gateway
+---
+# Keycloak's / redirects; a realm page answers 200 on the serving port.
+apiVersion: networking.gke.io/v1
+kind: HealthCheckPolicy
+metadata:
+  name: keycloak
+spec:
+  default:
+    config:
+      type: HTTP
+      httpHealthCheck:
+        requestPath: /realms/master
+  targetRef:
+    group: ""
+    kind: Service
+    name: keycloak

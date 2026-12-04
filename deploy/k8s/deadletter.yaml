@@ -1,0 +1,84 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: deadletter
+  labels:
+    app.kubernetes.io/name: deadletter
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: deadletter
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: deadletter
+    spec:
+      # Bound to Google service account calc-deadletter (deploy/tofu/identities.tf).
+      serviceAccountName: deadletter
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: app
+          # Registry and tag are set from params.env.
+          image: REGISTRY/deadletter:IMAGE_TAG
+          ports:
+            - name: http
+              containerPort: 8080
+          envFrom:
+            - configMapRef:
+                name: services
+            - secretRef:
+                name: deadletter
+          env:
+            # Same list as local.dead_letter_sources in deploy/tofu (ADR 0011).
+            - name: DEAD_LETTER_SOURCES
+              value: history-calculations=calculations,game-calculations=calculations
+          # Migrations run at start (ADR 0009); give them time before liveness counts.
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 5
+            failureThreshold: 36
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+          resources:
+            requests:
+              cpu: 250m
+              memory: 512Mi
+            limits:
+              memory: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: deadletter
+  labels:
+    app.kubernetes.io/name: deadletter
+spec:
+  selector:
+    app.kubernetes.io/name: deadletter
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
