@@ -7,8 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"cloud.google.com/go/pubsub/v2/apiv1/pubsubpb"
-
 	"github.com/MathiasRainman/over-engineered-calculator/api/events"
 	"github.com/MathiasRainman/over-engineered-calculator/internal/platform/pubsub"
 	"github.com/MathiasRainman/over-engineered-calculator/internal/platform/pubsub/pubsubtest"
@@ -22,29 +20,6 @@ func TestMissingResourcesFailAtStartup(test *testing.T) {
 	}
 	if _, err := client.Subscriber(test.Context(), "nope"); err == nil || !strings.Contains(err.Error(), "subscriptions/nope does not exist") {
 		test.Errorf("subscriber: %v", err)
-	}
-}
-
-// The config client's own subscription: created with an expiry on a topic
-// that exists, never on one that does not, and deleted again.
-func TestCreateAndDeleteSubscription(test *testing.T) {
-	srv := pubsubtest.Start(test)
-	client := open(test, pubsubtest.ProjectID)
-	if _, err := client.CreateSubscription(test.Context(), "nope", "mine", 24*time.Hour); err == nil || !strings.Contains(err.Error(), "topics/nope does not exist") {
-		test.Errorf("missing topic: %v", err)
-	}
-	if _, err := client.CreateSubscription(test.Context(), events.ConfigTopic, "mine", 24*time.Hour); err != nil {
-		test.Fatal(err)
-	}
-	got, err := srv.GServer.GetSubscription(test.Context(), &pubsubpb.GetSubscriptionRequest{Subscription: "projects/" + pubsubtest.ProjectID + "/subscriptions/mine"})
-	if err != nil || got.GetTopic() != "projects/"+pubsubtest.ProjectID+"/topics/"+events.ConfigTopic || got.GetExpirationPolicy().GetTtl().AsDuration() != 24*time.Hour {
-		test.Fatalf("subscription %v, %v", got, err)
-	}
-	if err := client.DeleteSubscription(test.Context(), "mine"); err != nil {
-		test.Fatal(err)
-	}
-	if _, err := client.Subscriber(test.Context(), "mine"); err == nil {
-		test.Error("the subscription is still there")
 	}
 }
 

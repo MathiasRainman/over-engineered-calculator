@@ -17,13 +17,16 @@ const (
 	HistorySubscription = "history-calculations"
 	// GameSubscription is the game service's subscription to Topic (ADR 0008).
 	GameSubscription = "game-calculations"
-	// ConfigTopic carries ConfigChanged. Each replica of each service has its
-	// own subscription to it, which the config client creates with an expiry.
+	// ConfigTopic carries ConfigChanged. Each service that reads settings has
+	// one subscription to it, made by infrastructure (ADR 0010).
 	ConfigTopic = "config-changed"
 
 	AttrEventID = "event_id"
 	AttrType    = "type"
 )
+
+// SettingsSubscription is the subscription of service to ConfigTopic.
+func SettingsSubscription(service string) string { return ConfigTopic + "-" + service }
 
 // DeadLetterTopic is the topic Pub/Sub forwards a message to after its fifth
 // failed delivery on the subscription sub (ADR 0011).

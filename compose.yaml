@@ -34,6 +34,10 @@ x-settings-env: &settings-env
 # list, so adding or removing a consumer is one edit here.
 x-dead-letter-sources: &dead-letter-sources "history-calculations=calculations,game-calculations=calculations"
 
+# The services that read runtime settings (ADR 0010). pubsub-setup makes each
+# one a subscription to config-changed.
+x-settings-clients: &settings-clients "gateway calculate history game deadletter"
+
 x-store-depends: &store-depends
   postgres:
     condition: service_healthy
@@ -196,6 +200,7 @@ services:
         condition: service_healthy
     environment:
       DEAD_LETTER_SOURCES: *dead-letter-sources
+      SETTINGS_CLIENTS: *settings-clients
     entrypoint: ["/bin/sh", "-c"]
     command:
       - |
@@ -221,8 +226,12 @@ services:
           put "$$api/subscriptions/$$sub" '{"topic":"projects/calculator-local/topics/'"$$topic"'","ackDeadlineSeconds":30,"deadLetterPolicy":{"deadLetterTopic":"projects/calculator-local/topics/'"$$sub"'-dead","maxDeliveryAttempts":5},"retryPolicy":{"minimumBackoff":"10s","maximumBackoff":"600s"}}'
           put "$$api/subscriptions/deadletter-$$sub-dead" '{"topic":"projects/calculator-local/topics/'"$$sub"'-dead","ackDeadlineSeconds":30}'
         done
-        # Each replica's config client creates its own subscription on it.
+        # ADR 0010: each service that reads settings has one subscription on
+        # config-changed. It does not expire and keeps an event for 10 min.
         put "$$api/topics/config-changed" '{}'
+        for service in $$SETTINGS_CLIENTS; do
+          put "$$api/subscriptions/config-changed-$$service" '{"topic":"projects/calculator-local/topics/config-changed","ackDeadlineSeconds":10,"messageRetentionDuration":"600s"}'
+        done
 
   # One-shot: Keycloak does not create its own schema.
   keycloak-schema:

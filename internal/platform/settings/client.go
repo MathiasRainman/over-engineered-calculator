@@ -2,12 +2,10 @@ package settings
 
 import (
 	"context"
-	"crypto/rand"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -22,11 +20,9 @@ import (
 const (
 	// DefaultStartTimeout is how long Start retries the config service.
 	DefaultStartTimeout = 30 * time.Second
-	// DefaultRefetchEvery covers a lost message or an expired subscription.
+	// DefaultRefetchEvery covers a lost message, and the replicas that did
+	// not receive an event of a shared subscription.
 	DefaultRefetchEvery = 5 * time.Minute
-	// SubscriptionExpiry lets Pub/Sub delete the subscription of a replica
-	// that died without deleting it.
-	SubscriptionExpiry = 24 * time.Hour
 
 	retryEvery     = time.Second
 	requestTimeout = 5 * time.Second
@@ -49,12 +45,10 @@ type Options struct {
 // Client holds a service's current snapshot. Read it with Snapshot on each
 // use; never keep a value across requests.
 type Client struct {
-	opts    Options
-	api     *configapi.ClientWithResponses
-	ps      *pubsub.Client
-	sub     *pubsub.Subscriber
-	subName string
-	logger  *slog.Logger
+	opts   Options
+	api    *configapi.ClientWithResponses
+	sub    *pubsub.Subscriber
+	logger *slog.Logger
 
 	cur      atomic.Pointer[Snapshot]
 	mu       sync.Mutex // serialises apply
@@ -64,13 +58,12 @@ type Client struct {
 // noVersion is the rejected version before any was refused; versions start at 0.
 const noVersion = -1
 
-// Start creates the replica's own subscription to the config-changed topic,
-// then fetches the snapshot from the config service, retrying; StartTimeout
-// bounds both, so pass a context without a shorter deadline. It fails when
-// the topic is missing, when the config service does not answer in time,
-// when ctx ends first, or when the snapshot holds a wrong value; a failed
-// start deletes the subscription again, even when ctx is already done. Call
-// Run next.
+// Start opens the service's subscription to the config-changed topic, then
+// fetches the snapshot from the config service, retrying; StartTimeout
+// bounds both, so pass a context without a shorter deadline. The
+// subscription is made by infrastructure, never here. Start fails when it is
+// missing, when the config service does not answer in time, when ctx ends
+// first, or when the snapshot holds a wrong value. Call Run next.
 //
 // The subscription comes first so that no change made during the fetch is
 // missed; an event for a version already held is ignored.
@@ -85,27 +78,18 @@ func Start(ctx context.Context, opts Options, ps *pubsub.Client, logger *slog.Lo
 	if err != nil {
 		return nil, fmt.Errorf("config client: %w", err)
 	}
-	client := &Client{opts: opts, api: api, ps: ps, logger: logger, subName: SubscriptionName(opts.Service), rejected: noVersion}
+	client := &Client{opts: opts, api: api, logger: logger, rejected: noVersion}
 	startCtx, cancel := context.WithTimeout(ctx, opts.StartTimeout)
 	defer cancel()
-	if client.sub, err = ps.CreateSubscription(startCtx, events.ConfigTopic, client.subName, SubscriptionExpiry); err != nil {
+	if client.sub, err = ps.Subscriber(startCtx, events.SettingsSubscription(opts.Service)); err != nil {
 		return nil, err
 	}
 	snap, err := client.fetchAtStart(ctx, startCtx)
 	if err != nil {
-		// ctx may be cancelled (SIGTERM) or startCtx expired; the delete
-		// gets its own time.
-		client.deleteSubscription(context.WithoutCancel(ctx))
 		return nil, err
 	}
 	client.apply(ctx, snap, sourceStart)
 	return client, nil
-}
-
-// SubscriptionName is a new name per replica: the topic, the service and a
-// random part.
-func SubscriptionName(service string) string {
-	return events.ConfigTopic + "-" + service + "-" + strings.ToLower(rand.Text()[:12])
 }
 
 // Snapshot returns the current snapshot.
@@ -200,10 +184,9 @@ func (cli *Client) reject(ctx context.Context, version int64, source string, err
 }
 
 // Run applies events from the subscription and refetches every RefetchEvery
-// until ctx is done, then deletes the subscription. It never fails: when the
+// until ctx is done. It never fails: when the
 // config service or Pub/Sub is away the last good snapshot stays.
 func (cli *Client) Run(ctx context.Context) {
-	defer cli.deleteSubscription(context.WithoutCancel(ctx))
 	received := make(chan error, 1)
 	go func() { received <- cli.sub.Receive(ctx, cli.handle) }()
 	ticker := time.NewTicker(cli.opts.RefetchEvery)
@@ -228,8 +211,8 @@ func (cli *Client) Run(ctx context.Context) {
 	}
 }
 
-// Background runs Run until stop is called; stop waits until the
-// subscription is deleted. Call stop before closing the Pub/Sub client.
+// Background runs Run until stop is called; stop waits until it has ended.
+// Call stop before closing the Pub/Sub client.
 func (cli *Client) Background(ctx context.Context) (stop func()) {
 	ctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	done := make(chan struct{})
@@ -282,15 +265,4 @@ func (cli *Client) handle(ctx context.Context, msg *pubsub.Message) {
 		return
 	}
 	cli.apply(ctx, snap, sourceEvent)
-}
-
-func (cli *Client) deleteSubscription(ctx context.Context) {
-	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
-	defer cancel()
-	if err := cli.ps.DeleteSubscription(ctx, cli.subName); err != nil {
-		// Pub/Sub deletes it after its expiry; the emulator ignores expiry
-		// and keeps it until it restarts.
-		cli.logger.WarnContext(ctx, "config subscription not deleted; Pub/Sub expires it after 24 h unused, the emulator keeps it until restarted",
-			"subscription", cli.subName, logging.KeyError, err.Error())
-	}
 }
