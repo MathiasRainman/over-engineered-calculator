@@ -24,3 +24,10 @@ magnitude/target/
 .vscode/
 *.swp
 *~
+
+# OpenTofu (deploy/tofu): local working files, state and real variable values.
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
