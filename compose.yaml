@@ -183,11 +183,9 @@ services:
       start_period: 10s
       retries: 20
 
-  # One-shot: creates the topics and the subscriptions of history, game and
-  # deadletter through the emulator's REST API. A PUT on an existing resource
-  # answers 409, which counts as done, so running it again is harmless; it
-  # also leaves an existing subscription as it is, and the emulator keeps
-  # everything in memory, so a changed policy needs a new emulator.
+  # One-shot: creates the topics and subscriptions in the emulator. Safe to
+  # run again; an existing one is left as it is.
+  # After changing a subscription's policy, restart the emulator.
   pubsub-setup:
     image: curlimages/curl:8.11.1@sha256:c1fe1679c34d9784c1b0d1e5f62ac0a79fca01fb6377cdd33e90473c6f9f9a69
     restart: "no"
