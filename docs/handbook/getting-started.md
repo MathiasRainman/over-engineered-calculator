@@ -19,6 +19,8 @@ scripts/setup.sh               # once: enable the git hooks
 scripts/check.sh               # the gate, same as CI
 scripts/generate.sh            # regenerate servers, clients, queries, mocks
 docker compose up --build      # the whole system on 127.0.0.1:8080, Keycloak on :8180
+OTEL_EXPORTER_OTLP_ENDPOINT=http://lgtm:4318 docker compose --profile observability up --build
+                               # the same with traces and metrics, Grafana on :3000
 go test ./...                  # all tests
 go test -race ./cmd/calculate/ # one package
 scripts/smoke.sh               # curl checks against BASE_URL; clears demo's history

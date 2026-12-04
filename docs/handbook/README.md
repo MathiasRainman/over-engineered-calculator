@@ -8,6 +8,7 @@ How work is done here, for new developers and coding agents alike.
 | [rules.md](rules.md) | Before any change. |
 | [making-a-change.md](making-a-change.md) | You are about to change something. |
 | [layout.md](layout.md) | You need to find something or place new code. |
+| [observability.md](observability.md) | You want traces and metrics locally, or add a span or metric. |
 
 `AGENTS.md` is the entry point tools load on their own; `CLAUDE.md` imports it.
 A rule lives in one file and others link to it. The exception is the

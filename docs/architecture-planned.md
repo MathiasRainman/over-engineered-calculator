@@ -48,8 +48,16 @@ cluster. Secrets in Secret Manager, never in the repository.
 
 ## Telemetry
 
-**planned.** Every service emits OpenTelemetry traces, metrics and logs; trace
-ids join the log lines.
+Traces and metrics are built, see [Telemetry](architecture.md#telemetry).
+Still to come from
+[ADR 0012](adr/0012-opentelemetry-in-every-service-with-dashboards-from-the-repo.md):
+
+- **decided**: Grafana dashboards and alert rules as files in
+  `deploy/observability/`, and the gate's checks that they parse and use only
+  registered metrics.
+- **decided**: a collector in the cluster sending to Cloud Trace and Cloud
+  Monitoring, with traces sampled at 10 %.
+- **decided**: container logs into the local Loki through the collector.
 
 ## Other
 

@@ -351,7 +351,8 @@ One Postgres database, one schema per service
   names as the API, `steps` included, plus `user_id`. Events from before steps
   existed have none, and `history` stores those as `NULL`; an entry without
   steps is answered without the member. An anonymous calculation produces no event. Message attributes are `event_id`
-  and `type`.
+  and `type`, and `traceparent` when the row was written inside a span
+  ([Telemetry](#telemetry)); consumers accept messages without it.
 - `ConfigChanged` carries `version` and the whole `settings` snapshot.
 - Services never create topics or subscriptions. Locally `pubsub-setup` creates
   them, and `deploy/tofu` in the cloud; a service fails at startup when its
@@ -379,11 +380,14 @@ problem and exits with status 2 when any is wrong. Runtime settings are under
 | `DATABASE_URL` | all | required |
 | `OIDC_CLIENT_SECRET`, `SESSION_KEY` (32 bytes, base64), `PUBLIC_URL` | gateway | required |
 | `OIDC_CLIENT_ID` | gateway | `calculator-web` |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | all | unset: telemetry off; the OTLP/HTTP base URL of a collector |
+| `OTEL_TRACES_SAMPLER_ARG` | all | `1`; the share of new traces kept |
 
 ## Runtime
 
-- Middleware in every service, outermost first: request id (`X-Request-Id`,
-  passed on to the services), access log, panic recovery, 10 s deadline,
+- Middleware in every service, outermost first: telemetry (a server span
+  named by the route pattern and the request duration), request id
+  (`X-Request-Id`, passed on to the services), access log, panic recovery, 10 s deadline,
   64 KiB body limit.
 - Each service has `/healthz` (the process runs) and `/readyz`. `calculate`
   is ready when Postgres answers; `history` when Postgres answers and its
@@ -393,14 +397,42 @@ problem and exits with status 2 when any is wrong. Runtime settings are under
   run. `calculate` stays ready while Pub/Sub is down. Once a service has
   started, its readiness does not depend on `config`.
 - Logs are JSON from `log/slog` on stdout with `severity`, `message`,
-  `service`, `version`, `environment` and `request_id`. One access line per
-  request; one line per consumed message with the event id and outcome.
+  `service`, `version`, `environment` and `request_id`, and inside a span
+  `logging.googleapis.com/trace`, `logging.googleapis.com/spanId` and
+  `logging.googleapis.com/trace_sampled`. One access line per request; one
+  line per consumed message with the event id and outcome.
 - On SIGTERM a service stops accepting, finishes requests and messages in
   flight, and exits within 10 s.
 - Each image holds only the service binary on a minimal base image
   (distroless), with base images pinned by digest. It has a `HEALTHCHECK` that
   probes the service's own `/healthz`, and the `VERSION` build argument is its
   version.
+
+## Telemetry
+
+OpenTelemetry traces and metrics over OTLP/HTTP
+([ADR 0012](adr/0012-opentelemetry-in-every-service-with-dashboards-from-the-repo.md)),
+from `internal/platform/telemetry`. Spans, metric names and the local stack:
+[observability](handbook/observability.md).
+
+- Off unless `OTEL_EXPORTER_OTLP_ENDPOINT` is set. `process.Start` starts it
+  after the config check and flushes it on exit, within 5 s.
+- HTTP servers and clients propagate W3C trace context, so the gateway and
+  the services share one trace per request.
+- `calculate` and `config` write the request span's `traceparent` into the
+  outbox row in the same transaction; the relay publishes it as a message
+  attribute. The relay's span and each consumer's span start new traces,
+  linked to that span, never children of it. `deadletter` stores the
+  attribute and a replay keeps it.
+- Metrics have fixed labels, listed in `metrics.go`; never a user id, event
+  id, expression or path. Histograms use the default buckets.
+- Dependencies: the OpenTelemetry API and SDK (`go.opentelemetry.io/otel`,
+  `sdk`, `sdk/metric`), the vendor-neutral standard that ADR 0012 picks;
+  `otlptracehttp` and `otlpmetrichttp`, the exporters for the one protocol
+  both the local collector and the cloud one accept, over HTTP so no gRPC
+  server is needed in the collector. The HTTP spans are a small middleware of
+  our own instead of `otelhttp`, so the span is named by the route pattern
+  and the label set stays the one in `metrics.go`.
 
 ## `magnitude`
 
