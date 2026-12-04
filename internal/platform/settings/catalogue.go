@@ -49,8 +49,7 @@ type Setting struct {
 // catalogue is every runtime setting. A key never changes meaning; remove
 // one only after no service reads it. The calculate limits are the bounds of
 // expr.Options, which validates them again. game.mantissa_places stops at 20,
-// magnitude's bound for places; the ranges of the game's two timings do not
-// overlap, so the full-rate window always ends before the away cap.
+// magnitude's bound. The full-rate and away-cap ranges do not overlap.
 var catalogue = []Setting{
 	{LogLevel, "info", []string{"gateway", "calculate", "history", "game"},
 		"the minimum level logged: debug, info, warn or error; the environment's LOG_LEVEL is used until the first snapshot", parseLevel},

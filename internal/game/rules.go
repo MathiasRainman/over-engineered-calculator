@@ -78,13 +78,11 @@ const (
 	pressEvery  = time.Second / pressesPerS
 )
 
-// The defaults of the rules that runtime settings change (ADR 0010), the
-// values of ADR 0008. The catalogue's defaults are the same, which a test
-// checks; the rules read the current values from calc.rules, never these.
+// Defaults of the rules that runtime settings change (ADR 0010). They match
+// the catalogue's defaults; the rules read calc.rules, not these.
 //
-// The calculation bonus allowance: one paid bonus every 5 s, saved up to 12.
-// A person calculating by hand stays inside it; a script earns at most 12 a
-// minute. A calculation beyond it pays nothing but still counts.
+// The bonus allowance, one every 5 s saved up to 12, fits a person
+// calculating by hand. A calculation beyond it pays nothing but still counts.
 const (
 	fullRateFor = 60 * time.Second // full rate this long after the player last acted
 	awayCap     = 8 * time.Hour    // no production this long after the player last acted
@@ -102,8 +100,7 @@ type rules struct {
 	bonusBurst  int
 }
 
-// rulesFrom reads the rules from s. The catalogue's ranges keep the
-// full-rate window below the away cap and the bonus allowance at least one.
+// rulesFrom reads the rules from s. The catalogue's ranges keep them valid.
 func rulesFrom(s *settings.Snapshot) rules {
 	return rules{
 		places:      uint32(s.Int(settings.GameMantissaPlaces)), //nolint:gosec // 0 to 20, the catalogue's range
@@ -150,15 +147,8 @@ const (
 	presenceAway   = "away"   // no production
 )
 
-// fullUntil is when full rate ends; stopAt is when production ends.
-//
-// Both come from the current settings, not from the ones that held when the
-// player acted, so a change applies to every player's time not yet settled,
-// from their next settle. That is safe: settle pays only from SettledAt, so
-// time already paid is never paid again or taken back, and it pays a
-// non-negative share of the elapsed time whatever the two values are. A
-// longer cap pays an absent player's unsettled time up to the new cap; a
-// shorter one stops it at the new cap.
+// fullUntil is when full rate ends; stopAt is when production ends. A changed
+// setting applies to time not yet settled.
 func (c *calc) fullUntil(p *Player) time.Time { return p.ActiveAt.Add(c.rules.fullRateFor) }
 func (c *calc) stopAt(p *Player) time.Time    { return p.ActiveAt.Add(c.rules.awayCap) }
 
@@ -425,15 +415,9 @@ func (c *calc) refactor(p *Player) error {
 	return c.err
 }
 
-// bonusAllowed takes one bonus from the allowance, the time since BonusAt
-// counted from at most bonusBurst × bonusEvery back (60 s by default),
-// bonusEvery (5 s) a bonus; false when it is used up. It runs on the
+// bonusAllowed takes one bonus from the allowance: one per bonusEvery since
+// BonusAt, saved up to bonusBurst. False when it is used up. It runs on the
 // consumer's clock, so the order of events does not matter.
-//
-// Both values come from the current settings and are safe to change: the
-// allowance is worked out from BonusAt and now on every call, so a new
-// interval or burst only changes how much of the time since BonusAt counts.
-// It is never negative, and a bonus paid moved BonusAt past its share.
 func (c *calc) bonusAllowed(p *Player, now time.Time) bool {
 	every := c.rules.bonusEvery
 	saved := time.Duration(c.rules.bonusBurst) * every // the allowance saved up at most

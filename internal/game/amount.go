@@ -121,8 +121,6 @@ func (c *calc) format(a Amount) string {
 	return s
 }
 
-// displayPlaces is the default places of every display text, magnitude's
-// default; the setting game.mantissa_places changes it. Every display text
-// the service makes goes through format, so state, prices and the
-// leaderboard always show the same places; none is stored or read back.
+// displayPlaces is the default for game.mantissa_places. Every display text
+// goes through format, so all of them show the same places.
 const displayPlaces = 3
