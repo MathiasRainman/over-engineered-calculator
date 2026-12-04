@@ -31,25 +31,25 @@ type config struct {
 
 // loadConfig reads and validates the configuration; the error lists every problem and no value.
 func loadConfig(lookup func(string) (string, bool)) (config, error) {
-	r := envconfig.New(lookup)
-	c := config{
-		Addr:            r.String("HTTP_ADDR", ":8080"),
-		DatabaseURL:     r.Required("DATABASE_URL"),
-		PubSubProjectID: r.Required("PUBSUB_PROJECT_ID"),
-		LogLevel:        r.LogLevel("LOG_LEVEL", slog.LevelInfo),
-		Environment:     r.String("ENVIRONMENT", "local"),
-		Auth:            auth.ReadConfig(r),
-		ConfigURL:       r.RequiredURL("CONFIG_URL"),
+	env := envconfig.New(lookup)
+	cfg := config{
+		Addr:            env.String("HTTP_ADDR", ":8080"),
+		DatabaseURL:     env.Required("DATABASE_URL"),
+		PubSubProjectID: env.Required("PUBSUB_PROJECT_ID"),
+		LogLevel:        env.LogLevel("LOG_LEVEL", slog.LevelInfo),
+		Environment:     env.String("ENVIRONMENT", "local"),
+		Auth:            auth.ReadConfig(env),
+		ConfigURL:       env.RequiredURL("CONFIG_URL"),
 	}
-	if raw := r.Required("DEAD_LETTER_SOURCES"); raw != "" {
+	if raw := env.Required("DEAD_LETTER_SOURCES"); raw != "" {
 		var err error
-		c.Sources, err = parseSources(raw)
-		r.Check("DEAD_LETTER_SOURCES", err)
+		cfg.Sources, err = parseSources(raw)
+		env.Check("DEAD_LETTER_SOURCES", err)
 	}
-	if c.DatabaseURL != "" {
-		r.Check("DATABASE_URL", postgres.ParseURL(c.DatabaseURL))
+	if cfg.DatabaseURL != "" {
+		env.Check("DATABASE_URL", postgres.ParseURL(cfg.DatabaseURL))
 	}
-	return c, r.Err()
+	return cfg, env.Err()
 }
 
 // source is a consumer subscription and the topic it reads.
@@ -59,19 +59,19 @@ type source struct {
 }
 
 // parseSources reads "<subscription>=<topic>[,<subscription>=<topic>...]".
-func parseSources(s string) ([]source, error) {
+func parseSources(spec string) ([]source, error) {
 	var out []source
 	seen := map[string]bool{}
-	for i, entry := range strings.Split(s, ",") {
+	for idx, entry := range strings.Split(spec, ",") {
 		sub, topic, ok := strings.Cut(strings.TrimSpace(entry), "=")
 		sub, topic = strings.TrimSpace(sub), strings.TrimSpace(topic)
 		switch {
 		case !ok:
-			return nil, fmt.Errorf("entry %d is not <subscription>=<topic>", i+1)
+			return nil, fmt.Errorf("entry %d is not <subscription>=<topic>", idx+1)
 		case sub == "" || topic == "":
-			return nil, fmt.Errorf("entry %d has an empty subscription or topic", i+1)
+			return nil, fmt.Errorf("entry %d has an empty subscription or topic", idx+1)
 		case strings.Contains(topic, "="):
-			return nil, fmt.Errorf("entry %d is not <subscription>=<topic>", i+1)
+			return nil, fmt.Errorf("entry %d is not <subscription>=<topic>", idx+1)
 		case seen[sub]:
 			return nil, errors.New("subscription " + sub + " is listed twice")
 		}

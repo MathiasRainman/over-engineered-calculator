@@ -18,21 +18,21 @@ const RetentionInterval = time.Hour
 // replay, 90 days after arrival when never replayed) at once and then every
 // interval until ctx is done.
 func Retain(ctx context.Context, pool *pgxpool.Pool, interval time.Duration, logger *slog.Logger) {
-	q := deadletterdb.New(pool)
-	t := time.NewTicker(interval)
-	defer t.Stop()
+	queries := deadletterdb.New(pool)
+	tick := time.NewTicker(interval)
+	defer tick.Stop()
 	for {
-		n, err := q.DeleteExpired(ctx)
+		count, err := queries.DeleteExpired(ctx)
 		switch {
 		case err != nil && ctx.Err() == nil:
 			logger.ErrorContext(ctx, "retention failed; retrying at the next run", logging.KeyError, err.Error())
-		case err == nil && n > 0:
-			logger.InfoContext(ctx, "dead letters deleted after retention", "deleted", n)
+		case err == nil && count > 0:
+			logger.InfoContext(ctx, "dead letters deleted after retention", "deleted", count)
 		}
 		select {
 		case <-ctx.Done():
 			return
-		case <-t.C:
+		case <-tick.C:
 		}
 	}
 }

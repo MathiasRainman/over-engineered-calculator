@@ -43,7 +43,7 @@ var auditSource = source{Subscription: "audit-consumer", Topic: "audit-events"}
 const auditWatch = "watch-audit-events"
 
 type harness struct {
-	t    *testing.T
+	test *testing.T
 	base string
 	db   string
 	ps   *pstest.Server
@@ -54,70 +54,70 @@ type harness struct {
 }
 
 type syncBuffer struct {
-	mu sync.Mutex
-	b  bytes.Buffer
+	mu  sync.Mutex
+	buf bytes.Buffer
 }
 
-func (b *syncBuffer) Write(p []byte) (int, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.b.Write(p)
+func (sbuf *syncBuffer) Write(data []byte) (int, error) {
+	sbuf.mu.Lock()
+	defer sbuf.mu.Unlock()
+	return sbuf.buf.Write(data)
 }
 
-func (b *syncBuffer) String() string {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.b.String()
+func (sbuf *syncBuffer) String() string {
+	sbuf.mu.Lock()
+	defer sbuf.mu.Unlock()
+	return sbuf.buf.String()
 }
 
 // newHarness starts the fake with the dead-letter topics and subscriptions of
 // the sources, as pubsub-setup creates them, and a watch on each topic. The
 // sources are history and game on calculations, and extra.
-func newHarness(t *testing.T, extra ...source) *harness {
-	t.Helper()
-	h := &harness{t: t, ps: pubsubtest.Start(t), db: pgtest.NewDatabase(t), logs: &syncBuffer{}, iss: authtest.Start(t)}
-	h.sources = append([]source{{events.HistorySubscription, events.Topic}, {events.GameSubscription, events.Topic}}, extra...)
+func newHarness(test *testing.T, extra ...source) *harness {
+	test.Helper()
+	rig := &harness{test: test, ps: pubsubtest.Start(test), db: pgtest.NewDatabase(test), logs: &syncBuffer{}, iss: authtest.Start(test)}
+	rig.sources = append([]source{{events.HistorySubscription, events.Topic}, {events.GameSubscription, events.Topic}}, extra...)
 	subs := map[string]string{watch: events.Topic}
-	for _, src := range h.sources {
+	for _, src := range rig.sources {
 		dead := events.DeadLetterTopic(src.Subscription)
 		subs[events.DeadLetterSubscription(src.Subscription)] = dead
 		if src.Topic != events.Topic {
 			subs["watch-"+src.Topic] = src.Topic
 			for _, topic := range []string{src.Topic, dead} {
-				if _, err := h.ps.GServer.CreateTopic(t.Context(), &pubsubpb.Topic{Name: pubsubtest.TopicName(topic)}); err != nil {
-					t.Fatal(err)
+				if _, err := rig.ps.GServer.CreateTopic(test.Context(), &pubsubpb.Topic{Name: pubsubtest.TopicName(topic)}); err != nil {
+					test.Fatal(err)
 				}
 			}
 		}
 	}
 	for sub, topic := range subs {
-		if _, err := h.ps.GServer.CreateSubscription(t.Context(), &pubsubpb.Subscription{
+		if _, err := rig.ps.GServer.CreateSubscription(test.Context(), &pubsubpb.Subscription{
 			Name: pubsubtest.SubscriptionName(sub), Topic: pubsubtest.TopicName(topic), AckDeadlineSeconds: 10,
 		}); err != nil {
-			t.Fatal(err)
+			test.Fatal(err)
 		}
 	}
-	return h
+	return rig
 }
 
 // start runs the service until the test ends.
-func (h *harness) start() error {
-	h.t.Helper()
+func (rig *harness) start() error {
+	rig.test.Helper()
 	level := new(slog.LevelVar)
-	logger := logging.New(h.logs, logging.Options{Level: level, Service: serviceName})
+	logger := logging.New(rig.logs, logging.Options{Level: level, Service: serviceName})
 	ctx, cancel := context.WithCancel(context.Background())
 	addrc := make(chan net.Addr, 1)
 	done := make(chan error, 1)
-	cfg := config{Addr: "127.0.0.1:0", DatabaseURL: h.db, PubSubProjectID: pubsubtest.ProjectID, Auth: h.iss.Config(),
-		ConfigURL: settingstest.Start(h.t).URL, Sources: h.sources, level: level}
-	go func() { done <- run(ctx, cfg, logger, func(a net.Addr) { addrc <- a }) }()
+	cfg := config{Addr: "127.0.0.1:0", DatabaseURL: rig.db, PubSubProjectID: pubsubtest.ProjectID, Auth: rig.iss.Config(),
+		ConfigURL: settingstest.Start(rig.test).URL, Sources: rig.sources, level: level}
+	go func() { done <- run(ctx, cfg, logger, func(addr net.Addr) { addrc <- addr }) }()
 	select {
-	case a := <-addrc:
-		h.base = "http://" + a.String()
-		h.t.Cleanup(func() {
+	case addr := <-addrc:
+		rig.base = "http://" + addr.String()
+		rig.test.Cleanup(func() {
 			cancel()
 			if err := <-done; err != nil {
-				h.t.Errorf("deadletter: %v", err)
+				rig.test.Errorf("deadletter: %v", err)
 			}
 		})
 		return nil
@@ -125,60 +125,60 @@ func (h *harness) start() error {
 		cancel()
 		return err
 	case <-time.After(30 * time.Second):
-		h.t.Fatal("deadletter did not start in 30s")
+		rig.test.Fatal("deadletter did not start in 30s")
 	}
 	return nil
 }
 
 // deadLetter publishes a message to a dead-letter topic as Pub/Sub forwards
 // it after five deliveries, and waits until it is acked.
-func (h *harness) deadLetter(topic string, attrs map[string]string, data []byte) {
-	h.t.Helper()
+func (rig *harness) deadLetter(topic string, attrs map[string]string, data []byte) {
+	rig.test.Helper()
 	all := map[string]string{deadletter.AttrDeliveryCount: "5"}
-	for k, v := range attrs {
-		all[k] = v
+	for key, val := range attrs {
+		all[key] = val
 	}
-	id := h.ps.Publish(pubsubtest.TopicName(topic), data, all)
+	id := rig.ps.Publish(pubsubtest.TopicName(topic), data, all)
 	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
-		for _, m := range h.ps.Messages() {
-			if m.ID == id && m.Acks > 0 {
+		for _, msg := range rig.ps.Messages() {
+			if msg.ID == id && msg.Acks > 0 {
 				return
 			}
 		}
 		if time.Now().After(deadline) {
-			h.t.Fatalf("dead letter %s not acked in 10s: %s", id, h.logs.String())
+			rig.test.Fatalf("dead letter %s not acked in 10s: %s", id, rig.logs.String())
 		}
 	}
 }
 
-func (h *harness) do(token, method, path string) (int, map[string]any) {
-	h.t.Helper()
-	req, err := http.NewRequestWithContext(context.Background(), method, h.base+path, nil)
+func (rig *harness) do(token, method, path string) (int, map[string]any) {
+	rig.test.Helper()
+	req, err := http.NewRequestWithContext(context.Background(), method, rig.base+path, nil)
 	if err != nil {
-		h.t.Fatal(err)
+		rig.test.Fatal(err)
 	}
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
-		h.t.Fatal(err)
+		rig.test.Fatal(err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	raw, err := io.ReadAll(resp.Body)
 	if err != nil {
-		h.t.Fatal(err)
+		rig.test.Fatal(err)
 	}
 	var out map[string]any
 	if len(bytes.TrimSpace(raw)) > 0 {
 		dec := json.NewDecoder(bytes.NewReader(raw))
 		dec.UseNumber()
 		if err := dec.Decode(&out); err != nil {
-			h.t.Fatalf("%s %s: body %q: %v", method, path, raw, err)
+			rig.test.Fatalf("%s %s: body %q: %v", method, path, raw, err)
 		}
 	}
 	if bytes.Contains(raw, []byte("secret")) {
-		h.t.Errorf("%s %s answers with the payload: %s", method, path, raw)
+		rig.test.Errorf("%s %s answers with the payload: %s", method, path, raw)
 	}
 	return resp.StatusCode, out
 }
@@ -189,213 +189,213 @@ var poison = []byte(`{"user_id":"secret-user","expression":"secret-expression"`)
 // A dead letter is stored, listed without its payload to an operator only,
 // and replayed once to the calculations topic with its original event id,
 // type and payload; the logs hold none of the payload or the token.
-func TestAcceptanceStoreListAndReplay(t *testing.T) {
-	h := newHarness(t)
-	if err := h.start(); err != nil {
-		t.Fatal(err)
+func TestAcceptanceStoreListAndReplay(test *testing.T) {
+	rig := newHarness(test)
+	if err := rig.start(); err != nil {
+		test.Fatal(err)
 	}
 	eventID := uuid.NewV7().String()
 	original := events.Attributes(uuid.MustParse(eventID), events.TypeCalculationPerformed)
-	h.deadLetter(events.DeadLetterTopic(events.HistorySubscription), original, poison)
-	h.deadLetter(events.DeadLetterTopic(events.GameSubscription), original, poison)
+	rig.deadLetter(events.DeadLetterTopic(events.HistorySubscription), original, poison)
+	rig.deadLetter(events.DeadLetterTopic(events.GameSubscription), original, poison)
 
-	operator := h.iss.TokenWithRoles(t, "user-op", "demo", deadletter.OperatorRole)
-	plain := h.iss.Token(t, "user-2", "other")
-	for _, r := range [][2]string{{"GET", "/v1/dead-letters"}, {"POST", "/v1/dead-letters/" + uuid.NewV7().String() + "/replay"}} {
-		if status, body := h.do("", r[0], r[1]); status != 401 || body["status"] != json.Number("401") {
-			t.Errorf("%s %s without a token: %d %v", r[0], r[1], status, body)
+	operator := rig.iss.TokenWithRoles(test, "user-op", "demo", deadletter.OperatorRole)
+	plain := rig.iss.Token(test, "user-2", "other")
+	for _, route := range [][2]string{{"GET", "/v1/dead-letters"}, {"POST", "/v1/dead-letters/" + uuid.NewV7().String() + "/replay"}} {
+		if status, body := rig.do("", route[0], route[1]); status != 401 || body["status"] != json.Number("401") {
+			test.Errorf("%s %s without a token: %d %v", route[0], route[1], status, body)
 		}
-		if status, body := h.do(plain, r[0], r[1]); status != 403 || body["status"] != json.Number("403") {
-			t.Errorf("%s %s without the role: %d %v", r[0], r[1], status, body)
+		if status, body := rig.do(plain, route[0], route[1]); status != 403 || body["status"] != json.Number("403") {
+			test.Errorf("%s %s without the role: %d %v", route[0], route[1], status, body)
 		}
 	}
 
-	status, page := h.do(operator, "GET", "/v1/dead-letters")
+	status, page := rig.do(operator, "GET", "/v1/dead-letters")
 	items, _ := page["items"].([]any)
 	if status != 200 || len(items) != 2 {
-		t.Fatalf("list: %d %v", status, page)
+		test.Fatalf("list: %d %v", status, page)
 	}
 	sources := map[string]map[string]any{}
 	for _, it := range items {
-		d := it.(map[string]any)
-		sources[fmt.Sprint(d["source_subscription"])] = d
-		if d["event_id"] != eventID || d["type"] != events.TypeCalculationPerformed || d["delivery_attempts"] != json.Number("5") || d["status"] != "dead" {
-			t.Errorf("item %v", d)
+		letter := it.(map[string]any)
+		sources[fmt.Sprint(letter["source_subscription"])] = letter
+		if letter["event_id"] != eventID || letter["type"] != events.TypeCalculationPerformed || letter["delivery_attempts"] != json.Number("5") || letter["status"] != "dead" {
+			test.Errorf("item %v", letter)
 		}
-		if _, ok := d["payload"]; ok {
-			t.Errorf("item holds the payload: %v", d)
+		if _, ok := letter["payload"]; ok {
+			test.Errorf("item holds the payload: %v", letter)
 		}
 	}
 	hist, ok := sources[events.HistorySubscription]
 	if !ok || sources[events.GameSubscription] == nil {
-		t.Fatalf("sources %v", sources)
+		test.Fatalf("sources %v", sources)
 	}
 
 	path := "/v1/dead-letters/" + hist["id"].(string) + "/replay"
-	status, got := h.do(operator, "POST", path)
+	status, got := rig.do(operator, "POST", path)
 	if status != 202 || got["status"] != "replayed" || got["replayed_by"] != "user-op" || got["replayed_at"] == nil {
-		t.Fatalf("replay: %d %v", status, got)
+		test.Fatalf("replay: %d %v", status, got)
 	}
-	if status, got := h.do(operator, "POST", path); status != 409 {
-		t.Errorf("second replay: %d %v", status, got)
+	if status, got := rig.do(operator, "POST", path); status != 409 {
+		test.Errorf("second replay: %d %v", status, got)
 	}
-	if status, _ := h.do(operator, "POST", "/v1/dead-letters/not-an-id/replay"); status != 404 {
-		t.Errorf("unknown id: %d", status)
+	if status, _ := rig.do(operator, "POST", "/v1/dead-letters/not-an-id/replay"); status != 404 {
+		test.Errorf("unknown id: %d", status)
 	}
 
-	m := h.pullReplay(watch)
-	if string(m.Data) != string(poison) || len(m.Attributes) != 2 || m.Attributes[events.AttrEventID] != eventID || m.Attributes[events.AttrType] != events.TypeCalculationPerformed {
-		t.Errorf("replayed message %q %v, want the original", m.Data, m.Attributes)
+	msg := rig.pullReplay(watch)
+	if string(msg.Data) != string(poison) || len(msg.Attributes) != 2 || msg.Attributes[events.AttrEventID] != eventID || msg.Attributes[events.AttrType] != events.TypeCalculationPerformed {
+		test.Errorf("replayed message %q %v, want the original", msg.Data, msg.Attributes)
 	}
-	conn, err := pgx.Connect(t.Context(), h.db)
+	conn, err := pgx.Connect(test.Context(), rig.db)
 	if err != nil {
-		t.Fatal(err)
+		test.Fatal(err)
 	}
 	defer func() { _ = conn.Close(context.Background()) }()
-	var n int
-	if err := conn.QueryRow(t.Context(), "SELECT count(*) FROM deadletter.outbox").Scan(&n); err != nil || n != 0 {
-		t.Errorf("outbox rows %d, %v", n, err)
+	var count int
+	if err := conn.QueryRow(test.Context(), "SELECT count(*) FROM deadletter.outbox").Scan(&count); err != nil || count != 0 {
+		test.Errorf("outbox rows %d, %v", count, err)
 	}
 
-	logs := h.logs.String()
+	logs := rig.logs.String()
 	if strings.Contains(logs, "secret") || strings.Contains(logs, operator) || strings.Contains(logs, "user-op") {
-		t.Errorf("logs hold the payload, the token or the user id: %s", logs)
+		test.Errorf("logs hold the payload, the token or the user id: %s", logs)
 	}
 	if !strings.Contains(logs, `"message":"dead letter received"`) || !strings.Contains(logs, `"message":"dead letter replayed"`) {
-		t.Errorf("no log lines of the dead letters: %s", logs)
+		test.Errorf("no log lines of the dead letters: %s", logs)
 	}
 }
 
 // pullReplay waits for the one replay on a watch subscription.
-func (h *harness) pullReplay(sub string) *pubsubpb.PubsubMessage {
-	h.t.Helper()
-	return h.pullReplays(sub, 1)[0]
+func (rig *harness) pullReplay(sub string) *pubsubpb.PubsubMessage {
+	rig.test.Helper()
+	return rig.pullReplays(sub, 1)[0]
 }
 
 // pullReplays waits for n replays on a watch subscription, and no more.
-func (h *harness) pullReplays(sub string, n int) []*pubsubpb.PubsubMessage {
-	h.t.Helper()
+func (rig *harness) pullReplays(sub string, count int) []*pubsubpb.PubsubMessage {
+	rig.test.Helper()
 	var got []*pubsubpb.PubsubMessage
 	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
-		resp, err := h.ps.GServer.Pull(h.t.Context(), &pubsubpb.PullRequest{Subscription: pubsubtest.SubscriptionName(sub), MaxMessages: 10})
+		resp, err := rig.ps.GServer.Pull(rig.test.Context(), &pubsubpb.PullRequest{Subscription: pubsubtest.SubscriptionName(sub), MaxMessages: 10})
 		if err != nil {
-			h.t.Fatal(err)
+			rig.test.Fatal(err)
 		}
-		for _, r := range resp.ReceivedMessages {
-			got = append(got, r.Message)
+		for _, received := range resp.ReceivedMessages {
+			got = append(got, received.Message)
 		}
-		if len(got) > n {
-			h.t.Fatalf("%d replays on %s, want %d", len(got), sub, n)
+		if len(got) > count {
+			rig.test.Fatalf("%d replays on %s, want %d", len(got), sub, count)
 		}
-		if len(got) == n {
+		if len(got) == count {
 			return got
 		}
 	}
-	h.t.Fatalf("%d of %d replays on %s in 10s", len(got), n, sub)
+	rig.test.Fatalf("%d of %d replays on %s in 10s", len(got), count, sub)
 	return nil
 }
 
 // A dead letter of a source on another topic replays to that topic, not to
 // calculations, and so does one whose source is no longer in the list.
-func TestAcceptanceReplayGoesToTheSourceTopic(t *testing.T) {
-	h := newHarness(t, auditSource)
-	if err := h.start(); err != nil {
-		t.Fatal(err)
+func TestAcceptanceReplayGoesToTheSourceTopic(test *testing.T) {
+	rig := newHarness(test, auditSource)
+	if err := rig.start(); err != nil {
+		test.Fatal(err)
 	}
 	eventID := uuid.NewV7().String()
 	attrs := events.Attributes(uuid.MustParse(eventID), events.TypeCalculationPerformed)
-	h.deadLetter(events.DeadLetterTopic(auditSource.Subscription), attrs, poison)
+	rig.deadLetter(events.DeadLetterTopic(auditSource.Subscription), attrs, poison)
 
 	// A dead letter stored when "removed-consumer" was still a source.
-	conn, err := pgx.Connect(t.Context(), h.db)
+	conn, err := pgx.Connect(test.Context(), rig.db)
 	if err != nil {
-		t.Fatal(err)
+		test.Fatal(err)
 	}
 	defer func() { _ = conn.Close(context.Background()) }()
 	removed := uuid.NewV7().String()
-	if _, err := conn.Exec(t.Context(), `INSERT INTO deadletter.messages (id, message_id, source_subscription, source_topic, event_id, type, published_at, payload)
+	if _, err := conn.Exec(test.Context(), `INSERT INTO deadletter.messages (id, message_id, source_subscription, source_topic, event_id, type, published_at, payload)
 		VALUES ($1, '1', 'removed-consumer', $2, $3, $4, now(), $5)`, uuid.NewV7().String(), auditSource.Topic, removed, events.TypeCalculationPerformed, []byte("old")); err != nil {
-		t.Fatal(err)
+		test.Fatal(err)
 	}
 
-	operator := h.iss.TokenWithRoles(t, "user-op", "demo", deadletter.OperatorRole)
-	status, page := h.do(operator, "GET", "/v1/dead-letters")
+	operator := rig.iss.TokenWithRoles(test, "user-op", "demo", deadletter.OperatorRole)
+	status, page := rig.do(operator, "GET", "/v1/dead-letters")
 	items, _ := page["items"].([]any)
 	if status != 200 || len(items) != 2 {
-		t.Fatalf("list: %d %v", status, page)
+		test.Fatalf("list: %d %v", status, page)
 	}
 	ids := map[string]string{}
 	for _, it := range items {
-		d := it.(map[string]any)
-		if d["source_topic"] != auditSource.Topic {
-			t.Errorf("item %v: source_topic is not %s", d, auditSource.Topic)
+		letter := it.(map[string]any)
+		if letter["source_topic"] != auditSource.Topic {
+			test.Errorf("item %v: source_topic is not %s", letter, auditSource.Topic)
 		}
-		ids[fmt.Sprint(d["source_subscription"])] = d["id"].(string)
+		ids[fmt.Sprint(letter["source_subscription"])] = letter["id"].(string)
 	}
 	for _, sub := range []string{auditSource.Subscription, "removed-consumer"} {
-		if status, got := h.do(operator, "POST", "/v1/dead-letters/"+ids[sub]+"/replay"); status != 202 {
-			t.Fatalf("replay %s: %d %v", sub, status, got)
+		if status, got := rig.do(operator, "POST", "/v1/dead-letters/"+ids[sub]+"/replay"); status != 202 {
+			test.Fatalf("replay %s: %d %v", sub, status, got)
 		}
 	}
 
 	got := map[string]*pubsubpb.PubsubMessage{}
-	for _, m := range h.pullReplays(auditWatch, 2) {
-		got[m.Attributes[events.AttrEventID]] = m
+	for _, msg := range rig.pullReplays(auditWatch, 2) {
+		got[msg.Attributes[events.AttrEventID]] = msg
 	}
-	if m := got[eventID]; m == nil || string(m.Data) != string(poison) {
-		t.Errorf("replay of the listed source: %v", got)
+	if msg := got[eventID]; msg == nil || string(msg.Data) != string(poison) {
+		test.Errorf("replay of the listed source: %v", got)
 	}
-	if m := got[removed]; m == nil || string(m.Data) != "old" {
-		t.Errorf("replay of the removed source: %v", got)
+	if msg := got[removed]; msg == nil || string(msg.Data) != "old" {
+		test.Errorf("replay of the removed source: %v", got)
 	}
-	resp, err := h.ps.GServer.Pull(t.Context(), &pubsubpb.PullRequest{Subscription: pubsubtest.SubscriptionName(watch), MaxMessages: 10})
+	resp, err := rig.ps.GServer.Pull(test.Context(), &pubsubpb.PullRequest{Subscription: pubsubtest.SubscriptionName(watch), MaxMessages: 10})
 	if err != nil || len(resp.ReceivedMessages) != 0 {
-		t.Errorf("%d messages on calculations, %v; want none", len(resp.GetReceivedMessages()), err)
+		test.Errorf("%d messages on calculations, %v; want none", len(resp.GetReceivedMessages()), err)
 	}
 }
 
 // A dead letter that cannot be stored is nacked and stored on redelivery.
-func TestAcceptanceStoreFailureIsRedelivered(t *testing.T) {
-	h := newHarness(t)
-	if err := h.start(); err != nil {
-		t.Fatal(err)
+func TestAcceptanceStoreFailureIsRedelivered(test *testing.T) {
+	rig := newHarness(test)
+	if err := rig.start(); err != nil {
+		test.Fatal(err)
 	}
-	conn, err := pgx.Connect(t.Context(), h.db)
+	conn, err := pgx.Connect(test.Context(), rig.db)
 	if err != nil {
-		t.Fatal(err)
+		test.Fatal(err)
 	}
 	defer func() { _ = conn.Close(context.Background()) }()
-	if _, err := conn.Exec(t.Context(), "ALTER TABLE deadletter.messages ADD CONSTRAINT reject_all CHECK (false) NOT VALID"); err != nil {
-		t.Fatal(err)
+	if _, err := conn.Exec(test.Context(), "ALTER TABLE deadletter.messages ADD CONSTRAINT reject_all CHECK (false) NOT VALID"); err != nil {
+		test.Fatal(err)
 	}
-	h.ps.Publish(pubsubtest.TopicName(events.DeadLetterTopic(events.GameSubscription)), poison, map[string]string{events.AttrEventID: uuid.NewV7().String()})
-	for deadline := time.Now().Add(10 * time.Second); !strings.Contains(h.logs.String(), `"outcome":"failed"`); time.Sleep(10 * time.Millisecond) {
+	rig.ps.Publish(pubsubtest.TopicName(events.DeadLetterTopic(events.GameSubscription)), poison, map[string]string{events.AttrEventID: uuid.NewV7().String()})
+	for deadline := time.Now().Add(10 * time.Second); !strings.Contains(rig.logs.String(), `"outcome":"failed"`); time.Sleep(10 * time.Millisecond) {
 		if time.Now().After(deadline) {
-			t.Fatalf("no failed store: %s", h.logs.String())
+			test.Fatalf("no failed store: %s", rig.logs.String())
 		}
 	}
-	if _, err := conn.Exec(t.Context(), "ALTER TABLE deadletter.messages DROP CONSTRAINT reject_all"); err != nil {
-		t.Fatal(err)
+	if _, err := conn.Exec(test.Context(), "ALTER TABLE deadletter.messages DROP CONSTRAINT reject_all"); err != nil {
+		test.Fatal(err)
 	}
-	for deadline := time.Now().Add(10 * time.Second); !strings.Contains(h.logs.String(), `"outcome":"stored"`); time.Sleep(10 * time.Millisecond) {
+	for deadline := time.Now().Add(10 * time.Second); !strings.Contains(rig.logs.String(), `"outcome":"stored"`); time.Sleep(10 * time.Millisecond) {
 		if time.Now().After(deadline) {
-			t.Fatalf("not stored after redelivery: %s", h.logs.String())
+			test.Fatalf("not stored after redelivery: %s", rig.logs.String())
 		}
 	}
-	var n int
-	if err := conn.QueryRow(t.Context(), "SELECT count(*) FROM deadletter.messages").Scan(&n); err != nil || n != 1 {
-		t.Errorf("rows %d, %v; want 1", n, err)
+	var count int
+	if err := conn.QueryRow(test.Context(), "SELECT count(*) FROM deadletter.messages").Scan(&count); err != nil || count != 1 {
+		test.Errorf("rows %d, %v; want 1", count, err)
 	}
 }
 
-func TestAcceptanceSubscriptionMissing(t *testing.T) {
-	h := newHarness(t)
-	if _, err := h.ps.GServer.DeleteSubscription(context.Background(), &pubsubpb.DeleteSubscriptionRequest{
+func TestAcceptanceSubscriptionMissing(test *testing.T) {
+	rig := newHarness(test)
+	if _, err := rig.ps.GServer.DeleteSubscription(context.Background(), &pubsubpb.DeleteSubscriptionRequest{
 		Subscription: pubsubtest.SubscriptionName(events.DeadLetterSubscription(events.GameSubscription)),
 	}); err != nil {
-		t.Fatal(err)
+		test.Fatal(err)
 	}
-	if err := h.start(); err == nil || !strings.Contains(err.Error(), "does not exist") {
-		t.Errorf("start: %v, want a missing subscription error", err)
+	if err := rig.start(); err == nil || !strings.Contains(err.Error(), "does not exist") {
+		test.Errorf("start: %v, want a missing subscription error", err)
 	}
 }

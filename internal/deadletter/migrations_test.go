@@ -16,48 +16,48 @@ import (
 )
 
 // A role limited to its own schema cannot run CREATE SCHEMA, even with IF NOT EXISTS.
-func TestMigrationsDoNotCreateTheSchema(t *testing.T) {
+func TestMigrationsDoNotCreateTheSchema(test *testing.T) {
 	createSchema := regexp.MustCompile(`(?im)^\s*CREATE\s+SCHEMA\b`)
-	err := fs.WalkDir(Migrations(), ".", func(path string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
+	err := fs.WalkDir(Migrations(), ".", func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
 			return err
 		}
-		b, err := fs.ReadFile(Migrations(), path)
+		data, err := fs.ReadFile(Migrations(), path)
 		if err != nil {
 			return err
 		}
-		if createSchema.Match(b) {
-			t.Errorf("%s creates a schema", path)
+		if createSchema.Match(data) {
+			test.Errorf("%s creates a schema", path)
 		}
 		return nil
 	})
 	if err != nil {
-		t.Fatal(err)
+		test.Fatal(err)
 	}
 }
 
 // migratedPool returns a pool on a fresh database with the migrations applied twice.
-func migratedPool(t *testing.T) *pgxpool.Pool {
-	t.Helper()
+func migratedPool(test *testing.T) *pgxpool.Pool {
+	test.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	pool, err := postgres.Open(ctx, pgtest.NewDatabase(t), logger, 100*time.Millisecond)
+	pool, err := postgres.Open(ctx, pgtest.NewDatabase(test), logger, 100*time.Millisecond)
 	if err != nil {
-		t.Fatal(err)
+		test.Fatal(err)
 	}
-	t.Cleanup(pool.Close)
+	test.Cleanup(pool.Close)
 	if err := postgres.Migrate(ctx, pool, Migrations(), Schema, logger); err != nil {
-		t.Fatal(err)
+		test.Fatal(err)
 	}
 	if err := postgres.Migrate(ctx, pool, Migrations(), Schema, logger); err != nil {
-		t.Fatal(err)
+		test.Fatal(err)
 	}
 	return pool
 }
 
-func TestMigrationsStayInSchema(t *testing.T) {
-	pool := migratedPool(t)
+func TestMigrationsStayInSchema(test *testing.T) {
+	pool := migratedPool(test)
 	ctx := context.Background()
 
 	rows, err := pool.Query(ctx, `
@@ -67,25 +67,25 @@ func TestMigrationsStayInSchema(t *testing.T) {
 		  AND n.nspname NOT LIKE 'pg_toast%'
 		ORDER BY 1, 2`)
 	if err != nil {
-		t.Fatal(err)
+		test.Fatal(err)
 	}
 	got := map[string]bool{}
 	for rows.Next() {
 		var schema, name string
 		if err := rows.Scan(&schema, &name); err != nil {
-			t.Fatal(err)
+			test.Fatal(err)
 		}
 		if schema != Schema {
-			t.Errorf("%s.%s is outside the %s schema", schema, name, Schema)
+			test.Errorf("%s.%s is outside the %s schema", schema, name, Schema)
 		}
 		got[name] = true
 	}
 	if err := rows.Err(); err != nil {
-		t.Fatal(err)
+		test.Fatal(err)
 	}
 	for _, want := range []string{"messages", "messages_pkey", "messages_source_subscription_message_id_key", "messages_received_at_id_idx", "outbox", "outbox_pkey", "outbox_created_at_id_idx", postgres.VersionTable} {
 		if !got[want] {
-			t.Errorf("%s.%s missing; have %v", Schema, want, got)
+			test.Errorf("%s.%s missing; have %v", Schema, want, got)
 		}
 	}
 
@@ -94,7 +94,7 @@ func TestMigrationsStayInSchema(t *testing.T) {
 		col := map[string]string{"messages": "source_topic", "outbox": "topic"}[table]
 		var nullable string
 		if err := pool.QueryRow(ctx, `SELECT is_nullable FROM information_schema.columns WHERE table_schema = $1 AND table_name = $2 AND column_name = $3`, Schema, table, col).Scan(&nullable); err != nil || nullable != "NO" {
-			t.Errorf("%s.%s: nullable %q, %v; want a NOT NULL column", table, col, nullable, err)
+			test.Errorf("%s.%s: nullable %q, %v; want a NOT NULL column", table, col, nullable, err)
 		}
 	}
 
@@ -103,9 +103,9 @@ func TestMigrationsStayInSchema(t *testing.T) {
 		SELECT (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public')
 		     + (SELECT count(*) FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace WHERE n.nspname = 'public')
 		     + (SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public')`).Scan(&inPublic); err != nil {
-		t.Fatal(err)
+		test.Fatal(err)
 	}
 	if inPublic != 0 {
-		t.Errorf("%d relations, types or functions in public, want none", inPublic)
+		test.Errorf("%d relations, types or functions in public, want none", inPublic)
 	}
 }

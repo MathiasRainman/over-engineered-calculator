@@ -28,20 +28,20 @@ type publishers struct {
 	by   map[string]*pubsub.Publisher
 }
 
-func (p *publishers) get(ctx context.Context, topic string) (*pubsub.Publisher, error) {
-	if pub, ok := p.by[topic]; ok {
+func (pubs *publishers) get(ctx context.Context, topic string) (*pubsub.Publisher, error) {
+	if pub, ok := pubs.by[topic]; ok {
 		return pub, nil
 	}
-	pub, err := p.open(ctx, topic)
+	pub, err := pubs.open(ctx, topic)
 	if err != nil {
 		return nil, err
 	}
-	p.by[topic] = pub
+	pubs.by[topic] = pub
 	return pub, nil
 }
 
-func (p *publishers) stop() {
-	for _, pub := range p.by {
+func (pubs *publishers) stop() {
+	for _, pub := range pubs.by {
 		pub.Stop()
 	}
 }
@@ -52,13 +52,13 @@ func (p *publishers) stop() {
 func Relay(ctx context.Context, pool *pgxpool.Pool, open OpenPublisher, logger *slog.Logger) {
 	pubs := &publishers{open: open, by: map[string]*pubsub.Publisher{}}
 	defer pubs.stop()
-	t := time.NewTicker(pollInterval)
-	defer t.Stop()
+	tick := time.NewTicker(pollInterval)
+	defer tick.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-t.C:
+		case <-tick.C:
 		}
 		if err := relayBatch(ctx, pool, pubs); err != nil && ctx.Err() == nil {
 			logger.ErrorContext(ctx, "relay failed; retrying at the next poll", logging.KeyError, err.Error())
@@ -73,8 +73,8 @@ func relayBatch(ctx context.Context, pool *pgxpool.Pool, pubs *publishers) error
 		return fmt.Errorf("begin: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	q := deadletterdb.New(tx)
-	rows, err := q.LockOutboxBatch(ctx, batchSize)
+	queries := deadletterdb.New(tx)
+	rows, err := queries.LockOutboxBatch(ctx, batchSize)
 	if err != nil {
 		return fmt.Errorf("lock outbox: %w", err)
 	}
@@ -88,7 +88,7 @@ func relayBatch(ctx context.Context, pool *pgxpool.Pool, pubs *publishers) error
 			pubErr = fmt.Errorf("publish replay %s to %s: %w", row.ID, row.Topic, err)
 			break
 		}
-		if err := q.DeleteOutbox(ctx, row.ID); err != nil {
+		if err := queries.DeleteOutbox(ctx, row.ID); err != nil {
 			return fmt.Errorf("delete outbox row: %w", err)
 		}
 	}

@@ -40,7 +40,7 @@ const (
 // Service serves the deadletter contract and consumes the dead-letter subscriptions.
 type Service struct {
 	pool       *pgxpool.Pool
-	q          *deadletterdb.Queries
+	queries    *deadletterdb.Queries
 	logger     *slog.Logger
 	subscribed atomic.Bool
 }
@@ -49,11 +49,11 @@ var _ deadletterapi.StrictServerInterface = (*Service)(nil)
 
 // New returns a Service on pool, whose migrations have been applied.
 func New(pool *pgxpool.Pool, logger *slog.Logger) *Service {
-	return &Service{pool: pool, q: deadletterdb.New(pool), logger: logger}
+	return &Service{pool: pool, queries: deadletterdb.New(pool), logger: logger}
 }
 
 // ListDeadLetters returns one page of dead letters, metadata only.
-func (s *Service) ListDeadLetters(ctx context.Context, req listReq) (listRes, error) {
+func (svc *Service) ListDeadLetters(ctx context.Context, req listReq) (listRes, error) {
 	if _, refused := operator(ctx); refused != nil {
 		return refused.list(), nil
 	}
@@ -67,13 +67,13 @@ func (s *Service) ListDeadLetters(ctx context.Context, req listReq) (listRes, er
 	// One extra row tells whether another page exists.
 	params := deadletterdb.ListMessagesParams{RowLimit: limit + 1}
 	if req.Params.Cursor != nil {
-		c, ok := decodeCursor(*req.Params.Cursor)
+		cur, ok := decodeCursor(*req.Params.Cursor)
 		if !ok {
 			return invalidParam(ctx, "cursor", "is not a next_cursor returned by this API"), nil
 		}
-		params.AfterReceivedAt, params.AfterID = &c.T, &c.ID
+		params.AfterReceivedAt, params.AfterID = &cur.Received, &cur.ID
 	}
-	rows, err := s.q.ListMessages(ctx, params)
+	rows, err := svc.queries.ListMessages(ctx, params)
 	if err != nil {
 		return nil, fmt.Errorf("list dead letters: %w", err)
 	}
@@ -83,8 +83,8 @@ func (s *Service) ListDeadLetters(ctx context.Context, req listReq) (listRes, er
 		next := encodeCursor(rows[limit-1])
 		page.NextCursor = &next
 	}
-	for _, r := range rows {
-		page.Items = append(page.Items, toAPI(r))
+	for _, row := range rows {
+		page.Items = append(page.Items, toAPI(row))
 	}
 	return page, nil
 }
@@ -97,8 +97,8 @@ var (
 
 // ReplayDeadLetter marks a dead letter replayed and puts its event in the
 // outbox, in one transaction.
-func (s *Service) ReplayDeadLetter(ctx context.Context, req replayReq) (replayRes, error) {
-	u, refused := operator(ctx)
+func (svc *Service) ReplayDeadLetter(ctx context.Context, req replayReq) (replayRes, error) {
+	user, refused := operator(ctx)
 	if refused != nil {
 		return refused.replay(), nil
 	}
@@ -106,7 +106,7 @@ func (s *Service) ReplayDeadLetter(ctx context.Context, req replayReq) (replayRe
 	if err != nil {
 		return replayNotFound(ctx), nil
 	}
-	row, err := s.replay(ctx, id, u.ID)
+	row, err := svc.replay(ctx, id, user.ID)
 	switch {
 	case errors.Is(err, errNotFound):
 		return replayNotFound(ctx), nil
@@ -116,7 +116,7 @@ func (s *Service) ReplayDeadLetter(ctx context.Context, req replayReq) (replayRe
 		return nil, err
 	}
 	// Metadata only: no payload and no user id, as for a metric.
-	s.logger.InfoContext(ctx, "dead letter replayed",
+	svc.logger.InfoContext(ctx, "dead letter replayed",
 		"dead_letter_id", row.ID.String(),
 		events.AttrEventID, deref(row.EventID),
 		events.AttrType, deref(row.Type),
@@ -127,14 +127,14 @@ func (s *Service) ReplayDeadLetter(ctx context.Context, req replayReq) (replayRe
 
 // replay marks the row replayed by userID and copies its source topic, event
 // id, type and payload to the outbox, in one transaction.
-func (s *Service) replay(ctx context.Context, id uuid.UUID, userID string) (deadletterdb.ListMessagesRow, error) {
+func (svc *Service) replay(ctx context.Context, id uuid.UUID, userID string) (deadletterdb.ListMessagesRow, error) {
 	var row deadletterdb.MarkReplayedRow
-	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		q := s.q.WithTx(tx)
+	err := pgx.BeginFunc(ctx, svc.pool, func(tx pgx.Tx) error {
+		queries := svc.queries.WithTx(tx)
 		var err error
-		row, err = q.MarkReplayed(ctx, deadletterdb.MarkReplayedParams{ID: id, ReplayedBy: userID})
+		row, err = queries.MarkReplayed(ctx, deadletterdb.MarkReplayedParams{ID: id, ReplayedBy: userID})
 		if errors.Is(err, pgx.ErrNoRows) {
-			exists, err := q.MessageExists(ctx, id)
+			exists, err := queries.MessageExists(ctx, id)
 			if err != nil {
 				return fmt.Errorf("find dead letter: %w", err)
 			}
@@ -146,7 +146,7 @@ func (s *Service) replay(ctx context.Context, id uuid.UUID, userID string) (dead
 		if err != nil {
 			return fmt.Errorf("mark replayed: %w", err)
 		}
-		if err := q.InsertReplay(ctx, deadletterdb.InsertReplayParams{OutboxID: uuid.NewV7(), DeadLetterID: id}); err != nil {
+		if err := queries.InsertReplay(ctx, deadletterdb.InsertReplayParams{OutboxID: uuid.NewV7(), DeadLetterID: id}); err != nil {
 			return fmt.Errorf("store replay: %w", err)
 		}
 		return nil
@@ -158,20 +158,20 @@ func (s *Service) replay(ctx context.Context, id uuid.UUID, userID string) (dead
 }
 
 // GetHealthz answers as long as the process serves HTTP.
-func (s *Service) GetHealthz(context.Context, deadletterapi.GetHealthzRequestObject) (deadletterapi.GetHealthzResponseObject, error) {
+func (svc *Service) GetHealthz(context.Context, deadletterapi.GetHealthzRequestObject) (deadletterapi.GetHealthzResponseObject, error) {
 	return deadletterapi.GetHealthz200JSONResponse{Status: "ok"}, nil
 }
 
 // GetReadyz answers 200 while the consumers run and Postgres answers.
-func (s *Service) GetReadyz(ctx context.Context, _ deadletterapi.GetReadyzRequestObject) (deadletterapi.GetReadyzResponseObject, error) {
-	if !s.subscribed.Load() {
+func (svc *Service) GetReadyz(ctx context.Context, _ deadletterapi.GetReadyzRequestObject) (deadletterapi.GetReadyzResponseObject, error) {
+	if !svc.subscribed.Load() {
 		return notReady(ctx, "the consumers are not running"), nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	if err := s.pool.Ping(ctx); err != nil {
+	if err := svc.pool.Ping(ctx); err != nil {
 		// A warning, not an error: it is expected while the database starts.
-		s.logger.WarnContext(ctx, "not ready: database does not answer", logging.KeyError, err.Error())
+		svc.logger.WarnContext(ctx, "not ready: database does not answer", logging.KeyError, err.Error())
 		return notReady(ctx, "the database does not answer"), nil
 	}
 	return deadletterapi.GetReadyz200JSONResponse{Status: "ok"}, nil
@@ -185,60 +185,60 @@ type refusal struct {
 
 // operator returns the user when the caller is a deadletter operator, otherwise the refusal.
 func operator(ctx context.Context) (auth.User, *refusal) {
-	u, ok := auth.UserFrom(ctx)
+	user, ok := auth.UserFrom(ctx)
 	if !ok {
 		return auth.User{}, &refusal{http.StatusUnauthorized, api.NewProblem(ctx, http.StatusUnauthorized, "log in to see the dead letters")}
 	}
-	if !u.HasRole(OperatorRole) {
+	if !user.HasRole(OperatorRole) {
 		return auth.User{}, &refusal{http.StatusForbidden, api.NewProblem(ctx, http.StatusForbidden, "the dead letters need the role "+OperatorRole)}
 	}
-	return u, nil
+	return user, nil
 }
 
 // toAPI maps a row, which holds no payload.
-func toAPI(r deadletterdb.ListMessagesRow) deadletterapi.DeadLetter {
-	d := deadletterapi.DeadLetter{
-		Id:                 r.ID.String(),
-		MessageId:          r.MessageID,
-		SourceSubscription: r.SourceSubscription,
-		SourceTopic:        r.SourceTopic,
-		EventId:            r.EventID,
-		Type:               r.Type,
-		DeliveryAttempts:   r.DeliveryAttempts,
-		PublishedAt:        r.PublishedAt.UTC(),
-		ReceivedAt:         r.ReceivedAt.UTC(),
-		Status:             deadletterapi.DeadLetterStatus(r.Status),
-		ReplayedBy:         r.ReplayedBy,
+func toAPI(row deadletterdb.ListMessagesRow) deadletterapi.DeadLetter {
+	letter := deadletterapi.DeadLetter{
+		Id:                 row.ID.String(),
+		MessageId:          row.MessageID,
+		SourceSubscription: row.SourceSubscription,
+		SourceTopic:        row.SourceTopic,
+		EventId:            row.EventID,
+		Type:               row.Type,
+		DeliveryAttempts:   row.DeliveryAttempts,
+		PublishedAt:        row.PublishedAt.UTC(),
+		ReceivedAt:         row.ReceivedAt.UTC(),
+		Status:             deadletterapi.DeadLetterStatus(row.Status),
+		ReplayedBy:         row.ReplayedBy,
 	}
-	if r.ReplayedAt != nil {
-		d.ReplayedAt = new(r.ReplayedAt.UTC())
+	if row.ReplayedAt != nil {
+		letter.ReplayedAt = new(row.ReplayedAt.UTC())
 	}
-	return d
+	return letter
 }
 
 // deref returns the string p points to, or "" for nil.
-func deref(p *string) string {
-	if p == nil {
+func deref(str *string) string {
+	if str == nil {
 		return ""
 	}
-	return *p
+	return *str
 }
 
 type cursor struct {
-	T  time.Time `json:"t"`
-	ID uuid.UUID `json:"id"`
+	Received time.Time `json:"t"`
+	ID       uuid.UUID `json:"id"`
 }
 
-func encodeCursor(r deadletterdb.ListMessagesRow) string {
-	b, _ := json.Marshal(cursor{T: r.ReceivedAt.UTC(), ID: r.ID}) // time.Time and uuid.UUID always marshal
-	return base64.RawURLEncoding.EncodeToString(b)
+func encodeCursor(row deadletterdb.ListMessagesRow) string {
+	data, _ := json.Marshal(cursor{Received: row.ReceivedAt.UTC(), ID: row.ID}) // time.Time and uuid.UUID always marshal
+	return base64.RawURLEncoding.EncodeToString(data)
 }
 
-func decodeCursor(s string) (cursor, bool) {
-	var c cursor
-	b, err := base64.RawURLEncoding.DecodeString(s)
-	if err != nil || json.Unmarshal(b, &c) != nil || c.T.IsZero() || c.ID == uuid.Nil() {
+func decodeCursor(encoded string) (cursor, bool) {
+	var cur cursor
+	data, err := base64.RawURLEncoding.DecodeString(encoded)
+	if err != nil || json.Unmarshal(data, &cur) != nil || cur.Received.IsZero() || cur.ID == uuid.Nil() {
 		return cursor{}, false
 	}
-	return c, true
+	return cur, true
 }

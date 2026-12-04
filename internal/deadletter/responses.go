@@ -21,27 +21,27 @@ type (
 	invalid      = deadletterapi.ValidationErrorApplicationProblemPlusJSONResponse
 )
 
-func (r *refusal) unauthorized() unauthorized {
+func (ref *refusal) unauthorized() unauthorized {
 	return unauthorized{
-		Body:    r.body,
+		Body:    ref.body,
 		Headers: deadletterapi.UnauthorizedResponseHeaders{WWWAuthenticate: new("Bearer")},
 	}
 }
 
 // list is the refusal as an answer to a list.
-func (r *refusal) list() listRes {
-	if r.status == http.StatusUnauthorized {
-		return deadletterapi.ListDeadLetters401ApplicationProblemPlusJSONResponse{UnauthorizedApplicationProblemPlusJSONResponse: r.unauthorized()}
+func (ref *refusal) list() listRes {
+	if ref.status == http.StatusUnauthorized {
+		return deadletterapi.ListDeadLetters401ApplicationProblemPlusJSONResponse{UnauthorizedApplicationProblemPlusJSONResponse: ref.unauthorized()}
 	}
-	return deadletterapi.ListDeadLetters403ApplicationProblemPlusJSONResponse{ForbiddenApplicationProblemPlusJSONResponse: forbidden(r.body)}
+	return deadletterapi.ListDeadLetters403ApplicationProblemPlusJSONResponse{ForbiddenApplicationProblemPlusJSONResponse: forbidden(ref.body)}
 }
 
 // replay is the refusal as an answer to a replay.
-func (r *refusal) replay() replayRes {
-	if r.status == http.StatusUnauthorized {
-		return deadletterapi.ReplayDeadLetter401ApplicationProblemPlusJSONResponse{UnauthorizedApplicationProblemPlusJSONResponse: r.unauthorized()}
+func (ref *refusal) replay() replayRes {
+	if ref.status == http.StatusUnauthorized {
+		return deadletterapi.ReplayDeadLetter401ApplicationProblemPlusJSONResponse{UnauthorizedApplicationProblemPlusJSONResponse: ref.unauthorized()}
 	}
-	return deadletterapi.ReplayDeadLetter403ApplicationProblemPlusJSONResponse{ForbiddenApplicationProblemPlusJSONResponse: forbidden(r.body)}
+	return deadletterapi.ReplayDeadLetter403ApplicationProblemPlusJSONResponse{ForbiddenApplicationProblemPlusJSONResponse: forbidden(ref.body)}
 }
 
 func invalidParam(ctx context.Context, field, detail string) listRes {
