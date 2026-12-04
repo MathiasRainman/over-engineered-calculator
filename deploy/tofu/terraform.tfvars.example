@@ -1,9 +1,9 @@
 # Copy to terraform.tfvars (ignored by git) and fill in.
-project_id = "over-engineered-calculator"
+project_id = "oec-mathias-test"
 domain     = "example.com"
 
 # Defaults; change only if needed.
 # region              = "europe-north1"
-# github_repository   = "MathiasRainman/over-engineered-calculator"
+# github_repository   = "MathiasRainman/oec-mathias-test"
 # deletion_protection = false
 # database_tier       = "db-g1-small"
