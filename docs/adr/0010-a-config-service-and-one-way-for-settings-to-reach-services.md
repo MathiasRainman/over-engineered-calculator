@@ -172,7 +172,7 @@ part is not decided until a person accepts it.
   in one change with the feature they switch, so that change shows why the
   kind is needed and how it is used.
 
-## Addition (proposed, 2026-12-04): settings subscriptions come from infrastructure
+## Addition (accepted, 2026-12-04): settings subscriptions come from infrastructure
 
 Status of this section: Proposed. The rest of this record is accepted; this
 part is not decided until a person accepts it.
