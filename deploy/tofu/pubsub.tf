@@ -4,20 +4,52 @@ resource "google_pubsub_topic" "calculations" {
   depends_on = [google_project_service.enabled]
 }
 
-resource "google_pubsub_subscription" "history_calculations" {
-  name                 = "history-calculations"
-  topic                = google_pubsub_topic.calculations.id
+locals {
+  # The topic resources the sources may read.
+  source_topic_ids = { calculations = google_pubsub_topic.calculations.id }
+}
+
+# One consumer subscription per source, forwarding to its dead-letter topic
+# after 5 attempts, retried 10 s to 10 min apart (ADR 0011).
+resource "google_pubsub_subscription" "source" {
+  for_each = local.dead_letter_sources
+
+  name                 = each.key
+  topic                = local.source_topic_ids[each.value]
   ack_deadline_seconds = 30
 
   # Never delete it for lack of a subscriber; the default is after 31 days.
   expiration_policy {
     ttl = ""
   }
+
+  dead_letter_policy {
+    dead_letter_topic     = google_pubsub_topic.dead[each.key].id
+    max_delivery_attempts = 5
+  }
+
+  retry_policy {
+    minimum_backoff = "10s"
+    maximum_backoff = "600s"
+  }
 }
 
-resource "google_pubsub_subscription" "game_calculations" {
-  name                 = "game-calculations"
-  topic                = google_pubsub_topic.calculations.id
+# The dead-letter topic of each source.
+resource "google_pubsub_topic" "dead" {
+  for_each = local.dead_letter_sources
+
+  name = "${each.key}-dead"
+
+  depends_on = [google_project_service.enabled]
+}
+
+# What deadletter reads. No dead-letter policy: a dead letter is never
+# dead-lettered.
+resource "google_pubsub_subscription" "dead" {
+  for_each = local.dead_letter_sources
+
+  name                 = "deadletter-${each.key}-dead"
+  topic                = google_pubsub_topic.dead[each.key].id
   ack_deadline_seconds = 30
 
   expiration_policy {
