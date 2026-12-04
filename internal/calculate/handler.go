@@ -20,6 +20,7 @@ import (
 	"github.com/MathiasRainman/over-engineered-calculator/internal/platform/auth"
 	"github.com/MathiasRainman/over-engineered-calculator/internal/platform/logging"
 	"github.com/MathiasRainman/over-engineered-calculator/internal/platform/settings"
+	"github.com/MathiasRainman/over-engineered-calculator/internal/platform/telemetry"
 )
 
 // Settings is the source of the current runtime settings, read once per request.
@@ -72,7 +73,7 @@ func (handler *Handler) CreateCalculation(ctx context.Context, req calculateapi.
 			return nil, err
 		}
 		if err := calculatedb.New(handler.pool).InsertOutbox(ctx, calculatedb.InsertOutboxParams{
-			ID: uuid.NewV7(), Type: performed.EventType(), Payload: payload,
+			ID: uuid.NewV7(), Type: performed.EventType(), Payload: payload, Traceparent: telemetry.Traceparent(ctx),
 		}); err != nil {
 			return nil, fmt.Errorf("store event: %w", err)
 		}

@@ -27,6 +27,7 @@ import (
 	"github.com/MathiasRainman/over-engineered-calculator/internal/platform/auth"
 	"github.com/MathiasRainman/over-engineered-calculator/internal/platform/logging"
 	"github.com/MathiasRainman/over-engineered-calculator/internal/platform/settings"
+	"github.com/MathiasRainman/over-engineered-calculator/internal/platform/telemetry"
 )
 
 // WriterRole is the realm role a user needs to change a setting.
@@ -190,7 +191,9 @@ func (svc *Service) store(ctx context.Context, userID string, change map[string]
 		if err != nil {
 			return err
 		}
-		if err := queries.InsertOutbox(ctx, configdb.InsertOutboxParams{ID: uuid.NewV7(), Type: ev.EventType(), Payload: payload}); err != nil {
+		if err := queries.InsertOutbox(ctx, configdb.InsertOutboxParams{
+			ID: uuid.NewV7(), Type: ev.EventType(), Payload: payload, Traceparent: telemetry.Traceparent(ctx),
+		}); err != nil {
 			return fmt.Errorf("store event: %w", err)
 		}
 		return nil

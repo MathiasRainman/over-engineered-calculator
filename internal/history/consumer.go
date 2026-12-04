@@ -13,6 +13,7 @@ import (
 	"github.com/MathiasRainman/over-engineered-calculator/internal/history/historydb"
 	"github.com/MathiasRainman/over-engineered-calculator/internal/platform/logging"
 	"github.com/MathiasRainman/over-engineered-calculator/internal/platform/pubsub"
+	"github.com/MathiasRainman/over-engineered-calculator/internal/platform/telemetry"
 )
 
 // messageTimeout bounds one message, also after shutdown has begun.
@@ -31,10 +32,13 @@ const (
 func (svc *Service) Consume(ctx context.Context, sub *pubsub.Subscriber) error {
 	svc.subscribed.Store(true)
 	defer svc.subscribed.Store(false)
+	consumed := telemetry.NewConsumed(events.HistorySubscription)
 	return sub.Receive(ctx, func(ctx context.Context, msg *pubsub.Message) {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), messageTimeout)
 		defer cancel()
+		ctx, span := telemetry.StartConsumer(ctx, events.HistorySubscription, msg.Attributes)
 		outcome, err := svc.record(ctx, msg.Attributes, msg.Data)
+		consumed.Record(ctx, outcome, deliveryAttempt(msg))
 		attrs := []slog.Attr{
 			slog.String(events.AttrEventID, msg.Attributes[events.AttrEventID]),
 			slog.String(events.AttrType, msg.Attributes[events.AttrType]),
@@ -47,6 +51,7 @@ func (svc *Service) Consume(ctx context.Context, sub *pubsub.Subscriber) error {
 		} else {
 			svc.logger.LogAttrs(ctx, slog.LevelInfo, "message consumed", attrs...)
 		}
+		telemetry.End(span, outcome, err)
 		// A rejected message is nacked too (ADR 0011): after the fifth
 		// delivery Pub/Sub forwards it to the dead-letter topic.
 		if outcome == outcomeFailed || outcome == outcomeRejected {

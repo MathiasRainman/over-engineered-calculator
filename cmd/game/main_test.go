@@ -17,6 +17,7 @@ import (
 	"github.com/MathiasRainman/over-engineered-calculator/internal/platform/auth/authtest"
 	"github.com/MathiasRainman/over-engineered-calculator/internal/platform/logging"
 	"github.com/MathiasRainman/over-engineered-calculator/internal/platform/settings"
+	"github.com/MathiasRainman/over-engineered-calculator/internal/platform/telemetry"
 )
 
 // defaults is a settings source at the catalogue's defaults.
@@ -67,7 +68,7 @@ func TestLoadConfig(test *testing.T) {
 	const issuer = "http://keycloak/realms/calculator"
 
 	cfg, err := loadConfig(env(map[string]string{"DATABASE_URL": dsn, "PUBSUB_PROJECT_ID": "p", "OIDC_ISSUER_URL": issuer, "OIDC_AUDIENCE": "calculator-api", "CONFIG_URL": "http://config:8080"}))
-	if err != nil || cfg != (config{Addr: ":8080", DatabaseURL: dsn, PubSubProjectID: "p", LogLevel: slog.LevelInfo, Environment: "local", Auth: auth.Config{IssuerURL: issuer, DiscoveryURL: issuer, Audience: "calculator-api"}, ConfigURL: "http://config:8080"}) {
+	if err != nil || cfg != (config{Addr: ":8080", DatabaseURL: dsn, PubSubProjectID: "p", LogLevel: slog.LevelInfo, Environment: "local", Auth: auth.Config{IssuerURL: issuer, DiscoveryURL: issuer, Audience: "calculator-api"}, Telemetry: telemetry.Config{SampleRatio: 1}, ConfigURL: "http://config:8080"}) {
 		test.Errorf("defaults: %+v, %v", cfg, err)
 	}
 	cfg, err = loadConfig(env(map[string]string{"DATABASE_URL": dsn, "PUBSUB_PROJECT_ID": "p", "OIDC_ISSUER_URL": issuer, "OIDC_AUDIENCE": "calculator-api", "CONFIG_URL": "http://config:8080", "HTTP_ADDR": "127.0.0.1:9000", "LOG_LEVEL": "debug", "ENVIRONMENT": "ci"}))

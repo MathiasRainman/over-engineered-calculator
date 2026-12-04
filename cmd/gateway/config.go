@@ -11,6 +11,7 @@ import (
 	"github.com/MathiasRainman/over-engineered-calculator/internal/platform/auth"
 	"github.com/MathiasRainman/over-engineered-calculator/internal/platform/envconfig"
 	"github.com/MathiasRainman/over-engineered-calculator/internal/platform/postgres"
+	"github.com/MathiasRainman/over-engineered-calculator/internal/platform/telemetry"
 	"github.com/MathiasRainman/over-engineered-calculator/internal/web"
 )
 
@@ -24,6 +25,7 @@ type config struct {
 	LogLevel     slog.Level
 	Environment  string
 	Auth         auth.Config
+	Telemetry    telemetry.Config
 	Session      web.SessionConfig
 	// The runtime settings: the config service, and the Pub/Sub project of
 	// its config-changed topic.
@@ -47,6 +49,7 @@ func loadConfig(lookup func(string) (string, bool)) (config, error) {
 		Environment:  reader.String("ENVIRONMENT", "local"),
 		DatabaseURL:  reader.Required("DATABASE_URL"),
 		Auth:         auth.ReadConfig(reader),
+		Telemetry:    telemetry.ReadConfig(reader),
 		Session: web.SessionConfig{
 			ClientID:     reader.String("OIDC_CLIENT_ID", "calculator-web"),
 			ClientSecret: reader.Required("OIDC_CLIENT_SECRET"),

@@ -23,6 +23,9 @@ const (
 
 	AttrEventID = "event_id"
 	AttrType    = "type"
+	// AttrTraceparent is the W3C traceparent of the span that wrote the
+	// event, when there was one (ADR 0012). Consumers link to it.
+	AttrTraceparent = "traceparent"
 )
 
 // SettingsSubscription is the subscription of service to ConfigTopic.
@@ -131,6 +134,14 @@ func Encode(event Event) ([]byte, error) {
 // Attributes returns the message attributes of an event.
 func Attributes(eventID uuid.UUID, eventType string) map[string]string {
 	return map[string]string{AttrEventID: eventID.String(), AttrType: eventType}
+}
+
+// WithTraceparent adds traceparent to attrs when it is not empty, and returns attrs.
+func WithTraceparent(attrs map[string]string, traceparent string) map[string]string {
+	if traceparent != "" {
+		attrs[AttrTraceparent] = traceparent
+	}
+	return attrs
 }
 
 // Decode returns the event id and the event, as a value such as CalculationPerformed or ConfigChanged.

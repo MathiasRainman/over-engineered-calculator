@@ -14,6 +14,7 @@ import (
 	"github.com/MathiasRainman/over-engineered-calculator/internal/deadletter/deadletterdb"
 	"github.com/MathiasRainman/over-engineered-calculator/internal/platform/logging"
 	"github.com/MathiasRainman/over-engineered-calculator/internal/platform/pubsub"
+	"github.com/MathiasRainman/over-engineered-calculator/internal/platform/telemetry"
 )
 
 // messageTimeout bounds one message, also after shutdown has begun.
@@ -48,12 +49,13 @@ func (svc *Service) Consume(ctx context.Context, subs []Subscription) error {
 	errs := make([]error, len(subs))
 	var wg sync.WaitGroup
 	for idx, sub := range subs {
+		consumed := telemetry.NewConsumed(events.DeadLetterSubscription(sub.Source))
 		wg.Go(func() {
 			defer stop() // one consumer that stops stops them all
 			errs[idx] = sub.Subscriber.Receive(ctx, func(ctx context.Context, msg *pubsub.Message) {
 				ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), messageTimeout)
 				defer cancel()
-				svc.handle(ctx, sub.Source, sub.Topic, msg)
+				svc.handle(ctx, sub, consumed, msg)
 			})
 		})
 	}
@@ -63,9 +65,13 @@ func (svc *Service) Consume(ctx context.Context, subs []Subscription) error {
 
 // handle stores msg and acks it, or nacks it when Postgres fails. Dead letters
 // are never dead-lettered: the subscriptions have no policy.
-func (svc *Service) handle(ctx context.Context, source, topic string, msg *pubsub.Message) {
+func (svc *Service) handle(ctx context.Context, sub Subscription, consumed *telemetry.Consumed, msg *pubsub.Message) {
+	source, topic := sub.Source, sub.Topic
+	ctx, span := telemetry.StartConsumer(ctx, events.DeadLetterSubscription(source), msg.Attributes)
 	attempts := deliveryAttempts(msg.Attributes)
 	outcome, err := svc.store(ctx, source, topic, msg.ID, msg.Attributes, attempts, msg.PublishTime, msg.Data)
+	telemetry.End(span, outcome, err)
+	consumed.Record(ctx, outcome, 0)
 	// Metadata only: never the payload, and so never the user id.
 	attrs := []slog.Attr{
 		slog.String("message_id", msg.ID),
@@ -108,6 +114,7 @@ func (svc *Service) store(ctx context.Context, source, topic, messageID string, 
 		DeliveryAttempts:   attempts,
 		PublishedAt:        published,
 		Payload:            data,
+		Traceparent:        attr(attrs, events.AttrTraceparent),
 	})
 	if err != nil {
 		return outcomeFailed, fmt.Errorf("store dead letter: %w", err)

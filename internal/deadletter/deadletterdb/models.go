@@ -24,13 +24,15 @@ type DeadletterMessage struct {
 	Status             string
 	ReplayedAt         *time.Time
 	ReplayedBy         *string
+	Traceparent        *string
 }
 
 type DeadletterOutbox struct {
-	ID        uuid.UUID
-	Topic     string
-	EventID   *string
-	Type      *string
-	Payload   []byte
-	CreatedAt time.Time
+	ID          uuid.UUID
+	Topic       string
+	EventID     *string
+	Type        *string
+	Payload     []byte
+	CreatedAt   time.Time
+	Traceparent *string
 }

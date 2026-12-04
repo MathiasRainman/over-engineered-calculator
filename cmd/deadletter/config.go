@@ -10,6 +10,7 @@ import (
 	"github.com/MathiasRainman/over-engineered-calculator/internal/platform/auth"
 	"github.com/MathiasRainman/over-engineered-calculator/internal/platform/envconfig"
 	"github.com/MathiasRainman/over-engineered-calculator/internal/platform/postgres"
+	"github.com/MathiasRainman/over-engineered-calculator/internal/platform/telemetry"
 )
 
 // config is the startup configuration, read once from the environment.
@@ -20,6 +21,7 @@ type config struct {
 	LogLevel        slog.Level
 	Environment     string
 	Auth            auth.Config
+	Telemetry       telemetry.Config
 	ConfigURL       string
 	// Sources are the consumer subscriptions whose dead letters it stores (ADR 0011).
 	Sources []source
@@ -39,6 +41,7 @@ func loadConfig(lookup func(string) (string, bool)) (config, error) {
 		LogLevel:        env.LogLevel("LOG_LEVEL", slog.LevelInfo),
 		Environment:     env.String("ENVIRONMENT", "local"),
 		Auth:            auth.ReadConfig(env),
+		Telemetry:       telemetry.ReadConfig(env),
 		ConfigURL:       env.RequiredURL("CONFIG_URL"),
 	}
 	if raw := env.Required("DEAD_LETTER_SOURCES"); raw != "" {

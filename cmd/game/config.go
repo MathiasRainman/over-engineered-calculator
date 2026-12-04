@@ -7,6 +7,7 @@ import (
 	"github.com/MathiasRainman/over-engineered-calculator/internal/platform/auth"
 	"github.com/MathiasRainman/over-engineered-calculator/internal/platform/envconfig"
 	"github.com/MathiasRainman/over-engineered-calculator/internal/platform/postgres"
+	"github.com/MathiasRainman/over-engineered-calculator/internal/platform/telemetry"
 )
 
 // config is the startup configuration, read once from the environment.
@@ -17,6 +18,7 @@ type config struct {
 	LogLevel        slog.Level
 	Environment     string
 	Auth            auth.Config
+	Telemetry       telemetry.Config
 	ConfigURL       string
 	// level is LOG_LEVEL until the runtime settings arrive; nil in tests.
 	level *slog.LevelVar
@@ -34,6 +36,7 @@ func loadConfig(lookup func(string) (string, bool)) (config, error) {
 		LogLevel:        reader.LogLevel("LOG_LEVEL", slog.LevelInfo),
 		Environment:     reader.String("ENVIRONMENT", "local"),
 		Auth:            auth.ReadConfig(reader),
+		Telemetry:       telemetry.ReadConfig(reader),
 		ConfigURL:       reader.RequiredURL("CONFIG_URL"),
 	}
 	if cfg.DatabaseURL != "" {

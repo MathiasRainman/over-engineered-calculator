@@ -57,17 +57,23 @@ func (q *Queries) InsertChange(ctx context.Context, arg InsertChangeParams) erro
 }
 
 const insertOutbox = `-- name: InsertOutbox :exec
-INSERT INTO config.outbox (id, type, payload) VALUES ($1, $2, $3)
+INSERT INTO config.outbox (id, type, payload, traceparent) VALUES ($1, $2, $3, $4)
 `
 
 type InsertOutboxParams struct {
-	ID      uuid.UUID
-	Type    string
-	Payload []byte
+	ID          uuid.UUID
+	Type        string
+	Payload     []byte
+	Traceparent string
 }
 
 func (q *Queries) InsertOutbox(ctx context.Context, arg InsertOutboxParams) error {
-	_, err := q.db.Exec(ctx, insertOutbox, arg.ID, arg.Type, arg.Payload)
+	_, err := q.db.Exec(ctx, insertOutbox,
+		arg.ID,
+		arg.Type,
+		arg.Payload,
+		arg.Traceparent,
+	)
 	return err
 }
 
@@ -112,7 +118,7 @@ func (q *Queries) LockChanges(ctx context.Context) error {
 }
 
 const lockOutboxBatch = `-- name: LockOutboxBatch :many
-SELECT id, type, payload
+SELECT id, type, payload, traceparent
 FROM config.outbox
 ORDER BY created_at, id
 LIMIT $1
@@ -120,9 +126,10 @@ FOR UPDATE SKIP LOCKED
 `
 
 type LockOutboxBatchRow struct {
-	ID      uuid.UUID
-	Type    string
-	Payload []byte
+	ID          uuid.UUID
+	Type        string
+	Payload     []byte
+	Traceparent string
 }
 
 // Run inside a transaction; other relays skip the locked rows.
@@ -135,7 +142,12 @@ func (q *Queries) LockOutboxBatch(ctx context.Context, rowLimit int32) ([]LockOu
 	var items []LockOutboxBatchRow
 	for rows.Next() {
 		var i LockOutboxBatchRow
-		if err := rows.Scan(&i.ID, &i.Type, &i.Payload); err != nil {
+		if err := rows.Scan(
+			&i.ID,
+			&i.Type,
+			&i.Payload,
+			&i.Traceparent,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -144,6 +156,25 @@ func (q *Queries) LockOutboxBatch(ctx context.Context, rowLimit int32) ([]LockOu
 		return nil, err
 	}
 	return items, nil
+}
+
+const outboxBacklog = `-- name: OutboxBacklog :one
+SELECT count(*)::bigint AS rows,
+       coalesce(extract(epoch FROM now() - min(created_at)), 0)::float8 AS oldest_seconds
+FROM config.outbox
+`
+
+type OutboxBacklogRow struct {
+	Rows          int64
+	OldestSeconds float64
+}
+
+// The relay's reading for the outbox gauges; age is 0 when the outbox is empty.
+func (q *Queries) OutboxBacklog(ctx context.Context) (OutboxBacklogRow, error) {
+	row := q.db.QueryRow(ctx, outboxBacklog)
+	var i OutboxBacklogRow
+	err := row.Scan(&i.Rows, &i.OldestSeconds)
+	return i, err
 }
 
 const upsertSetting = `-- name: UpsertSetting :exec

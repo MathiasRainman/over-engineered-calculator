@@ -43,7 +43,7 @@ func (cli *Client) Publisher(ctx context.Context, topic string) (*Publisher, err
 	if _, err := cli.client.TopicAdminClient.GetTopic(ctx, &pubsubpb.GetTopicRequest{Topic: name}); err != nil {
 		return nil, missing("topic", name, err)
 	}
-	return &Publisher{pub: cli.client.Publisher(topic)}, nil
+	return &Publisher{pub: cli.client.Publisher(topic), topic: topic}, nil
 }
 
 // Subscriber returns a subscriber to subscription, or an error when the subscription does not exist.
@@ -64,8 +64,12 @@ func missing(kind, name string, err error) error {
 
 // Publisher publishes to one topic.
 type Publisher struct {
-	pub *pubsub.Publisher
+	pub   *pubsub.Publisher
+	topic string
 }
+
+// Topic is the topic's name, without the project.
+func (pub *Publisher) Topic() string { return pub.topic }
 
 // Publish sends one message and waits until Pub/Sub accepts it, returning its server id.
 func (pub *Publisher) Publish(ctx context.Context, data []byte, attrs map[string]string) (string, error) {

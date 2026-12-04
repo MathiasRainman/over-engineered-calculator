@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/MathiasRainman/over-engineered-calculator/internal/platform/logging"
+	"github.com/MathiasRainman/over-engineered-calculator/internal/platform/telemetry"
 )
 
 func TestStartExitCodes(test *testing.T) {
@@ -27,7 +28,7 @@ func TestStartExitCodes(test *testing.T) {
 		{"run fails", nil, fails, 1},
 		{"clean stop", nil, ok, 0},
 	} {
-		if got := Start(opts, tt.cfgErr, tt.run); got != tt.want {
+		if got := Start(opts, telemetry.Config{}, tt.cfgErr, tt.run); got != tt.want {
 			test.Errorf("%s: exit %d, want %d", tt.name, got, tt.want)
 		}
 	}
