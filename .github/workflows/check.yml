@@ -20,15 +20,52 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # The tests start Postgres and the Pub/Sub emulator from images pinned in
+      # the Go code, about 1.6 GB together. Pulling them now, in the
+      # background, lets the download run beside the set-up and the linters
+      # instead of inside the first test that needs each image.
+      - name: Pull the test images in the background
+        run: |
+          grep -rhoE '"[a-z0-9./-]+:[A-Za-z0-9._-]+@sha256:[0-9a-f]{64}"' --include='*.go' internal cmd \
+            | tr -d '"' | sort -u > "$RUNNER_TEMP/images"
+          cat "$RUNNER_TEMP/images"
+          nohup xargs -n1 -P4 docker pull -q < "$RUNNER_TEMP/images" > "$RUNNER_TEMP/pull.log" 2>&1 &
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache-dependency-path: |
             go.sum
             tools/go.sum
+      # setup-go caches the Go modules and the build cache, which also holds
+      # the linters built from tools/go.mod. golangci-lint keeps its analysis
+      # results in a cache of its own.
+      - name: Cache golangci-lint results
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/golangci-lint
+          key: golangci-${{ runner.os }}-${{ hashFiles('go.sum', 'tools/go.sum', '.golangci.yml') }}
+      - name: Cache the Rust toolchain
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.rustup/toolchains
+            ~/.rustup/update-hashes
+          key: rustup-${{ runner.os }}-${{ hashFiles('magnitude/rust-toolchain.toml') }}
+      # Crates and their compiled output. Cargo rebuilds what changed, so a
+      # cache from an older commit is still correct, only less complete.
+      - name: Cache Rust crates and build output
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            magnitude/target
+          key: cargo-${{ runner.os }}-${{ hashFiles('magnitude/rust-toolchain.toml', 'magnitude/Cargo.lock') }}
       - name: Install Rust toolchain
         # rustup reads the version, profile and components from
-        # magnitude/rust-toolchain.toml.
+        # magnitude/rust-toolchain.toml. With the cache restored it has
+        # nothing to download.
         working-directory: magnitude
         run: rustup toolchain install
       # GitHub Actions sets CI=true, which makes scripts/check.sh and the
