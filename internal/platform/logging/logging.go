@@ -4,7 +4,8 @@
 // Cloud Logging reads as is: severity, message and time, plus the fixed
 // fields service, version and environment. A request id stored in the
 // context with WithRequestID is added to every line logged with that
-// context, under request_id.
+// context, under request_id, and so are the trace and span ids of the span
+// in the context, under the names Cloud Logging reads.
 package logging
 
 import (
@@ -13,6 +14,8 @@ import (
 	"io"
 	"log/slog"
 	"strings"
+
+	"go.opentelemetry.io/otel/trace"
 )
 
 // Fixed field names. Use these instead of string literals so the same thing
@@ -23,6 +26,10 @@ const (
 	KeyEnvironment = "environment"
 	KeyRequestID   = "request_id"
 	KeyError       = "error"
+	// The trace fields Cloud Logging reads, on lines logged inside a span (ADR 0012).
+	KeyTrace        = "logging.googleapis.com/trace"
+	KeySpanID       = "logging.googleapis.com/spanId"
+	KeyTraceSampled = "logging.googleapis.com/trace_sampled"
 )
 
 // Options are the fixed fields of every line and the minimum level.
@@ -98,12 +105,19 @@ func RequestID(ctx context.Context) string {
 	return id
 }
 
-// contextHandler adds the request id from the context to each record.
+// contextHandler adds the request id and the span from the context to each record.
 type contextHandler struct{ slog.Handler }
 
 func (handler contextHandler) Handle(ctx context.Context, record slog.Record) error {
 	if id := RequestID(ctx); id != "" {
 		record.AddAttrs(slog.String(KeyRequestID, id))
+	}
+	if span := trace.SpanContextFromContext(ctx); span.IsValid() {
+		record.AddAttrs(
+			slog.String(KeyTrace, span.TraceID().String()),
+			slog.String(KeySpanID, span.SpanID().String()),
+			slog.Bool(KeyTraceSampled, span.IsSampled()),
+		)
 	}
 	return handler.Handler.Handle(ctx, record)
 }

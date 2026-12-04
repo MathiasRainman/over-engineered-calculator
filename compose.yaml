@@ -14,10 +14,16 @@ x-oidc-env: &oidc-env
   OIDC_DISCOVERY_URL: http://keycloak:8080/realms/calculator
   OIDC_AUDIENCE: calculator-api
 
+# Telemetry is off unless OTEL_EXPORTER_OTLP_ENDPOINT is set; with the
+# observability profile set it to http://lgtm:4318 (ADR 0012, see
+# docs/handbook/observability.md).
+x-otel-env: &otel-env
+  OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+
 # LOG_LEVEL is the level until the runtime settings arrive from config
 # (ADR 0010). config itself keeps this level.
 x-store-env: &store-env
-  <<: *oidc-env
+  <<: [*oidc-env, *otel-env]
   HTTP_ADDR: ":8080"
   LOG_LEVEL: info
   ENVIRONMENT: local
@@ -65,7 +71,7 @@ services:
       # machine should reach the port.
       - "127.0.0.1:8080:8080"
     environment:
-      <<: *oidc-env
+      <<: [*oidc-env, *otel-env]
       HTTP_ADDR: ":8080"
       LOG_LEVEL: info
       ENVIRONMENT: local
@@ -309,6 +315,17 @@ services:
         fi
         $$kc add-roles -r calculator --uusername demo --rolename deadletter-operator
         echo "ok: client secret, demo user and its roles config-writer and deadletter-operator"
+
+  # Traces and metrics, local only (ADR 0012): an OpenTelemetry collector with
+  # Tempo, Prometheus (Mimir), Loki and Grafana in one container. Started only
+  # with the observability profile; see docs/handbook/observability.md.
+  # Container logs are not shipped to its Loki.
+  lgtm:
+    image: grafana/otel-lgtm:0.42.0@sha256:4985d774edb38c05314eb517b929af7464340d8e025e4aff789d395ca74281f1
+    profiles: [observability]
+    ports:
+      - "127.0.0.1:3000:3000" # Grafana, anonymous admin
+      - "127.0.0.1:4318:4318" # OTLP over HTTP
 
 volumes:
   postgres-data:

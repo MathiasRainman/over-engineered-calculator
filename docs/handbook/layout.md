@@ -15,7 +15,7 @@
 | `internal/config/` | Runtime settings: the snapshot, changes by a `config-writer`, the outbox and its relay; schema `config`. |
 | `internal/deadletter/` | Dead letters: the consumer of the dead-letter subscriptions, list and replay for a `deadletter-operator`, the outbox and its relay, retention; schema `deadletter`. |
 | `internal/health/` | `/healthz` and `/readyz`. |
-| `internal/platform/` | HTTP server and middleware, Postgres and migrations, Pub/Sub, bearer-token checks (`auth`, with a test issuer in `authtest`), the runtime settings catalogue and client (`settings`, with a fake config service in `settingstest`), logging, problems, startup config, process start and signals, test databases. |
+| `internal/platform/` | HTTP server and middleware, Postgres and migrations, Pub/Sub, bearer-token checks (`auth`, with a test issuer in `authtest`), the runtime settings catalogue and client (`settings`, with a fake config service in `settingstest`), logging, telemetry (traces and metrics, with an in-memory recorder in `telemetrytest`), problems, startup config, process start and signals, test databases. |
 | `scripts/` | `check.sh`, `generate.sh`, `smoke.sh`, `setup.sh`, `token.sh`, `wasm.sh`. POSIX sh, no Makefile. |
 | `.githooks/` | `pre-commit`, `commit-msg`, `pre-push`. Plain sh, no hook manager. |
 | `tools/` | Go module pinning the developer tools; `speclint` checks the contracts. |

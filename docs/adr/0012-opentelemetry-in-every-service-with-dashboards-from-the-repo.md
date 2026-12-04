@@ -1,6 +1,6 @@
 # 0012. OpenTelemetry in every service, dashboards from the repo
 
-Status: Proposed. Date: 2026-12-03.
+Status: Accepted. Date: 2026-12-04.
 
 ## Context
 
@@ -37,9 +37,10 @@ open and says logs already have the shape Cloud Logging reads.
     `service.instance.id`, not a label;
   - `game_wasm_call_duration_seconds` by operation (`add`, `mul`, `format`,
     and so on).
-- **Logs stay `log/slog` JSON on stdout.** The logging package adds `trace_id`
-  and `span_id` as fixed field names to every line whose context has a span,
-  using the names Cloud Logging reads for trace correlation in the cloud.
+- **Logs stay `log/slog` JSON on stdout.** The logging package adds the trace
+  and span ids to every line whose context has a span, under the fixed names
+  Cloud Logging reads for trace correlation: `logging.googleapis.com/trace`,
+  `logging.googleapis.com/spanId` and `logging.googleapis.com/trace_sampled`.
   `request_id` stays. Bodies, tokens and e-mail addresses stay out, in spans
   and attributes too: spans carry the route, status, event id and outcome, not
   the expression, the result or the user id.
@@ -70,7 +71,7 @@ open and says logs already have the shape Cloud Logging reads.
   parses, that every metric a dashboard or rule uses is registered in code,
   that a test makes a calculation and finds one trace through the gateway,
   `calculate`, the relay, `history` and `game`, and that logs carry
-  `trace_id` inside a span.
+  the trace id inside a span.
 
 ## Alternatives
 

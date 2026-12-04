@@ -8,6 +8,8 @@ import (
 	"log/slog"
 	"testing"
 
+	"go.opentelemetry.io/otel/trace"
+
 	"github.com/MathiasRainman/over-engineered-calculator/internal/platform/logging"
 )
 
@@ -88,5 +90,34 @@ func TestParseLevel(test *testing.T) {
 		if (err != nil) != tt.wantErr || got != tt.want {
 			test.Errorf("ParseLevel(%q) = %v, %v", tt.in, got, err)
 		}
+	}
+}
+
+func TestTraceFieldsInsideSpan(test *testing.T) {
+	var buf bytes.Buffer
+	log := logging.New(&buf, logging.Options{Level: slog.LevelInfo})
+	span := trace.NewSpanContext(trace.SpanContextConfig{
+		TraceID:    trace.TraceID{0x4b, 0xf9, 0x2f, 0x35, 0x77, 0xb3, 0x4d, 0xa6, 0xa3, 0xce, 0x92, 0x9d, 0x0e, 0x0e, 0x47, 0x36},
+		SpanID:     trace.SpanID{0x00, 0xf0, 0x67, 0xaa, 0x0b, 0xa9, 0x02, 0xb7},
+		TraceFlags: trace.FlagsSampled,
+	})
+
+	log.InfoContext(trace.ContextWithSpanContext(context.Background(), span), "inside")
+	got := decode(test, buf.Bytes())
+	want := map[string]any{
+		logging.KeyTrace:        "4bf92f3577b34da6a3ce929d0e0e4736",
+		logging.KeySpanID:       "00f067aa0ba902b7",
+		logging.KeyTraceSampled: true,
+	}
+	for key, val := range want {
+		if got[key] != val {
+			test.Errorf("%s = %v, want %v", key, got[key], val)
+		}
+	}
+
+	buf.Reset()
+	log.InfoContext(context.Background(), "outside")
+	if _, ok := decode(test, buf.Bytes())[logging.KeyTrace]; ok {
+		test.Error("trace field without a span")
 	}
 }

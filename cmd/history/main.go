@@ -21,6 +21,7 @@ import (
 	"github.com/MathiasRainman/over-engineered-calculator/internal/platform/process"
 	"github.com/MathiasRainman/over-engineered-calculator/internal/platform/pubsub"
 	"github.com/MathiasRainman/over-engineered-calculator/internal/platform/settings"
+	"github.com/MathiasRainman/over-engineered-calculator/internal/platform/telemetry"
 )
 
 const (
@@ -41,7 +42,7 @@ func main() {
 	cfg.level = new(slog.LevelVar)
 	cfg.level.Set(cfg.LogLevel)
 	opts := logging.Options{Level: cfg.level, Service: serviceName, Version: process.Version(buildVersion), Environment: cfg.Environment}
-	os.Exit(process.Start(opts, err, func(ctx context.Context, logger *slog.Logger) error {
+	os.Exit(process.Start(opts, cfg.Telemetry, err, func(ctx context.Context, logger *slog.Logger) error {
 		return run(ctx, cfg, logger, nil)
 	}))
 }
@@ -95,12 +96,14 @@ func newHandler(svc *history.Service, verifier *auth.Verifier, logger *slog.Logg
 	mux := http.NewServeMux()
 	historyapi.Register(mux, svc, logger)
 	mux.Handle("/", httpserver.Fallback(mux))
+	route := func(req *http.Request) string {
+		_, pattern := mux.Handler(req)
+		return pattern
+	}
 	return httpserver.Chain(mux,
+		telemetry.Middleware(route),
 		httpserver.RequestID(),
-		httpserver.AccessLog(logger, func(req *http.Request) string {
-			_, pattern := mux.Handler(req)
-			return pattern
-		}),
+		httpserver.AccessLog(logger, route),
 		httpserver.Recover(logger),
 		httpserver.Deadline(),
 		httpserver.LimitBody(maxBodyBytes),

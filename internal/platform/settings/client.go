@@ -14,6 +14,7 @@ import (
 	"github.com/MathiasRainman/over-engineered-calculator/api/events"
 	"github.com/MathiasRainman/over-engineered-calculator/internal/platform/logging"
 	"github.com/MathiasRainman/over-engineered-calculator/internal/platform/pubsub"
+	"github.com/MathiasRainman/over-engineered-calculator/internal/platform/telemetry"
 )
 
 // The timings of ADR 0010.
@@ -49,6 +50,7 @@ type Client struct {
 	api    *configapi.ClientWithResponses
 	sub    *pubsub.Subscriber
 	logger *slog.Logger
+	gauge  *telemetry.SettingsVersion
 
 	cur      atomic.Pointer[Snapshot]
 	mu       sync.Mutex // serialises apply
@@ -74,11 +76,11 @@ func Start(ctx context.Context, opts Options, ps *pubsub.Client, logger *slog.Lo
 	if opts.RefetchEvery == 0 {
 		opts.RefetchEvery = DefaultRefetchEvery
 	}
-	api, err := configapi.NewClientWithResponses(opts.URL, configapi.WithHTTPClient(&http.Client{Timeout: requestTimeout}))
+	api, err := configapi.NewClientWithResponses(opts.URL, configapi.WithHTTPClient(&http.Client{Timeout: requestTimeout, Transport: telemetry.Transport(nil)}))
 	if err != nil {
 		return nil, fmt.Errorf("config client: %w", err)
 	}
-	client := &Client{opts: opts, api: api, logger: logger, rejected: noVersion}
+	client := &Client{opts: opts, api: api, logger: logger, gauge: telemetry.NewSettingsVersion(), rejected: noVersion}
 	startCtx, cancel := context.WithTimeout(ctx, opts.StartTimeout)
 	defer cancel()
 	if client.sub, err = ps.Subscriber(startCtx, events.SettingsSubscription(opts.Service)); err != nil {
@@ -158,6 +160,7 @@ func (cli *Client) apply(ctx context.Context, snap *Snapshot, source string) {
 			"settings_version", snap.Version(), "held_settings_version", cur.Version())
 	}
 	cli.cur.Store(snap)
+	cli.gauge.Record(ctx, snap.Version())
 	if cli.opts.Level != nil {
 		cli.opts.Level.Set(snap.Level())
 	}
@@ -246,6 +249,8 @@ func (cli *Client) handle(ctx context.Context, msg *pubsub.Message) {
 	defer msg.Ack()
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), messageTimeout)
 	defer cancel()
+	ctx, span := telemetry.StartConsumer(ctx, events.SettingsSubscription(cli.opts.Service), msg.Attributes)
+	defer span.End()
 	_, ev, err := events.Decode(msg.Attributes, msg.Data)
 	if err == nil {
 		if _, ok := ev.(events.ConfigChanged); !ok {

@@ -13,11 +13,13 @@ import (
 	"fmt"
 	"math"
 	"sync"
+	"time"
 
 	"github.com/tetratelabs/wazero"
 	wapi "github.com/tetratelabs/wazero/api"
 
 	"github.com/MathiasRainman/over-engineered-calculator/internal/game"
+	"github.com/MathiasRainman/over-engineered-calculator/internal/platform/telemetry"
 )
 
 //go:generate sh ../../../scripts/wasm.sh
@@ -58,6 +60,7 @@ type Magnitude struct {
 	rt       wazero.Runtime
 	compiled wazero.CompiledModule
 	inst     *instance
+	calls    *telemetry.WasmCalls
 }
 
 type instance struct {
@@ -78,7 +81,7 @@ func New(ctx context.Context) (*Magnitude, error) {
 		_ = rt.Close(ctx)
 		return nil, fmt.Errorf("compile magnitude wasm: %w", err)
 	}
-	mag := &Magnitude{rt: rt, compiled: compiled}
+	mag := &Magnitude{rt: rt, compiled: compiled, calls: telemetry.NewWasmCalls()}
 	if mag.inst, err = mag.instantiate(ctx); err != nil {
 		_ = rt.Close(ctx)
 		return nil, err
@@ -147,9 +150,10 @@ func (mag *Magnitude) instantiate(ctx context.Context) (*instance, error) {
 	return in, nil
 }
 
-// call runs fn on the instance under the lock, making a new instance first
-// when a trap dropped the last one.
-func (mag *Magnitude) call(fn func(ctx context.Context, in *instance) error) error {
+// call runs fn, the operation named, on the instance under the lock, making
+// a new instance first when a trap dropped the last one. It records fn's
+// duration.
+func (mag *Magnitude) call(operation string, fn func(ctx context.Context, in *instance) error) error {
 	ctx := context.Background()
 	mag.mu.Lock()
 	defer mag.mu.Unlock()
@@ -160,7 +164,10 @@ func (mag *Magnitude) call(fn func(ctx context.Context, in *instance) error) err
 		}
 		mag.inst = in
 	}
-	if err := fn(ctx, mag.inst); err != nil {
+	start := time.Now()
+	err := fn(ctx, mag.inst)
+	mag.calls.Record(ctx, operation, time.Since(start))
+	if err != nil {
 		var trap *trapError
 		if errors.As(err, &trap) {
 			_ = mag.inst.mod.Close(ctx)
@@ -217,9 +224,9 @@ func (in *instance) readOut() (game.Amount, error) {
 }
 
 // value calls a function that writes one MagValue.
-func (mag *Magnitude) value(pick func(*instance) wapi.Function, args ...uint64) (game.Amount, error) {
+func (mag *Magnitude) value(operation string, pick func(*instance) wapi.Function, args ...uint64) (game.Amount, error) {
 	var out game.Amount
-	err := mag.call(func(ctx context.Context, in *instance) error {
+	err := mag.call(operation, func(ctx context.Context, in *instance) error {
 		res, err := invoke(ctx, pick(in), append(args, uint64(in.out))...)
 		if err != nil {
 			return err
@@ -235,33 +242,33 @@ func (mag *Magnitude) value(pick func(*instance) wapi.Function, args ...uint64) 
 
 // Normalize returns a with its mantissa in [1, 10) or the zero (0, 0).
 func (mag *Magnitude) Normalize(amount game.Amount) (game.Amount, error) {
-	return mag.value(func(in *instance) wapi.Function { return in.normalize }, amountArgs(amount)...)
+	return mag.value("normalize", func(in *instance) wapi.Function { return in.normalize }, amountArgs(amount)...)
 }
 
 // Add returns left + right.
 func (mag *Magnitude) Add(left, right game.Amount) (game.Amount, error) {
-	return mag.value(func(in *instance) wapi.Function { return in.add }, append(amountArgs(left), amountArgs(right)...)...)
+	return mag.value("add", func(in *instance) wapi.Function { return in.add }, append(amountArgs(left), amountArgs(right)...)...)
 }
 
 // Sub returns left - right.
 func (mag *Magnitude) Sub(left, right game.Amount) (game.Amount, error) {
-	return mag.value(func(in *instance) wapi.Function { return in.sub }, append(amountArgs(left), amountArgs(right)...)...)
+	return mag.value("sub", func(in *instance) wapi.Function { return in.sub }, append(amountArgs(left), amountArgs(right)...)...)
 }
 
 // Mul returns left × right.
 func (mag *Magnitude) Mul(left, right game.Amount) (game.Amount, error) {
-	return mag.value(func(in *instance) wapi.Function { return in.mul }, append(amountArgs(left), amountArgs(right)...)...)
+	return mag.value("mul", func(in *instance) wapi.Function { return in.mul }, append(amountArgs(left), amountArgs(right)...)...)
 }
 
 // Scale returns amount × factor, the factor read by its shortest decimal digits.
 func (mag *Magnitude) Scale(amount game.Amount, factor float64) (game.Amount, error) {
-	return mag.value(func(in *instance) wapi.Function { return in.mulF64 }, append(amountArgs(amount), wapi.EncodeF64(factor))...)
+	return mag.value("scale", func(in *instance) wapi.Function { return in.mulF64 }, append(amountArgs(amount), wapi.EncodeF64(factor))...)
 }
 
 // Cmp returns -1, 0 or 1 as left is less than, equal to or greater than right.
 func (mag *Magnitude) Cmp(left, right game.Amount) (int, error) {
 	var out int
-	err := mag.call(func(ctx context.Context, in *instance) error {
+	err := mag.call("cmp", func(ctx context.Context, in *instance) error {
 		res, err := invoke(ctx, in.cmp, append(amountArgs(left), amountArgs(right)...)...)
 		if err != nil {
 			return err
@@ -280,7 +287,7 @@ func (mag *Magnitude) Cmp(left, right game.Amount) (int, error) {
 // Format returns magnitude's suffix-style text with places decimals.
 func (mag *Magnitude) Format(amount game.Amount, places uint32) (string, error) {
 	var out string
-	err := mag.call(func(ctx context.Context, in *instance) error {
+	err := mag.call("format", func(ctx context.Context, in *instance) error {
 		args := append(amountArgs(amount), uint64(places), uint64(in.text), textCap, uint64(in.textLen))
 		res, err := invoke(ctx, in.format, args...)
 		if err != nil {

@@ -24,6 +24,7 @@ import (
 	"github.com/MathiasRainman/over-engineered-calculator/internal/platform/process"
 	"github.com/MathiasRainman/over-engineered-calculator/internal/platform/pubsub"
 	"github.com/MathiasRainman/over-engineered-calculator/internal/platform/settings"
+	"github.com/MathiasRainman/over-engineered-calculator/internal/platform/telemetry"
 	"github.com/MathiasRainman/over-engineered-calculator/internal/web"
 )
 
@@ -48,7 +49,7 @@ func main() {
 	cfg.level = new(slog.LevelVar)
 	cfg.level.Set(cfg.LogLevel)
 	opts := logging.Options{Level: cfg.level, Service: serviceName, Version: process.Version(buildVersion), Environment: cfg.Environment}
-	os.Exit(process.Start(opts, err, func(ctx context.Context, logger *slog.Logger) error {
+	os.Exit(process.Start(opts, cfg.Telemetry, err, func(ctx context.Context, logger *slog.Logger) error {
 		return run(ctx, cfg, logger, nil)
 	}))
 }
@@ -84,7 +85,7 @@ func run(ctx context.Context, cfg config, logger *slog.Logger, ready func(net.Ad
 	}
 	defer runtime.Background(ctx)()
 
-	hc := &http.Client{Timeout: clientTimeout}
+	hc := &http.Client{Timeout: clientTimeout, Transport: telemetry.Transport(nil)}
 	calc, err := calculateapi.NewClientWithResponses(cfg.CalculateURL, calculateapi.WithHTTPClient(hc),
 		calculateapi.WithRequestEditorFn(forwardRequestID), calculateapi.WithRequestEditorFn(auth.Forward))
 	if err != nil {
@@ -112,12 +113,14 @@ func run(ctx context.Context, cfg config, logger *slog.Logger, ready func(net.Ad
 	api.Register(mux, gateway.New(calc, hist, game, pool, logger), logger)
 	web.NewHandler(calc, hist, game, sessions, logger).WithSettings(cfgClient).WithRuntime(runtime).Register(mux)
 	mux.Handle("/", httpserver.Fallback(mux))
+	route := func(req *http.Request) string {
+		_, pattern := mux.Handler(req)
+		return pattern
+	}
 	handler := httpserver.Chain(mux,
+		telemetry.Middleware(route),
 		httpserver.RequestID(),
-		httpserver.AccessLog(logger, func(req *http.Request) string {
-			_, pattern := mux.Handler(req)
-			return pattern
-		}),
+		httpserver.AccessLog(logger, route),
 		httpserver.Recover(logger),
 		httpserver.Deadline(),
 		httpserver.LimitBody(maxBodyBytes),

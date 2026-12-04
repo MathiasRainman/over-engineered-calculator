@@ -12,6 +12,7 @@ import (
 	"github.com/MathiasRainman/over-engineered-calculator/internal/deadletter/deadletterdb"
 	"github.com/MathiasRainman/over-engineered-calculator/internal/platform/logging"
 	"github.com/MathiasRainman/over-engineered-calculator/internal/platform/pubsub"
+	"github.com/MathiasRainman/over-engineered-calculator/internal/platform/telemetry"
 )
 
 const (
@@ -80,10 +81,13 @@ func relayBatch(ctx context.Context, pool *pgxpool.Pool, pubs *publishers) error
 	}
 	var pubErr error
 	for _, row := range rows {
-		pub, err := pubs.get(ctx, row.Topic)
+		attrs := replayAttributes(row)
+		spanCtx, span := telemetry.StartPublish(ctx, row.Topic, attrs[events.AttrEventID], attrs[events.AttrTraceparent])
+		pub, err := pubs.get(spanCtx, row.Topic)
 		if err == nil {
-			_, err = pub.Publish(ctx, row.Payload, replayAttributes(row))
+			_, err = pub.Publish(spanCtx, row.Payload, attrs)
 		}
+		telemetry.End(span, "", err)
 		if err != nil {
 			pubErr = fmt.Errorf("publish replay %s to %s: %w", row.ID, row.Topic, err)
 			break
@@ -98,8 +102,8 @@ func relayBatch(ctx context.Context, pool *pgxpool.Pool, pubs *publishers) error
 	return pubErr
 }
 
-// replayAttributes are the original event id and type, each only when the
-// dead letter had it, so a replay is the message as first published.
+// replayAttributes are the original event id, type and traceparent, each
+// only when the dead letter had it, so a replay is the message as first published.
 func replayAttributes(row deadletterdb.LockOutboxBatchRow) map[string]string {
 	attrs := map[string]string{}
 	if row.EventID != nil {
@@ -107,6 +111,9 @@ func replayAttributes(row deadletterdb.LockOutboxBatchRow) map[string]string {
 	}
 	if row.Type != nil {
 		attrs[events.AttrType] = *row.Type
+	}
+	if row.Traceparent != nil {
+		attrs[events.AttrTraceparent] = *row.Traceparent
 	}
 	return attrs
 }

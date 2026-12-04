@@ -27,6 +27,7 @@ erDiagram
     uuid id PK "event id, UUIDv7"
     text type "CalculationPerformed"
     jsonb payload "the calculation"
+    text traceparent "the writing span; empty without one"
     timestamptz created_at "the relay sends rows in this order, id breaks ties"
   }
 ```
@@ -49,6 +50,7 @@ erDiagram
     uuid id PK "event id, UUIDv7"
     text type "ConfigChanged"
     jsonb payload "version and the whole snapshot"
+    text traceparent "the writing span; empty without one"
     timestamptz created_at "the relay sends rows in this order, id breaks ties"
   }
 ```
@@ -114,6 +116,7 @@ erDiagram
     text source_topic "the topic that subscription reads"
     text event_id "attribute as sent; NULL when missing"
     text type "attribute as sent; NULL when missing"
+    text traceparent "attribute as sent; NULL when missing"
     integer delivery_attempts "Pub/Sub's count"
     timestamptz published_at
     timestamptz received_at "newest first, with id"
@@ -128,6 +131,7 @@ erDiagram
     text type "the dead letter's"
     text topic "the dead letter's source_topic"
     bytea payload "the dead letter's, as it arrived"
+    text traceparent "the dead letter's"
     timestamptz created_at "relay order, with id"
   }
 ```

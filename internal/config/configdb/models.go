@@ -18,10 +18,11 @@ type ConfigChange struct {
 }
 
 type ConfigOutbox struct {
-	ID        uuid.UUID
-	Type      string
-	Payload   []byte
-	CreatedAt time.Time
+	ID          uuid.UUID
+	Type        string
+	Payload     []byte
+	CreatedAt   time.Time
+	Traceparent string
 }
 
 type ConfigSetting struct {

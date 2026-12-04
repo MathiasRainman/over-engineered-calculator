@@ -1,7 +1,7 @@
 -- name: InsertMessage :execrows
 -- Returns 0 when the message is stored already: a redelivery.
-INSERT INTO deadletter.messages (id, message_id, source_subscription, source_topic, event_id, type, delivery_attempts, published_at, payload)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+INSERT INTO deadletter.messages (id, message_id, source_subscription, source_topic, event_id, type, delivery_attempts, published_at, payload, traceparent)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 ON CONFLICT (source_subscription, message_id) DO NOTHING;
 
 -- name: ListMessages :many
@@ -26,14 +26,14 @@ SELECT EXISTS (SELECT 1 FROM deadletter.messages WHERE id = $1);
 
 -- name: InsertReplay :exec
 -- The payload goes from the message to the outbox without leaving Postgres.
-INSERT INTO deadletter.outbox (id, topic, event_id, type, payload)
-SELECT sqlc.arg(outbox_id)::uuid, m.source_topic, m.event_id, m.type, m.payload
+INSERT INTO deadletter.outbox (id, topic, event_id, type, payload, traceparent)
+SELECT sqlc.arg(outbox_id)::uuid, m.source_topic, m.event_id, m.type, m.payload, m.traceparent
 FROM deadletter.messages m
 WHERE m.id = sqlc.arg(dead_letter_id)::uuid;
 
 -- name: LockOutboxBatch :many
 -- Run inside a transaction; other relays skip the locked rows.
-SELECT id, topic, event_id, type, payload
+SELECT id, topic, event_id, type, payload, traceparent
 FROM deadletter.outbox
 ORDER BY created_at, id
 LIMIT sqlc.arg(row_limit)

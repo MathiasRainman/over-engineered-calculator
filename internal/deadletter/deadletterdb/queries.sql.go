@@ -38,8 +38,8 @@ func (q *Queries) DeleteOutbox(ctx context.Context, id uuid.UUID) error {
 }
 
 const insertMessage = `-- name: InsertMessage :execrows
-INSERT INTO deadletter.messages (id, message_id, source_subscription, source_topic, event_id, type, delivery_attempts, published_at, payload)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+INSERT INTO deadletter.messages (id, message_id, source_subscription, source_topic, event_id, type, delivery_attempts, published_at, payload, traceparent)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 ON CONFLICT (source_subscription, message_id) DO NOTHING
 `
 
@@ -53,6 +53,7 @@ type InsertMessageParams struct {
 	DeliveryAttempts   *int32
 	PublishedAt        time.Time
 	Payload            []byte
+	Traceparent        *string
 }
 
 // Returns 0 when the message is stored already: a redelivery.
@@ -67,6 +68,7 @@ func (q *Queries) InsertMessage(ctx context.Context, arg InsertMessageParams) (i
 		arg.DeliveryAttempts,
 		arg.PublishedAt,
 		arg.Payload,
+		arg.Traceparent,
 	)
 	if err != nil {
 		return 0, err
@@ -75,8 +77,8 @@ func (q *Queries) InsertMessage(ctx context.Context, arg InsertMessageParams) (i
 }
 
 const insertReplay = `-- name: InsertReplay :exec
-INSERT INTO deadletter.outbox (id, topic, event_id, type, payload)
-SELECT $1::uuid, m.source_topic, m.event_id, m.type, m.payload
+INSERT INTO deadletter.outbox (id, topic, event_id, type, payload, traceparent)
+SELECT $1::uuid, m.source_topic, m.event_id, m.type, m.payload, m.traceparent
 FROM deadletter.messages m
 WHERE m.id = $2::uuid
 `
@@ -158,7 +160,7 @@ func (q *Queries) ListMessages(ctx context.Context, arg ListMessagesParams) ([]L
 }
 
 const lockOutboxBatch = `-- name: LockOutboxBatch :many
-SELECT id, topic, event_id, type, payload
+SELECT id, topic, event_id, type, payload, traceparent
 FROM deadletter.outbox
 ORDER BY created_at, id
 LIMIT $1
@@ -166,11 +168,12 @@ FOR UPDATE SKIP LOCKED
 `
 
 type LockOutboxBatchRow struct {
-	ID      uuid.UUID
-	Topic   string
-	EventID *string
-	Type    *string
-	Payload []byte
+	ID          uuid.UUID
+	Topic       string
+	EventID     *string
+	Type        *string
+	Payload     []byte
+	Traceparent *string
 }
 
 // Run inside a transaction; other relays skip the locked rows.
@@ -189,6 +192,7 @@ func (q *Queries) LockOutboxBatch(ctx context.Context, rowLimit int32) ([]LockOu
 			&i.EventID,
 			&i.Type,
 			&i.Payload,
+			&i.Traceparent,
 		); err != nil {
 			return nil, err
 		}
