@@ -9,23 +9,23 @@ import (
 // tree writes subtree fully parenthesized, so a test can see the shape the parser
 // built without depending on the canonical printer.
 func tree(subtree node) string {
-	switch n := subtree.(type) {
+	switch typed := subtree.(type) {
 	case *numberNode:
-		return formatDecimal(n.value)
+		return formatDecimal(typed.value)
 	case *constNode:
-		return n.name
+		return typed.name
 	case *unaryNode:
-		return "(" + string(n.op) + tree(n.operand) + ")"
+		return "(" + string(typed.op) + tree(typed.operand) + ")"
 	case *binaryNode:
-		return "(" + tree(n.left) + " " + string(n.op) + " " + tree(n.right) + ")"
+		return "(" + tree(typed.left) + " " + string(typed.op) + " " + tree(typed.right) + ")"
 	case *postfixNode:
-		return "(" + tree(n.operand) + string(n.op) + ")"
+		return "(" + tree(typed.operand) + string(typed.op) + ")"
 	case *callNode:
-		args := make([]string, len(n.args))
-		for idx, arg := range n.args {
+		args := make([]string, len(typed.args))
+		for idx, arg := range typed.args {
 			args[idx] = tree(arg)
 		}
-		return n.fn + "(" + strings.Join(args, ", ") + ")"
+		return typed.fn + "(" + strings.Join(args, ", ") + ")"
 	}
 	return "?"
 }

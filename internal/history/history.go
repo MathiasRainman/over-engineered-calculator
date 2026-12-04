@@ -36,7 +36,7 @@ const (
 // Service serves the history contract and consumes the calculation events.
 type Service struct {
 	pool       *pgxpool.Pool
-	q          *historydb.Queries
+	queries    *historydb.Queries
 	logger     *slog.Logger
 	subscribed atomic.Bool
 }
@@ -45,7 +45,7 @@ var _ historyapi.StrictServerInterface = (*Service)(nil)
 
 // New returns a Service on pool, whose migrations have been applied.
 func New(pool *pgxpool.Pool, logger *slog.Logger) *Service {
-	return &Service{pool: pool, q: historydb.New(pool), logger: logger}
+	return &Service{pool: pool, queries: historydb.New(pool), logger: logger}
 }
 
 // ListCalculations returns one page of the history.
@@ -67,14 +67,14 @@ func (svc *Service) ListCalculations(ctx context.Context, req historyapi.ListCal
 	)
 	// One extra row tells whether another page exists.
 	if req.Params.Cursor == nil {
-		rows, err = svc.q.ListEntries(ctx, historydb.ListEntriesParams{UserID: user.ID, RowLimit: limit + 1})
+		rows, err = svc.queries.ListEntries(ctx, historydb.ListEntriesParams{UserID: user.ID, RowLimit: limit + 1})
 	} else {
 		after, ok := decodeCursor(*req.Params.Cursor)
 		if !ok {
 			return invalidParam(ctx, "cursor", "is not a next_cursor returned by this API"), nil
 		}
 		after.UserID, after.RowLimit = user.ID, limit+1
-		rows, err = svc.q.ListEntriesBefore(ctx, after)
+		rows, err = svc.queries.ListEntriesBefore(ctx, after)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("list history: %w", err)
@@ -108,7 +108,7 @@ func (svc *Service) GetCalculation(ctx context.Context, req historyapi.GetCalcul
 	if err != nil {
 		return notFound, nil
 	}
-	row, err := svc.q.GetEntry(ctx, historydb.GetEntryParams{UserID: user.ID, ID: id})
+	row, err := svc.queries.GetEntry(ctx, historydb.GetEntryParams{UserID: user.ID, ID: id})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return notFound, nil
 	}
@@ -128,7 +128,7 @@ func (svc *Service) ClearCalculations(ctx context.Context, _ historyapi.ClearCal
 	if !ok {
 		return historyapi.ClearCalculations401ApplicationProblemPlusJSONResponse{UnauthorizedApplicationProblemPlusJSONResponse: unauthorized(ctx)}, nil
 	}
-	if _, err := svc.q.DeleteUserEntries(ctx, user.ID); err != nil {
+	if _, err := svc.queries.DeleteUserEntries(ctx, user.ID); err != nil {
 		return nil, fmt.Errorf("clear history: %w", err)
 	}
 	return historyapi.ClearCalculations204Response{}, nil

@@ -39,14 +39,14 @@ func TestNoFloat(test *testing.T) {
 			}
 		}
 		ast.Inspect(file, func(node ast.Node) bool {
-			switch n := node.(type) {
+			switch typed := node.(type) {
 			case *ast.Ident:
-				if n.Name == "float32" || n.Name == "float64" {
-					test.Errorf("%s: %s uses %s", fset.Position(n.Pos()), name, n.Name)
+				if typed.Name == "float32" || typed.Name == "float64" {
+					test.Errorf("%s: %s uses %s", fset.Position(typed.Pos()), name, typed.Name)
 				}
 			case *ast.BasicLit:
-				if n.Kind == token.FLOAT {
-					test.Errorf("%s: floating-point literal %s", fset.Position(n.Pos()), n.Value)
+				if typed.Kind == token.FLOAT {
+					test.Errorf("%s: floating-point literal %s", fset.Position(typed.Pos()), typed.Value)
 				}
 			}
 			return true

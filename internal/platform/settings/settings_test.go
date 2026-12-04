@@ -22,18 +22,18 @@ import (
 	"github.com/MathiasRainman/over-engineered-calculator/internal/platform/settings/settingstest"
 )
 
-func TestDefaultsAreValid(t *testing.T) {
-	d := settings.Defaults()
-	if d.Version() != 0 || d.Level() != slog.LevelInfo || d.Int(settings.CalculateMaxLength) != 1024 {
-		t.Fatalf("defaults %v", d.Values())
+func TestDefaultsAreValid(test *testing.T) {
+	snap := settings.Defaults()
+	if snap.Version() != 0 || snap.Level() != slog.LevelInfo || snap.Int(settings.CalculateMaxLength) != 1024 {
+		test.Fatalf("defaults %v", snap.Values())
 	}
-	if len(d.Values()) != len(settings.Catalogue()) {
-		t.Fatalf("values %v", d.Values())
+	if len(snap.Values()) != len(settings.Catalogue()) {
+		test.Fatalf("values %v", snap.Values())
 	}
 }
 
-func TestCheck(t *testing.T) {
-	for _, c := range []struct {
+func TestCheck(test *testing.T) {
+	for _, tc := range []struct {
 		key, value string
 		ok         bool
 	}{
@@ -61,37 +61,37 @@ func TestCheck(t *testing.T) {
 		{"game.bonus_burst", "0", false},
 		{"nope", "1", false},
 	} {
-		if err := settings.Check(c.key, c.value); (err == nil) != c.ok {
-			t.Errorf("%s=%q: %v", c.key, c.value, err)
+		if err := settings.Check(tc.key, tc.value); (err == nil) != tc.ok {
+			test.Errorf("%s=%q: %v", tc.key, tc.value, err)
 		}
 	}
 }
 
-func TestKnown(t *testing.T) {
+func TestKnown(test *testing.T) {
 	if err := settings.Known("log_level"); err != nil {
-		t.Errorf("log_level: %v", err)
+		test.Errorf("log_level: %v", err)
 	}
 	if err := settings.Known("nope"); !errors.Is(err, settings.ErrUnknownKey) {
-		t.Errorf("nope: %v", err)
+		test.Errorf("nope: %v", err)
 	}
 }
 
 // A snapshot takes defaults for missing keys, ignores unknown ones and
 // refuses a bad value, naming the key but not the value.
-func TestNewSnapshot(t *testing.T) {
-	s, err := settings.NewSnapshot(4, map[string]string{"calculate.max_depth": "5", "future.key": "x"})
+func TestNewSnapshot(test *testing.T) {
+	snap, err := settings.NewSnapshot(4, map[string]string{"calculate.max_depth": "5", "future.key": "x"})
 	if err != nil {
-		t.Fatal(err)
+		test.Fatal(err)
 	}
-	if s.Version() != 4 || s.Int(settings.CalculateMaxDepth) != 5 || s.Int(settings.CalculateMaxLength) != 1024 {
-		t.Fatalf("snapshot %v", s.Values())
+	if snap.Version() != 4 || snap.Int(settings.CalculateMaxDepth) != 5 || snap.Int(settings.CalculateMaxLength) != 1024 {
+		test.Fatalf("snapshot %v", snap.Values())
 	}
-	if _, ok := s.Values()["future.key"]; ok {
-		t.Error("unknown key kept")
+	if _, ok := snap.Values()["future.key"]; ok {
+		test.Error("unknown key kept")
 	}
 	_, err = settings.NewSnapshot(5, map[string]string{"calculate.max_depth": "secretvalue"})
 	if err == nil || !strings.Contains(err.Error(), "calculate.max_depth") || strings.Contains(err.Error(), "secretvalue") {
-		t.Fatalf("error %v", err)
+		test.Fatalf("error %v", err)
 	}
 }
 
@@ -106,304 +106,304 @@ type fixture struct {
 }
 
 type syncBuffer struct {
-	mu sync.Mutex
-	b  bytes.Buffer
+	mu  sync.Mutex
+	buf bytes.Buffer
 }
 
-func (b *syncBuffer) Write(p []byte) (int, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.b.Write(p)
+func (buf *syncBuffer) Write(data []byte) (int, error) {
+	buf.mu.Lock()
+	defer buf.mu.Unlock()
+	return buf.buf.Write(data)
 }
 
-func (b *syncBuffer) String() string {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.b.String()
+func (buf *syncBuffer) String() string {
+	buf.mu.Lock()
+	defer buf.mu.Unlock()
+	return buf.buf.String()
 }
 
-func setup(t *testing.T) *fixture {
-	t.Helper()
-	fake := pubsubtest.Start(t)
-	ps, err := pubsub.Open(t.Context(), pubsubtest.ProjectID)
+func setup(test *testing.T) *fixture {
+	test.Helper()
+	fake := pubsubtest.Start(test)
+	ps, err := pubsub.Open(test.Context(), pubsubtest.ProjectID)
 	if err != nil {
-		t.Fatal(err)
+		test.Fatal(err)
 	}
-	t.Cleanup(func() { _ = ps.Close() })
+	test.Cleanup(func() { _ = ps.Close() })
 	logs := &syncBuffer{}
 	fix := &fixture{
 		fake:   fake,
-		srv:    settingstest.Start(t),
+		srv:    settingstest.Start(test),
 		ps:     ps,
 		level:  new(slog.LevelVar),
 		logs:   logs,
 		logger: slog.New(slog.NewJSONHandler(logs, nil)),
 	}
-	fix.before = fix.subscriptions(t)
+	fix.before = fix.subscriptions(test)
 	return fix
 }
 
-func (f *fixture) start(t *testing.T, opts settings.Options) (*settings.Client, error) {
-	t.Helper()
+func (fix *fixture) start(test *testing.T, opts settings.Options) (*settings.Client, error) {
+	test.Helper()
 	if opts.URL == "" {
-		opts.URL = f.srv.URL
+		opts.URL = fix.srv.URL
 	}
-	opts.Service, opts.Level = "history", f.level
-	return settings.Start(t.Context(), opts, f.ps, f.logger)
+	opts.Service, opts.Level = "history", fix.level
+	return settings.Start(test.Context(), opts, fix.ps, fix.logger)
 }
 
-// run starts the client's Run and stops it at the end of the test.
-func run(t *testing.T, c *settings.Client) {
-	t.Helper()
+// run starts the client'snap Run and stops it at the end of the test.
+func run(test *testing.T, client *settings.Client) {
+	test.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
-	go func() { c.Run(ctx); close(done) }()
-	t.Cleanup(func() { cancel(); <-done })
+	go func() { client.Run(ctx); close(done) }()
+	test.Cleanup(func() { cancel(); <-done })
 }
 
-func (f *fixture) subscriptions(t *testing.T) []string {
-	t.Helper()
-	resp, err := f.fake.GServer.ListSubscriptions(t.Context(), &pubsubpb.ListSubscriptionsRequest{Project: "projects/" + pubsubtest.ProjectID})
+func (fix *fixture) subscriptions(test *testing.T) []string {
+	test.Helper()
+	resp, err := fix.fake.GServer.ListSubscriptions(test.Context(), &pubsubpb.ListSubscriptionsRequest{Project: "projects/" + pubsubtest.ProjectID})
 	if err != nil {
-		t.Fatal(err)
+		test.Fatal(err)
 	}
 	var names []string
-	for _, s := range resp.GetSubscriptions() {
-		names = append(names, s.GetName())
+	for _, snap := range resp.GetSubscriptions() {
+		names = append(names, snap.GetName())
 	}
 	return names
 }
 
 // sameSubscriptions fails when the client made or deleted a subscription.
-func (f *fixture) sameSubscriptions(t *testing.T) {
-	t.Helper()
-	if got := f.subscriptions(t); !slices.Equal(slices.Sorted(slices.Values(got)), slices.Sorted(slices.Values(f.before))) {
-		t.Fatalf("subscriptions changed from %v to %v", f.before, got)
+func (fix *fixture) sameSubscriptions(test *testing.T) {
+	test.Helper()
+	if got := fix.subscriptions(test); !slices.Equal(slices.Sorted(slices.Values(got)), slices.Sorted(slices.Values(fix.before))) {
+		test.Fatalf("subscriptions changed from %v to %v", fix.before, got)
 	}
 }
 
-func TestEventsApplyNewerVersionsOnly(t *testing.T) {
-	f := setup(t)
-	f.level.Set(slog.LevelWarn) // as from LOG_LEVEL
-	c, err := f.start(t, settings.Options{})
+func TestEventsApplyNewerVersionsOnly(test *testing.T) {
+	fix := setup(test)
+	fix.level.Set(slog.LevelWarn) // as from LOG_LEVEL
+	client, err := fix.start(test, settings.Options{})
 	if err != nil {
-		t.Fatal(err)
+		test.Fatal(err)
 	}
-	if c.Snapshot().Version() != 0 || f.level.Level() != slog.LevelInfo {
-		t.Fatalf("start: version %d level %v", c.Snapshot().Version(), f.level.Level())
+	if client.Snapshot().Version() != 0 || fix.level.Level() != slog.LevelInfo {
+		test.Fatalf("start: version %d level %v", client.Snapshot().Version(), fix.level.Level())
 	}
-	run(t, c)
+	run(test, client)
 
-	v1 := f.srv.Set(t, map[string]string{"calculate.max_length": "8", "log_level": "debug"})
-	settingstest.Eventually(t, "version 1", func() bool { return c.Snapshot().Version() == 1 })
-	if c.Snapshot().Int(settings.CalculateMaxLength) != 8 || f.level.Level() != slog.LevelDebug {
-		t.Fatalf("after v1: %v %v", c.Snapshot().Values(), f.level.Level())
+	v1 := fix.srv.Set(test, map[string]string{"calculate.max_length": "8", "log_level": "debug"})
+	settingstest.Eventually(test, "version 1", func() bool { return client.Snapshot().Version() == 1 })
+	if client.Snapshot().Int(settings.CalculateMaxLength) != 8 || fix.level.Level() != slog.LevelDebug {
+		test.Fatalf("after v1: %v %v", client.Snapshot().Values(), fix.level.Level())
 	}
 
-	f.srv.Set(t, map[string]string{"calculate.max_length": "9"})
-	settingstest.Eventually(t, "version 2", func() bool { return c.Snapshot().Version() == 2 })
-	settingstest.Publish(t, v1) // late duplicate of an older version
-	settingstest.Publish(t, events.ConfigChanged{Version: 3, Settings: map[string]string{"calculate.max_length": "10"}})
-	settingstest.Eventually(t, "version 3", func() bool { return c.Snapshot().Version() == 3 })
-	if c.Snapshot().Int(settings.CalculateMaxLength) != 10 {
-		t.Fatalf("after v3: %v", c.Snapshot().Values())
+	fix.srv.Set(test, map[string]string{"calculate.max_length": "9"})
+	settingstest.Eventually(test, "version 2", func() bool { return client.Snapshot().Version() == 2 })
+	settingstest.Publish(test, v1) // late duplicate of an older version
+	settingstest.Publish(test, events.ConfigChanged{Version: 3, Settings: map[string]string{"calculate.max_length": "10"}})
+	settingstest.Eventually(test, "version 3", func() bool { return client.Snapshot().Version() == 3 })
+	if client.Snapshot().Int(settings.CalculateMaxLength) != 10 {
+		test.Fatalf("after v3: %v", client.Snapshot().Values())
 	}
 }
 
 // A bad value is dropped and logged once; the last good snapshot stays.
-func TestInvalidEventKeepsLastGood(t *testing.T) {
-	f := setup(t)
-	c, err := f.start(t, settings.Options{})
+func TestInvalidEventKeepsLastGood(test *testing.T) {
+	fix := setup(test)
+	client, err := fix.start(test, settings.Options{})
 	if err != nil {
-		t.Fatal(err)
+		test.Fatal(err)
 	}
-	run(t, c)
+	run(test, client)
 	bad := events.ConfigChanged{Version: 1, Settings: map[string]string{"calculate.max_length": "0"}}
-	settingstest.Publish(t, bad)
-	settingstest.Publish(t, bad)
-	settingstest.Publish(t, events.ConfigChanged{Version: 2, Settings: map[string]string{"calculate.max_length": "7"}})
-	settingstest.Eventually(t, "version 2", func() bool { return c.Snapshot().Version() == 2 })
-	if n := strings.Count(f.logs.String(), "settings rejected"); n != 1 {
-		t.Fatalf("logged %d times: %s", n, f.logs)
+	settingstest.Publish(test, bad)
+	settingstest.Publish(test, bad)
+	settingstest.Publish(test, events.ConfigChanged{Version: 2, Settings: map[string]string{"calculate.max_length": "7"}})
+	settingstest.Eventually(test, "version 2", func() bool { return client.Snapshot().Version() == 2 })
+	if n := strings.Count(fix.logs.String(), "settings rejected"); n != 1 {
+		test.Fatalf("logged %d times: %s", n, fix.logs)
 	}
 }
 
 // A lost event is caught by the refetch; config down keeps the snapshot.
-func TestRefetch(t *testing.T) {
-	f := setup(t)
-	c, err := f.start(t, settings.Options{RefetchEvery: 50 * time.Millisecond})
+func TestRefetch(test *testing.T) {
+	fix := setup(test)
+	client, err := fix.start(test, settings.Options{RefetchEvery: 50 * time.Millisecond})
 	if err != nil {
-		t.Fatal(err)
+		test.Fatal(err)
 	}
-	run(t, c)
-	f.srv.Store(map[string]string{"calculate.max_depth": "3"})
-	settingstest.Eventually(t, "the refetch", func() bool { return c.Snapshot().Version() == 1 })
-	f.srv.SetDown(true)
+	run(test, client)
+	fix.srv.Store(map[string]string{"calculate.max_depth": "3"})
+	settingstest.Eventually(test, "the refetch", func() bool { return client.Snapshot().Version() == 1 })
+	fix.srv.SetDown(true)
 	time.Sleep(200 * time.Millisecond)
-	if c.Snapshot().Int(settings.CalculateMaxDepth) != 3 || !strings.Contains(f.logs.String(), "settings refetch failed") {
-		t.Fatalf("while down: %v %s", c.Snapshot().Values(), f.logs)
+	if client.Snapshot().Int(settings.CalculateMaxDepth) != 3 || !strings.Contains(fix.logs.String(), "settings refetch failed") {
+		test.Fatalf("while down: %v %s", client.Snapshot().Values(), fix.logs)
 	}
 }
 
 // Start retries until config answers.
-func TestStartRetries(t *testing.T) {
-	f := setup(t)
-	f.srv.SetDown(true)
-	go func() { time.Sleep(1500 * time.Millisecond); f.srv.SetDown(false) }()
-	c, err := f.start(t, settings.Options{StartTimeout: 10 * time.Second})
+func TestStartRetries(test *testing.T) {
+	fix := setup(test)
+	fix.srv.SetDown(true)
+	go func() { time.Sleep(1500 * time.Millisecond); fix.srv.SetDown(false) }()
+	client, err := fix.start(test, settings.Options{StartTimeout: 10 * time.Second})
 	if err != nil {
-		t.Fatalf("start after config came up: %v", err)
+		test.Fatalf("start after config came up: %v", err)
 	}
-	run(t, c)
+	run(test, client)
 }
 
 // Without an answer Start gives up and leaves no subscription behind.
-func TestStartGivesUp(t *testing.T) {
-	g := setup(t)
-	g.srv.SetDown(true)
+func TestStartGivesUp(test *testing.T) {
+	fix := setup(test)
+	fix.srv.SetDown(true)
 	begin := time.Now()
-	_, err := g.start(t, settings.Options{StartTimeout: 1500 * time.Millisecond})
+	_, err := fix.start(test, settings.Options{StartTimeout: 1500 * time.Millisecond})
 	if err == nil || !strings.Contains(err.Error(), "no runtime settings") || time.Since(begin) < time.Second {
-		t.Fatalf("start with config down: %v after %s", err, time.Since(begin))
+		test.Fatalf("start with config down: %v after %s", err, time.Since(begin))
 	}
-	g.sameSubscriptions(t)
+	fix.sameSubscriptions(test)
 }
 
-func TestStartRefusesInvalidSnapshot(t *testing.T) {
-	f := setup(t)
-	f.srv.Store(map[string]string{"log_level": "loud"})
-	if _, err := f.start(t, settings.Options{StartTimeout: 5 * time.Second}); err == nil || !strings.Contains(err.Error(), "refusing to start") {
-		t.Fatalf("got %v", err)
+func TestStartRefusesInvalidSnapshot(test *testing.T) {
+	fix := setup(test)
+	fix.srv.Store(map[string]string{"log_level": "loud"})
+	if _, err := fix.start(test, settings.Options{StartTimeout: 5 * time.Second}); err == nil || !strings.Contains(err.Error(), "refusing to start") {
+		test.Fatalf("got %v", err)
 	}
-	f.sameSubscriptions(t)
+	fix.sameSubscriptions(test)
 }
 
 // A start stopped mid-retry, as by SIGTERM, still deletes its subscription
-// although the caller's context is done.
-func TestStartCancelledDeletesSubscription(t *testing.T) {
-	f := setup(t)
-	f.srv.SetDown(true)
-	ctx, cancel := context.WithTimeout(t.Context(), 1500*time.Millisecond)
+// although the caller'snap context is done.
+func TestStartCancelledDeletesSubscription(test *testing.T) {
+	fix := setup(test)
+	fix.srv.SetDown(true)
+	ctx, cancel := context.WithTimeout(test.Context(), 1500*time.Millisecond)
 	defer cancel()
-	_, err := settings.Start(ctx, settings.Options{URL: f.srv.URL, Service: "history", StartTimeout: 30 * time.Second}, f.ps, f.logger)
+	_, err := settings.Start(ctx, settings.Options{URL: fix.srv.URL, Service: "history", StartTimeout: 30 * time.Second}, fix.ps, fix.logger)
 	if err == nil || !strings.Contains(err.Error(), "start stopped") {
-		t.Fatalf("start cancelled: %v", err)
+		test.Fatalf("start cancelled: %v", err)
 	}
-	f.sameSubscriptions(t)
+	fix.sameSubscriptions(test)
 }
 
 // An invalid refetch is logged once per version, not once ever.
-func TestInvalidRefetchLoggedPerVersion(t *testing.T) {
-	f := setup(t)
-	c, err := f.start(t, settings.Options{RefetchEvery: 20 * time.Millisecond})
+func TestInvalidRefetchLoggedPerVersion(test *testing.T) {
+	fix := setup(test)
+	client, err := fix.start(test, settings.Options{RefetchEvery: 20 * time.Millisecond})
 	if err != nil {
-		t.Fatal(err)
+		test.Fatal(err)
 	}
-	run(t, c)
-	rejected := func() int { return strings.Count(f.logs.String(), "settings rejected") }
-	f.srv.Store(map[string]string{"log_level": "loud"})
-	settingstest.Eventually(t, "the first rejection", func() bool { return rejected() == 1 })
+	run(test, client)
+	rejected := func() int { return strings.Count(fix.logs.String(), "settings rejected") }
+	fix.srv.Store(map[string]string{"log_level": "loud"})
+	settingstest.Eventually(test, "the first rejection", func() bool { return rejected() == 1 })
 	time.Sleep(100 * time.Millisecond) // several refetches of the same version
-	if n := rejected(); n != 1 {
-		t.Fatalf("version 1 logged %d times", n)
+	if count := rejected(); count != 1 {
+		test.Fatalf("version 1 logged %d times", count)
 	}
-	f.srv.Store(map[string]string{"calculate.max_depth": "3"}) // still loud: version 2 is invalid too
-	settingstest.Eventually(t, "the second rejection", func() bool { return rejected() == 2 })
-	if c.Snapshot().Version() != 0 {
-		t.Fatalf("applied an invalid snapshot: %v", c.Snapshot().Values())
+	fix.srv.Store(map[string]string{"calculate.max_depth": "3"}) // still loud: version 2 is invalid too
+	settingstest.Eventually(test, "the second rejection", func() bool { return rejected() == 2 })
+	if client.Snapshot().Version() != 0 {
+		test.Fatalf("applied an invalid snapshot: %v", client.Snapshot().Values())
 	}
 }
 
 // Every malformed event is logged; none changes the snapshot.
-func TestMalformedEventsLoggedEach(t *testing.T) {
-	f := setup(t)
-	c, err := f.start(t, settings.Options{})
+func TestMalformedEventsLoggedEach(test *testing.T) {
+	fix := setup(test)
+	client, err := fix.start(test, settings.Options{})
 	if err != nil {
-		t.Fatal(err)
+		test.Fatal(err)
 	}
-	run(t, c)
-	p, err := f.ps.Publisher(t.Context(), events.ConfigTopic)
+	run(test, client)
+	pub, err := fix.ps.Publisher(test.Context(), events.ConfigTopic)
 	if err != nil {
-		t.Fatal(err)
+		test.Fatal(err)
 	}
-	defer p.Stop()
+	defer pub.Stop()
 	for range 2 {
-		if _, err := p.Publish(t.Context(), []byte("{"), events.Attributes(uuid.NewV7(), events.TypeConfigChanged)); err != nil {
-			t.Fatal(err)
+		if _, err := pub.Publish(test.Context(), []byte("{"), events.Attributes(uuid.NewV7(), events.TypeConfigChanged)); err != nil {
+			test.Fatal(err)
 		}
 	}
-	settingstest.Eventually(t, "two logs", func() bool { return strings.Count(f.logs.String(), "config event malformed") == 2 })
-	if c.Snapshot().Version() != 0 {
-		t.Fatalf("snapshot %v", c.Snapshot().Values())
+	settingstest.Eventually(test, "two logs", func() bool { return strings.Count(fix.logs.String(), "config event malformed") == 2 })
+	if client.Snapshot().Version() != 0 {
+		test.Fatalf("snapshot %v", client.Snapshot().Values())
 	}
 }
 
 // After a restore of the config schema the service holds a lower version; a
 // refetch applies it, warning once, and newer events apply again after it.
-func TestRefetchAppliesLowerVersion(t *testing.T) {
-	f := setup(t)
-	c, err := f.start(t, settings.Options{RefetchEvery: 20 * time.Millisecond})
+func TestRefetchAppliesLowerVersion(test *testing.T) {
+	fix := setup(test)
+	client, err := fix.start(test, settings.Options{RefetchEvery: 20 * time.Millisecond})
 	if err != nil {
-		t.Fatal(err)
+		test.Fatal(err)
 	}
-	run(t, c)
-	f.srv.Store(map[string]string{"calculate.max_depth": "3"})
-	f.srv.Store(map[string]string{"calculate.max_depth": "4"})
-	settingstest.Eventually(t, "version 2", func() bool { return c.Snapshot().Version() == 2 })
-	f.srv.Restore(1, map[string]string{"calculate.max_depth": "3"})
-	settingstest.Eventually(t, "the restored version", func() bool { return c.Snapshot().Version() == 1 })
+	run(test, client)
+	fix.srv.Store(map[string]string{"calculate.max_depth": "3"})
+	fix.srv.Store(map[string]string{"calculate.max_depth": "4"})
+	settingstest.Eventually(test, "version 2", func() bool { return client.Snapshot().Version() == 2 })
+	fix.srv.Restore(1, map[string]string{"calculate.max_depth": "3"})
+	settingstest.Eventually(test, "the restored version", func() bool { return client.Snapshot().Version() == 1 })
 	time.Sleep(100 * time.Millisecond) // several refetches of the same version
-	if n := strings.Count(f.logs.String(), "older settings version"); n != 1 || c.Snapshot().Int(settings.CalculateMaxDepth) != 3 {
-		t.Fatalf("warned %d times, %v", n, c.Snapshot().Values())
+	if n := strings.Count(fix.logs.String(), "older settings version"); n != 1 || client.Snapshot().Int(settings.CalculateMaxDepth) != 3 {
+		test.Fatalf("warned %d times, %v", n, client.Snapshot().Values())
 	}
-	f.srv.Set(t, map[string]string{"calculate.max_depth": "5"})
-	settingstest.Eventually(t, "version 2 again", func() bool { return c.Snapshot().Int(settings.CalculateMaxDepth) == 5 })
+	fix.srv.Set(test, map[string]string{"calculate.max_depth": "5"})
+	settingstest.Eventually(test, "version 2 again", func() bool { return client.Snapshot().Int(settings.CalculateMaxDepth) == 5 })
 }
 
 // An event keeps the strictly-newer rule: an older one is ignored.
-func TestOlderEventIgnored(t *testing.T) {
-	f := setup(t)
-	c, err := f.start(t, settings.Options{})
+func TestOlderEventIgnored(test *testing.T) {
+	fix := setup(test)
+	client, err := fix.start(test, settings.Options{})
 	if err != nil {
-		t.Fatal(err)
+		test.Fatal(err)
 	}
-	run(t, c)
-	settingstest.Publish(t, events.ConfigChanged{Version: 2, Settings: map[string]string{"calculate.max_depth": "4"}})
-	settingstest.Eventually(t, "version 2", func() bool { return c.Snapshot().Version() == 2 })
-	settingstest.Publish(t, events.ConfigChanged{Version: 1, Settings: map[string]string{"calculate.max_depth": "3"}})
-	settingstest.Publish(t, events.ConfigChanged{Version: 3, Settings: map[string]string{"calculate.max_depth": "5"}})
-	settingstest.Eventually(t, "version 3", func() bool { return c.Snapshot().Version() == 3 })
-	if strings.Contains(f.logs.String(), "older settings version") {
-		t.Fatalf("an older event was applied: %s", f.logs)
+	run(test, client)
+	settingstest.Publish(test, events.ConfigChanged{Version: 2, Settings: map[string]string{"calculate.max_depth": "4"}})
+	settingstest.Eventually(test, "version 2", func() bool { return client.Snapshot().Version() == 2 })
+	settingstest.Publish(test, events.ConfigChanged{Version: 1, Settings: map[string]string{"calculate.max_depth": "3"}})
+	settingstest.Publish(test, events.ConfigChanged{Version: 3, Settings: map[string]string{"calculate.max_depth": "5"}})
+	settingstest.Eventually(test, "version 3", func() bool { return client.Snapshot().Version() == 3 })
+	if strings.Contains(fix.logs.String(), "older settings version") {
+		test.Fatalf("an older event was applied: %s", fix.logs)
 	}
 }
 
 // A missing subscription stops the start, and the client creates none.
-func TestStartFailsWithoutSubscription(t *testing.T) {
-	f := setup(t)
-	_, err := settings.Start(t.Context(), settings.Options{URL: f.srv.URL, Service: "nobody"}, f.ps, f.logger)
+func TestStartFailsWithoutSubscription(test *testing.T) {
+	fix := setup(test)
+	_, err := settings.Start(test.Context(), settings.Options{URL: fix.srv.URL, Service: "nobody"}, fix.ps, fix.logger)
 	if err == nil || !strings.Contains(err.Error(), "subscriptions/config-changed-nobody does not exist") {
-		t.Fatalf("got %v", err)
+		test.Fatalf("got %v", err)
 	}
-	f.sameSubscriptions(t)
+	fix.sameSubscriptions(test)
 }
 
 // Run neither creates nor deletes a subscription, and two clients of one
 // service share it.
-func TestRunLeavesSubscriptionAlone(t *testing.T) {
-	f := setup(t)
-	first, err := f.start(t, settings.Options{})
+func TestRunLeavesSubscriptionAlone(test *testing.T) {
+	fix := setup(test)
+	first, err := fix.start(test, settings.Options{})
 	if err != nil {
-		t.Fatal(err)
+		test.Fatal(err)
 	}
-	second, err := f.start(t, settings.Options{})
+	second, err := fix.start(test, settings.Options{})
 	if err != nil {
-		t.Fatal(err)
+		test.Fatal(err)
 	}
-	ctx, cancel := context.WithCancel(t.Context())
+	ctx, cancel := context.WithCancel(test.Context())
 	done := make(chan struct{})
 	go func() { first.Run(ctx); second.Run(ctx); close(done) }()
 	cancel()
 	<-done
-	f.sameSubscriptions(t)
+	fix.sameSubscriptions(test)
 }

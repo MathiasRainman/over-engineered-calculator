@@ -64,21 +64,21 @@ var (
 
 // row is one history line; State is "", "in-flight" or "stored".
 type row struct {
-	C     api.Calculation
-	State string
+	Calculation api.Calculation
+	State       string
 }
 
-func newRow(c api.Calculation, state string) row { return row{C: c, State: state} }
+func newRow(calc api.Calculation, state string) row { return row{Calculation: calc, State: state} }
 
 // lostAt is the index of the step marked as where exactness was lost: the
 // first inexact step of an inexact calculation, or -1.
-func lostAt(c api.Calculation) int {
-	if c.Exact {
+func lostAt(calc api.Calculation) int {
+	if calc.Exact {
 		return -1
 	}
-	for i, s := range c.Steps {
-		if !s.Exact {
-			return i
+	for idx, step := range calc.Steps {
+		if !step.Exact {
+			return idx
 		}
 	}
 	return -1
@@ -96,69 +96,69 @@ type Handler struct {
 	logger   *slog.Logger
 }
 
-// NewHandler returns a Handler that calculates with c, shows the history
-// from h, keeps a logged-in player's game on g and logs in through s.
-func NewHandler(c Calculator, h History, g Game, s *Sessions, logger *slog.Logger) *Handler {
-	return &Handler{calc: c, history: h, game: g, sessions: s, session: s.Middleware, logger: logger}
+// NewHandler returns a Handler that calculates with calc, shows the history
+// from hist, keeps a logged-in player's game on backend and logs in through sess.
+func NewHandler(calc Calculator, hist History, backend Game, sess *Sessions, logger *slog.Logger) *Handler {
+	return &Handler{calc: calc, history: hist, game: backend, sessions: sess, session: sess.Middleware, logger: logger}
 }
 
 // Register adds the routes to mux; a POST from another site is refused with 403.
-func (h *Handler) Register(mux *http.ServeMux) {
+func (handler *Handler) Register(mux *http.ServeMux) {
 	sameOrigin := http.NewCrossOriginProtection()
-	route := func(pattern string, f http.Handler) {
-		mux.Handle(pattern, secure(sameOrigin.Handler(f)))
+	route := func(pattern string, next http.Handler) {
+		mux.Handle(pattern, secure(sameOrigin.Handler(next)))
 	}
 	route("GET /web/static/{file}", http.HandlerFunc(serveStatic))
-	route("GET /auth/login", http.HandlerFunc(h.sessions.login))
-	route("GET /auth/callback", http.HandlerFunc(h.sessions.callback))
-	route("POST /auth/logout", http.HandlerFunc(h.sessions.logout))
-	route("GET /{$}", h.session(h.page("home.html")))
-	route("GET /game", h.session(h.page("game.html")))
-	route("POST /web/calculate", h.session(http.HandlerFunc(h.calculate)))
-	route("GET /web/history", h.session(http.HandlerFunc(h.listHistory)))
-	route("GET /web/history/{id}", h.session(http.HandlerFunc(h.pollHistory)))
-	route("POST /web/history/clear", h.session(http.HandlerFunc(h.clearHistory)))
-	h.registerGame(route)
-	h.registerSettings(route)
+	route("GET /auth/login", http.HandlerFunc(handler.sessions.login))
+	route("GET /auth/callback", http.HandlerFunc(handler.sessions.callback))
+	route("POST /auth/logout", http.HandlerFunc(handler.sessions.logout))
+	route("GET /{$}", handler.session(handler.page("home.html")))
+	route("GET /game", handler.session(handler.page("game.html")))
+	route("POST /web/calculate", handler.session(http.HandlerFunc(handler.calculate)))
+	route("GET /web/history", handler.session(http.HandlerFunc(handler.listHistory)))
+	route("GET /web/history/{id}", handler.session(http.HandlerFunc(handler.pollHistory)))
+	route("POST /web/history/clear", handler.session(http.HandlerFunc(handler.clearHistory)))
+	handler.registerGame(route)
+	handler.registerSettings(route)
 }
 
 func secure(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Security-Policy", contentSecurityPolicy)
-		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("Referrer-Policy", "same-origin")
-		next.ServeHTTP(w, r)
+	return http.HandlerFunc(func(res http.ResponseWriter, req *http.Request) {
+		res.Header().Set("Content-Security-Policy", contentSecurityPolicy)
+		res.Header().Set("X-Content-Type-Options", "nosniff")
+		res.Header().Set("Referrer-Policy", "same-origin")
+		next.ServeHTTP(res, req)
 	})
 }
 
 // page renders name with the newest history; a failed read shows in the history only.
-func (h *Handler) page(name string) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		v := view{Page: strings.TrimSuffix(name, ".html")}
-		if _, ok := auth.UserFrom(r.Context()); ok && name == "home.html" {
-			resp, err := h.history.ListCalculationsWithResponse(r.Context(), &historyapi.ListCalculationsParams{Limit: new(int32(historyLimit))})
+func (handler *Handler) page(name string) http.HandlerFunc {
+	return func(res http.ResponseWriter, req *http.Request) {
+		data := view{Page: strings.TrimSuffix(name, ".html")}
+		if _, ok := auth.UserFrom(req.Context()); ok && name == "home.html" {
+			resp, err := handler.history.ListCalculationsWithResponse(req.Context(), &historyapi.ListCalculationsParams{Limit: new(int32(historyLimit))})
 			switch {
 			case err != nil:
-				h.logError(r, err)
-				v.Problem = historyFailed
+				handler.logError(req, err)
+				data.Problem = historyFailed
 			case resp.JSON200 == nil:
-				h.logError(r, fmt.Errorf("history answered %s", resp.Status()))
-				v.Problem = historyFailed
+				handler.logError(req, fmt.Errorf("history answered %s", resp.Status()))
+				data.Problem = historyFailed
 			default:
-				v.Items = resp.JSON200.Items
+				data.Items = resp.JSON200.Items
 			}
 		}
-		h.render(w, r, http.StatusOK, name, v)
+		handler.render(res, req, http.StatusOK, name, data)
 	}
 }
 
-func serveStatic(w http.ResponseWriter, r *http.Request) {
-	name := "static/" + r.PathValue("file")
+func serveStatic(res http.ResponseWriter, req *http.Request) {
+	name := "static/" + req.PathValue("file")
 	if _, err := fs.Stat(staticFS, name); err != nil {
-		problem.Write(w, r, http.StatusNotFound, "")
+		problem.Write(res, req, http.StatusNotFound, "")
 		return
 	}
-	http.ServeFileFS(w, r, staticFS, name)
+	http.ServeFileFS(res, req, staticFS, name)
 }
 
 // view is the data of every page and fragment.
@@ -174,151 +174,151 @@ type view struct {
 	Settings    *settingsView
 }
 
-func (h *Handler) calculate(w http.ResponseWriter, r *http.Request) {
-	if err := r.ParseForm(); err != nil {
+func (handler *Handler) calculate(res http.ResponseWriter, incoming *http.Request) {
+	if err := incoming.ParseForm(); err != nil {
 		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
-			h.render(w, r, http.StatusRequestEntityTooLarge, "result.html", view{Problem: "The input is too long."})
+			handler.render(res, incoming, http.StatusRequestEntityTooLarge, "result.html", view{Problem: "The input is too long."})
 			return
 		}
-		h.render(w, r, http.StatusBadRequest, "result.html", view{Problem: "The form could not be read."})
+		handler.render(res, incoming, http.StatusBadRequest, "result.html", view{Problem: "The form could not be read."})
 		return
 	}
-	req := calculateapi.CreateCalculationJSONRequestBody{Expression: r.PostForm.Get("expression")}
-	switch unit := api.AngleUnit(strings.TrimSpace(r.PostForm.Get("angle_unit"))); {
+	req := calculateapi.CreateCalculationJSONRequestBody{Expression: incoming.PostForm.Get("expression")}
+	switch unit := api.AngleUnit(strings.TrimSpace(incoming.PostForm.Get("angle_unit"))); {
 	case unit == "":
 	case unit.Valid():
 		req.AngleUnit = &unit
 	default:
-		h.render(w, r, http.StatusBadRequest, "result.html", view{Problem: "Angle unit must be radians or degrees."})
+		handler.render(res, incoming, http.StatusBadRequest, "result.html", view{Problem: "Angle unit must be radians or degrees."})
 		return
 	}
-	if s := strings.TrimSpace(r.PostForm.Get("precision")); s != "" {
-		p, err := strconv.ParseInt(s, 10, 32)
+	if text := strings.TrimSpace(incoming.PostForm.Get("precision")); text != "" {
+		prec, err := strconv.ParseInt(text, 10, 32)
 		if err != nil {
-			h.render(w, r, http.StatusBadRequest, "result.html", view{Problem: "Precision must be a whole number."})
+			handler.render(res, incoming, http.StatusBadRequest, "result.html", view{Problem: "Precision must be a whole number."})
 			return
 		}
-		req.Precision = new(int32(p))
+		req.Precision = new(int32(prec))
 	}
 
-	resp, err := h.calc.CreateCalculationWithResponse(r.Context(), req)
+	resp, err := handler.calc.CreateCalculationWithResponse(incoming.Context(), req)
 	switch {
 	case err != nil:
-		h.fail(w, r, err, 0, "result.html", calculateFailed)
+		handler.fail(res, incoming, err, 0, "result.html", calculateFailed)
 	case resp.JSON201 != nil:
-		h.render(w, r, http.StatusOK, "result.html", view{Calculation: resp.JSON201})
+		handler.render(res, incoming, http.StatusOK, "result.html", view{Calculation: resp.JSON201})
 	case resp.ApplicationproblemJSON422 != nil:
-		p := resp.ApplicationproblemJSON422
-		m := markError(req.Expression, int(p.Position), int(p.Length))
-		h.render(w, r, http.StatusUnprocessableEntity, "result.html", view{Problem: p.Detail, Mark: &m})
+		problem := resp.ApplicationproblemJSON422
+		mark := markError(req.Expression, int(problem.Position), int(problem.Length))
+		handler.render(res, incoming, http.StatusUnprocessableEntity, "result.html", view{Problem: problem.Detail, Mark: &mark})
 	case resp.ApplicationproblemJSON400 != nil:
 		msg := resp.ApplicationproblemJSON400.Detail
 		if errs := resp.ApplicationproblemJSON400.Errors; len(errs) > 0 {
 			msg = errs[0].Field + " " + errs[0].Detail
 		}
-		h.render(w, r, http.StatusBadRequest, "result.html", view{Problem: msg})
+		handler.render(res, incoming, http.StatusBadRequest, "result.html", view{Problem: msg})
 	default:
-		h.fail(w, r, fmt.Errorf("calculate answered %s", resp.Status()), resp.StatusCode(), "result.html", calculateFailed)
+		handler.fail(res, incoming, fmt.Errorf("calculate answered %s", resp.Status()), resp.StatusCode(), "result.html", calculateFailed)
 	}
 }
 
-func (h *Handler) listHistory(w http.ResponseWriter, r *http.Request) {
-	if _, ok := auth.UserFrom(r.Context()); !ok {
-		h.render(w, r, http.StatusOK, "history.html", view{})
+func (handler *Handler) listHistory(res http.ResponseWriter, req *http.Request) {
+	if _, ok := auth.UserFrom(req.Context()); !ok {
+		handler.render(res, req, http.StatusOK, "history.html", view{})
 		return
 	}
-	resp, err := h.history.ListCalculationsWithResponse(r.Context(), &historyapi.ListCalculationsParams{Limit: new(int32(historyLimit))})
+	resp, err := handler.history.ListCalculationsWithResponse(req.Context(), &historyapi.ListCalculationsParams{Limit: new(int32(historyLimit))})
 	switch {
 	case err != nil:
-		h.fail(w, r, err, 0, "history.html", historyFailed)
+		handler.fail(res, req, err, 0, "history.html", historyFailed)
 	case resp.JSON200 == nil:
-		h.fail(w, r, fmt.Errorf("history answered %s", resp.Status()), resp.StatusCode(), "history.html", historyFailed)
+		handler.fail(res, req, fmt.Errorf("history answered %s", resp.Status()), resp.StatusCode(), "history.html", historyFailed)
 	default:
-		h.render(w, r, http.StatusOK, "history.html", view{Items: resp.JSON200.Items})
+		handler.render(res, req, http.StatusOK, "history.html", view{Items: resp.JSON200.Items})
 	}
 }
 
 // pollHistory answers an in-flight row: its stored copy once history has it,
 // otherwise 204 to poll again, or 286 to stop once created is pollFor old.
-func (h *Handler) pollHistory(w http.ResponseWriter, r *http.Request) {
-	if _, ok := auth.UserFrom(r.Context()); !ok {
-		w.Header().Set("HX-Reswap", "none")
-		w.WriteHeader(stopPolling)
+func (handler *Handler) pollHistory(res http.ResponseWriter, req *http.Request) {
+	if _, ok := auth.UserFrom(req.Context()); !ok {
+		res.Header().Set("HX-Reswap", "none")
+		res.WriteHeader(stopPolling)
 		return
 	}
-	resp, err := h.history.GetCalculationWithResponse(r.Context(), r.PathValue("id"))
+	resp, err := handler.history.GetCalculationWithResponse(req.Context(), req.PathValue("id"))
 	switch {
 	case err != nil:
-		h.logError(r, err)
+		handler.logError(req, err)
 	case resp.JSON200 != nil:
-		h.render(w, r, http.StatusOK, "row", newRow(*resp.JSON200, "stored"))
+		handler.render(res, req, http.StatusOK, "row", newRow(*resp.JSON200, "stored"))
 		return
 	case resp.StatusCode() != http.StatusNotFound:
-		h.logError(r, fmt.Errorf("history answered %s", resp.Status()))
+		handler.logError(req, fmt.Errorf("history answered %s", resp.Status()))
 	}
-	created, err := time.Parse(time.RFC3339Nano, r.URL.Query().Get("created"))
+	created, err := time.Parse(time.RFC3339Nano, req.URL.Query().Get("created"))
 	if err != nil || time.Since(created) > pollFor {
-		w.Header().Set("HX-Reswap", "none")
-		w.WriteHeader(stopPolling)
+		res.Header().Set("HX-Reswap", "none")
+		res.WriteHeader(stopPolling)
 		return
 	}
-	w.WriteHeader(http.StatusNoContent)
+	res.WriteHeader(http.StatusNoContent)
 }
 
-func (h *Handler) clearHistory(w http.ResponseWriter, r *http.Request) {
-	if _, ok := auth.UserFrom(r.Context()); !ok {
-		h.render(w, r, http.StatusOK, "history.html", view{})
+func (handler *Handler) clearHistory(res http.ResponseWriter, req *http.Request) {
+	if _, ok := auth.UserFrom(req.Context()); !ok {
+		handler.render(res, req, http.StatusOK, "history.html", view{})
 		return
 	}
-	resp, err := h.history.ClearCalculationsWithResponse(r.Context())
+	resp, err := handler.history.ClearCalculationsWithResponse(req.Context())
 	switch {
 	case err != nil:
-		h.fail(w, r, err, 0, "history.html", "The history could not be cleared.")
+		handler.fail(res, req, err, 0, "history.html", "The history could not be cleared.")
 	case resp.StatusCode() != http.StatusNoContent:
-		h.fail(w, r, fmt.Errorf("history answered %s", resp.Status()), resp.StatusCode(), "history.html", "The history could not be cleared.")
+		handler.fail(res, req, fmt.Errorf("history answered %s", resp.Status()), resp.StatusCode(), "history.html", "The history could not be cleared.")
 	default:
-		h.render(w, r, http.StatusOK, "history.html", view{})
+		handler.render(res, req, http.StatusOK, "history.html", view{})
 	}
 }
 
 // fail logs err once and answers 503 when the service gave no answer or said
 // it is unavailable (status), otherwise 500, without revealing err.
-func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error, status int, name, msg string) {
-	h.logError(r, err)
+func (handler *Handler) fail(res http.ResponseWriter, req *http.Request, err error, status int, name, msg string) {
+	handler.logError(req, err)
 	code := http.StatusInternalServerError
 	if _, ok := errors.AsType[*url.Error](err); ok || status == http.StatusServiceUnavailable {
 		code = http.StatusServiceUnavailable
 	}
-	h.render(w, r, code, name, view{Problem: msg})
+	handler.render(res, req, code, name, view{Problem: msg})
 }
 
-func (h *Handler) logError(r *http.Request, err error) {
-	h.logger.ErrorContext(r.Context(), "request failed", logging.KeyError, err.Error(), "route", r.Pattern)
+func (handler *Handler) logError(req *http.Request, err error) {
+	handler.logger.ErrorContext(req.Context(), "request failed", logging.KeyError, err.Error(), "route", req.Pattern)
 }
 
 // render executes into a buffer first, so a template error never sends half a page.
-func (h *Handler) render(w http.ResponseWriter, r *http.Request, status int, name string, data any) {
-	if v, ok := data.(view); ok {
-		if u, ok := auth.UserFrom(r.Context()); ok {
-			v.User = &u
-			v.Writer = u.HasRole(settings.WriterRole)
+func (handler *Handler) render(res http.ResponseWriter, req *http.Request, status int, name string, data any) {
+	if page, ok := data.(view); ok {
+		if user, ok := auth.UserFrom(req.Context()); ok {
+			page.User = &user
+			page.Writer = user.HasRole(settings.WriterRole)
 		}
 		snap := settings.Defaults()
-		if h.runtime != nil {
-			snap = h.runtime.Snapshot()
+		if handler.runtime != nil {
+			snap = handler.runtime.Snapshot()
 		}
-		v.Places = snap.Int(settings.GameMantissaPlaces)
-		data = v
+		page.Places = snap.Int(settings.GameMantissaPlaces)
+		data = page
 	}
 	var buf bytes.Buffer
 	if err := templates.ExecuteTemplate(&buf, name, data); err != nil {
-		h.logger.ErrorContext(r.Context(), "render template", logging.KeyError, err.Error(), "route", r.Pattern)
-		http.Error(w, "internal error", http.StatusInternalServerError)
+		handler.logger.ErrorContext(req.Context(), "render template", logging.KeyError, err.Error(), "route", req.Pattern)
+		http.Error(res, "internal error", http.StatusInternalServerError)
 		return
 	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.WriteHeader(status)
-	_, _ = w.Write(buf.Bytes())
+	res.Header().Set("Content-Type", "text/html; charset=utf-8")
+	res.WriteHeader(status)
+	_, _ = res.Write(buf.Bytes())
 }
 
 // marked is an expression split around the part an error is about; Position counts code points from 1.
@@ -327,10 +327,10 @@ type marked struct {
 	Position              int
 }
 
-// markError splits s around the code points [pos, pos+length), clamped to s.
-func markError(s string, pos, length int) marked {
-	r := []rune(s)
-	pos = min(max(pos, 0), len(r))
-	end := min(max(pos+length, pos), len(r))
-	return marked{Before: string(r[:pos]), Marked: string(r[pos:end]), After: string(r[end:]), Position: pos + 1}
+// markError splits str around the code points [pos, pos+length), clamped to str.
+func markError(str string, pos, length int) marked {
+	char := []rune(str)
+	pos = min(max(pos, 0), len(char))
+	end := min(max(pos+length, pos), len(char))
+	return marked{Before: string(char[:pos]), Marked: string(char[pos:end]), After: string(char[end:]), Position: pos + 1}
 }

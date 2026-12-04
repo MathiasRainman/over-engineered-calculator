@@ -8,65 +8,65 @@ import (
 )
 
 // amount is a for the contract: normalized, with magnitude's display text.
-func (c *calc) amount(a Amount) api.Amount {
-	n := c.norm(a)
-	return api.Amount{Mantissa: n.Mantissa, Exponent: n.Exponent, Display: c.format(n)}
+func (engine *calc) amount(raw Amount) api.Amount {
+	norm := engine.norm(raw)
+	return api.Amount{Mantissa: norm.Mantissa, Exponent: norm.Exponent, Display: engine.format(norm)}
 }
 
-// state is the contract's view of a settled player, by the rules r it was
+// state is the contract's view of a settled player, by the rules rule it was
 // settled with.
-func (s *Service) state(r rules, p *Player, achs []gamedb.ListAchievementsRow) (api.GameState, error) {
-	c := &calc{ar: s.ar, rules: r}
+func (svc *Service) state(rule rules, player *Player, achs []gamedb.ListAchievementsRow) (api.GameState, error) {
+	engine := &calc{ar: svc.ar, rules: rule}
 	st := api.GameState{
-		Balance:       c.amount(p.Balance),
-		Produced:      c.amount(p.Produced),
-		TotalProduced: c.amount(p.Total),
-		Rate:          c.amount(c.rate(p)),
-		RateNow:       c.amount(c.rateNow(p, p.SettledAt)),
-		Presence:      api.GameStatePresence(c.presence(p, p.SettledAt)),
-		PressYield:    c.amount(c.pressYield(p)),
-		Multiplier:    c.amount(p.Multiplier),
-		Refactors:     p.Refactors,
-		Presses:       p.Presses,
-		Calculations:  p.Calculations,
+		Balance:       engine.amount(player.Balance),
+		Produced:      engine.amount(player.Produced),
+		TotalProduced: engine.amount(player.Total),
+		Rate:          engine.amount(engine.rate(player)),
+		RateNow:       engine.amount(engine.rateNow(player, player.SettledAt)),
+		Presence:      api.GameStatePresence(engine.presence(player, player.SettledAt)),
+		PressYield:    engine.amount(engine.pressYield(player)),
+		Multiplier:    engine.amount(player.Multiplier),
+		Refactors:     player.Refactors,
+		Presses:       player.Presses,
+		Calculations:  player.Calculations,
 		Operators:     make([]api.GameOperator, 0, len(Operators)),
 		Upgrades:      make([]api.GameUpgrade, 0, len(Upgrades)),
 		Achievements:  make([]api.GameAchievement, 0, len(achs)),
 		Refactor: api.GameRefactor{
-			Ready:          c.refactorReady(p),
-			Threshold:      c.amount(refactorThreshold(p.Refactors)),
-			NextMultiplier: c.amount(c.mul(p.Multiplier, refactorFactor)),
+			Ready:          engine.refactorReady(player),
+			Threshold:      engine.amount(refactorThreshold(player.Refactors)),
+			NextMultiplier: engine.amount(engine.mul(player.Multiplier, refactorFactor)),
 		},
-		SettledAt: p.SettledAt,
+		SettledAt: player.SettledAt,
 	}
-	for i, op := range Operators {
-		price := c.price(p, op)
+	for idx, op := range Operators {
+		price := engine.price(player, op)
 		st.Operators = append(st.Operators, api.GameOperator{
 			Id:         api.GameOperatorId(op.ID),
-			Owned:      p.Owned[op.ID],
-			Price:      c.amount(price),
-			RateEach:   c.amount(c.rateEach(p, op)),
-			Rate:       c.amount(c.operatorRate(p, op)),
-			Discovered: c.discovered(p, i),
-			DiscoverAt: c.amount(c.discoverAt(op)),
-			Affordable: !c.less(p.Balance, price),
+			Owned:      player.Owned[op.ID],
+			Price:      engine.amount(price),
+			RateEach:   engine.amount(engine.rateEach(player, op)),
+			Rate:       engine.amount(engine.operatorRate(player, op)),
+			Discovered: engine.discovered(player, idx),
+			DiscoverAt: engine.amount(engine.discoverAt(op)),
+			Affordable: !engine.less(player.Balance, price),
 		})
 	}
-	for _, u := range Upgrades {
+	for _, upg := range Upgrades {
 		st.Upgrades = append(st.Upgrades, api.GameUpgrade{
-			Id:         api.GameUpgradeId(u.ID),
-			Price:      c.amount(u.Cost),
-			State:      api.GameUpgradeState(upgradeState(p, u)),
-			Affordable: !c.less(p.Balance, u.Cost),
+			Id:         api.GameUpgradeId(upg.ID),
+			Price:      engine.amount(upg.Cost),
+			State:      api.GameUpgradeState(upgradeState(player, upg)),
+			Affordable: !engine.less(player.Balance, upg.Cost),
 		})
 	}
-	for _, a := range achs {
+	for _, row := range achs {
 		st.Achievements = append(st.Achievements, api.GameAchievement{
-			Id: a.Achievement, Title: achievementTitle(a.Achievement), EarnedAt: a.EarnedAt.UTC(),
+			Id: row.Achievement, Title: achievementTitle(row.Achievement), EarnedAt: row.EarnedAt.UTC(),
 		})
 	}
-	if c.err != nil {
-		return api.GameState{}, fmt.Errorf("magnitude: %w", c.err)
+	if engine.err != nil {
+		return api.GameState{}, fmt.Errorf("magnitude: %w", engine.err)
 	}
 	return st, nil
 }

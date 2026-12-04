@@ -20,7 +20,19 @@ linters:
     - sqlclosecheck
     - staticcheck
     - unparam
+    - varnamelen
   settings:
+    varnamelen:
+      max-distance: 1
+      min-name-length: 2
+      check-receiver: true
+      check-return: true
+      check-type-param: true
+      ignore-type-assert-ok: false
+      ignore-map-index-ok: false
+      ignore-chan-recv-ok: false
+      ignore-names: []
+      ignore-decls: []
     nolintlint:
       require-explanation: true
       require-specific: true

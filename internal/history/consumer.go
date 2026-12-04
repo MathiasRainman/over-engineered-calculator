@@ -28,80 +28,80 @@ const (
 
 // Consume records the events from sub until ctx is done, then waits for the
 // message in flight.
-func (s *Service) Consume(ctx context.Context, sub *pubsub.Subscriber) error {
-	s.subscribed.Store(true)
-	defer s.subscribed.Store(false)
-	return sub.Receive(ctx, func(ctx context.Context, m *pubsub.Message) {
+func (svc *Service) Consume(ctx context.Context, sub *pubsub.Subscriber) error {
+	svc.subscribed.Store(true)
+	defer svc.subscribed.Store(false)
+	return sub.Receive(ctx, func(ctx context.Context, msg *pubsub.Message) {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), messageTimeout)
 		defer cancel()
-		outcome, err := s.record(ctx, m.Attributes, m.Data)
+		outcome, err := svc.record(ctx, msg.Attributes, msg.Data)
 		attrs := []slog.Attr{
-			slog.String(events.AttrEventID, m.Attributes[events.AttrEventID]),
-			slog.String(events.AttrType, m.Attributes[events.AttrType]),
+			slog.String(events.AttrEventID, msg.Attributes[events.AttrEventID]),
+			slog.String(events.AttrType, msg.Attributes[events.AttrType]),
 			slog.String("outcome", outcome),
 			// 0 when the subscription has no dead-letter policy, so Pub/Sub does not count.
-			slog.Int("delivery_attempt", deliveryAttempt(m)),
+			slog.Int("delivery_attempt", deliveryAttempt(msg)),
 		}
 		if err != nil {
-			s.logger.LogAttrs(ctx, slog.LevelError, "message consumed", append(attrs, slog.String(logging.KeyError, err.Error()))...)
+			svc.logger.LogAttrs(ctx, slog.LevelError, "message consumed", append(attrs, slog.String(logging.KeyError, err.Error()))...)
 		} else {
-			s.logger.LogAttrs(ctx, slog.LevelInfo, "message consumed", attrs...)
+			svc.logger.LogAttrs(ctx, slog.LevelInfo, "message consumed", attrs...)
 		}
 		// A rejected message is nacked too (ADR 0011): after the fifth
 		// delivery Pub/Sub forwards it to the dead-letter topic.
 		if outcome == outcomeFailed || outcome == outcomeRejected {
-			m.Nack()
+			msg.Nack()
 			return
 		}
-		m.Ack()
+		msg.Ack()
 	})
 }
 
-// deliveryAttempt is Pub/Sub's count of deliveries of m, or 0 when it has none.
-func deliveryAttempt(m *pubsub.Message) int {
-	if m.DeliveryAttempt == nil {
+// deliveryAttempt is Pub/Sub's count of deliveries of msg, or 0 when it has none.
+func deliveryAttempt(msg *pubsub.Message) int {
+	if msg.DeliveryAttempt == nil {
 		return 0
 	}
-	return *m.DeliveryAttempt
+	return *msg.DeliveryAttempt
 }
 
 // record stores the event and its id in one transaction; a known id writes nothing.
-func (s *Service) record(ctx context.Context, attrs map[string]string, data []byte) (string, error) {
+func (svc *Service) record(ctx context.Context, attrs map[string]string, data []byte) (string, error) {
 	eventID, ev, err := events.Decode(attrs, data)
 	if err != nil {
 		return outcomeRejected, err
 	}
-	c, ok := ev.(events.CalculationPerformed)
+	event, ok := ev.(events.CalculationPerformed)
 	if !ok {
 		return outcomeRejected, events.ErrUnknownType
 	}
 	var steps []byte // NULL when there are none
-	if len(c.Steps) > 0 {
-		if steps, err = json.Marshal(c.Steps); err != nil {
+	if len(event.Steps) > 0 {
+		if steps, err = json.Marshal(event.Steps); err != nil {
 			return outcomeRejected, fmt.Errorf("encode steps: %w", err)
 		}
 	}
 	outcome := outcomeRecorded
-	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		q := s.q.WithTx(tx)
-		n, err := q.InsertProcessedEvent(ctx, eventID)
+	err = pgx.BeginFunc(ctx, svc.pool, func(tx pgx.Tx) error {
+		queries := svc.queries.WithTx(tx)
+		count, err := queries.InsertProcessedEvent(ctx, eventID)
 		if err != nil {
 			return err
 		}
-		if n == 0 {
+		if count == 0 {
 			outcome = outcomeDuplicate
 			return nil
 		}
-		return q.InsertEntry(ctx, historydb.InsertEntryParams{
-			ID:         c.ID,
-			UserID:     c.UserID,
-			Expression: c.Expression,
-			Canonical:  c.Canonical,
-			Result:     c.Result,
-			Exact:      c.Exact,
-			AngleUnit:  c.AngleUnit,
-			Precision:  c.Precision,
-			CreatedAt:  c.CreatedAt,
+		return queries.InsertEntry(ctx, historydb.InsertEntryParams{
+			ID:         event.ID,
+			UserID:     event.UserID,
+			Expression: event.Expression,
+			Canonical:  event.Canonical,
+			Result:     event.Result,
+			Exact:      event.Exact,
+			AngleUnit:  event.AngleUnit,
+			Precision:  event.Precision,
+			CreatedAt:  event.CreatedAt,
 			Steps:      steps,
 		})
 	})

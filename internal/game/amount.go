@@ -16,16 +16,16 @@ type Amount struct {
 // Results are normalized: the mantissa is in [1, 10) by absolute value, or
 // the amount is the zero (0, 0).
 type Arithmetic interface {
-	Normalize(a Amount) (Amount, error)
-	Add(a, b Amount) (Amount, error)
-	Sub(a, b Amount) (Amount, error)
-	Mul(a, b Amount) (Amount, error)
+	Normalize(amount Amount) (Amount, error)
+	Add(left, right Amount) (Amount, error)
+	Sub(left, right Amount) (Amount, error)
+	Mul(left, right Amount) (Amount, error)
 	// Scale multiplies by a plain number, read by its shortest decimal digits.
-	Scale(a Amount, factor float64) (Amount, error)
+	Scale(amount Amount, factor float64) (Amount, error)
 	// Cmp returns -1, 0 or 1.
-	Cmp(a, b Amount) (int, error)
+	Cmp(left, right Amount) (int, error)
 	// Format is magnitude's suffix style: 1.500K, 12.345M, 3.200e45.
-	Format(a Amount, places uint32) (string, error)
+	Format(amount Amount, places uint32) (string, error)
 }
 
 // ErrArithmetic marks an Arithmetic error that no retry changes: a result
@@ -33,8 +33,10 @@ type Arithmetic interface {
 // Arithmetic wraps it in such errors; any other error may be transient.
 var ErrArithmetic = errors.New("magnitude")
 
-// amt builds an amount from integers, m × 10^e.
-func amt(m int64, e int32) Amount { return Amount{Mantissa: float64(m), Exponent: e} }
+// amt builds an amount from integers, mantissa × 10^exponent.
+func amt(mantissa int64, exponent int32) Amount {
+	return Amount{Mantissa: float64(mantissa), Exponent: exponent}
+}
 
 var (
 	zero = amt(0, 0)
@@ -51,74 +53,80 @@ type calc struct {
 	rules rules
 }
 
-func (c *calc) do(f func() (Amount, error)) Amount {
-	if c.err != nil {
+func (engine *calc) do(fn func() (Amount, error)) Amount {
+	if engine.err != nil {
 		return zero
 	}
-	r, err := f()
+	result, err := fn()
 	if err != nil {
-		c.err = err
+		engine.err = err
 		return zero
 	}
-	return r
+	return result
 }
 
-func (c *calc) norm(a Amount) Amount {
-	return c.do(func() (Amount, error) { return c.ar.Normalize(a) })
+func (engine *calc) norm(amount Amount) Amount {
+	return engine.do(func() (Amount, error) { return engine.ar.Normalize(amount) })
 }
-func (c *calc) add(a, b Amount) Amount { return c.do(func() (Amount, error) { return c.ar.Add(a, b) }) }
-func (c *calc) sub(a, b Amount) Amount { return c.do(func() (Amount, error) { return c.ar.Sub(a, b) }) }
-func (c *calc) mul(a, b Amount) Amount { return c.do(func() (Amount, error) { return c.ar.Mul(a, b) }) }
+func (engine *calc) add(left, right Amount) Amount {
+	return engine.do(func() (Amount, error) { return engine.ar.Add(left, right) })
+}
+func (engine *calc) sub(left, right Amount) Amount {
+	return engine.do(func() (Amount, error) { return engine.ar.Sub(left, right) })
+}
+func (engine *calc) mul(left, right Amount) Amount {
+	return engine.do(func() (Amount, error) { return engine.ar.Mul(left, right) })
+}
 
 // times multiplies by a count.
-func (c *calc) times(a Amount, n int64) Amount {
-	return c.do(func() (Amount, error) { return c.ar.Scale(a, float64(n)) })
+func (engine *calc) times(amount Amount, count int64) Amount {
+	return engine.do(func() (Amount, error) { return engine.ar.Scale(amount, float64(count)) })
 }
 
-func (c *calc) cmp(a, b Amount) int {
-	if c.err != nil {
+func (engine *calc) cmp(left, right Amount) int {
+	if engine.err != nil {
 		return 0
 	}
-	r, err := c.ar.Cmp(a, b)
+	order, err := engine.ar.Cmp(left, right)
 	if err != nil {
-		c.err = err
+		engine.err = err
 	}
-	return r
+	return order
 }
 
-func (c *calc) less(a, b Amount) bool { return c.cmp(a, b) < 0 }
+func (engine *calc) less(left, right Amount) bool { return engine.cmp(left, right) < 0 }
 
-func (c *calc) max(a, b Amount) Amount {
-	if c.less(a, b) {
-		return b
+func (engine *calc) max(left, right Amount) Amount {
+	if engine.less(left, right) {
+		return right
 	}
-	return a
+	return left
 }
 
-// pow returns base^n for n >= 0 by square-and-multiply: magnitude's ABI has
+// pow returns base^count for count >= 0 by square-and-multiply: magnitude's ABI has
 // no power function.
-func (c *calc) pow(base Amount, n int64) Amount {
+func (engine *calc) pow(base Amount, count int64) Amount {
 	result := one
-	for ; n > 0; n >>= 1 {
-		if n&1 == 1 {
-			result = c.mul(result, base)
+	for ; count > 0; count >>= 1 {
+		if count&1 == 1 {
+			result = engine.mul(result, base)
 		}
-		if n > 1 {
-			base = c.mul(base, base)
+		if count > 1 {
+			base = engine.mul(base, base)
 		}
 	}
 	return result
 }
 
-func (c *calc) format(a Amount) string {
-	if c.err != nil {
+func (engine *calc) format(amount Amount) string {
+	if engine.err != nil {
 		return ""
 	}
-	s, err := c.ar.Format(a, c.rules.places)
+	str, err := engine.ar.Format(amount, engine.rules.places)
 	if err != nil {
-		c.err = err
+		engine.err = err
 	}
-	return s
+	return str
 }
 
 // displayPlaces is the default for game.mantissa_places. Every display text

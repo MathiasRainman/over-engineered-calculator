@@ -97,12 +97,12 @@ type evaluator struct {
 	tooMany bool // more than MaxSteps; steps is dropped
 }
 
-// record adds n's value as a step, rounded as the result is rounded.
+// record adds subtree's value as a step, rounded as the result is rounded.
 func (ev *evaluator) record(subtree node, val value) {
-	switch n := subtree.(type) {
+	switch typed := subtree.(type) {
 	case *binaryNode, *postfixNode, *callNode, *constNode:
 	case *unaryNode:
-		if signedLiteral(n) {
+		if signedLiteral(typed) {
 			return
 		}
 	default:
@@ -133,11 +133,11 @@ func (ev *evaluator) record(subtree node, val value) {
 // last step is always the whole expression.
 func signedLiteral(unary *unaryNode) bool {
 	for {
-		switch x := unary.operand.(type) {
+		switch inner := unary.operand.(type) {
 		case *numberNode:
 			return true
 		case *unaryNode:
-			unary = x
+			unary = inner
 		default:
 			return false
 		}
@@ -175,64 +175,64 @@ func (ev *evaluator) eval(subtree node) (value, error) {
 }
 
 func (ev *evaluator) evalNode(subtree node) (value, error) {
-	switch n := subtree.(type) {
+	switch typed := subtree.(type) {
 	case *numberNode:
 		dec := new(apd.Decimal)
-		cond, err := ev.ctx.Round(dec, n.value)
+		cond, err := ev.ctx.Round(dec, typed.value)
 		if err != nil {
-			return value{}, ev.arithError(n.sp, cond)
+			return value{}, ev.arithError(typed.sp, cond)
 		}
 		return value{dec: dec, exact: !cond.Inexact()}, nil
 	case *constNode:
-		return value{dec: constantValue(ev.ctx, constants[n.name])}, nil
+		return value{dec: constantValue(ev.ctx, constants[typed.name])}, nil
 	case *unaryNode:
-		left, err := ev.eval(n.operand)
-		if err == nil && n.op == '-' {
+		left, err := ev.eval(typed.operand)
+		if err == nil && typed.op == '-' {
 			left.dec.Neg(left.dec)
 		}
 		return left, err
 	case *postfixNode:
-		left, err := ev.eval(n.operand)
+		left, err := ev.eval(typed.operand)
 		if err != nil {
 			return value{}, err
 		}
-		if n.op == '!' {
-			return ev.factorial(n, left)
+		if typed.op == '!' {
+			return ev.factorial(typed, left)
 		}
-		return ev.arith(n.sp, ev.ctx.Quo, left, value{dec: apd.New(100, 0), exact: true})
+		return ev.arith(typed.sp, ev.ctx.Quo, left, value{dec: apd.New(100, 0), exact: true})
 	case *binaryNode:
-		left, err := ev.eval(n.left)
+		left, err := ev.eval(typed.left)
 		if err != nil {
 			return value{}, err
 		}
-		right, err := ev.eval(n.right)
+		right, err := ev.eval(typed.right)
 		if err != nil {
 			return value{}, err
 		}
-		switch n.op {
+		switch typed.op {
 		case '+':
-			return ev.arith(n.sp, ev.ctx.Add, left, right)
+			return ev.arith(typed.sp, ev.ctx.Add, left, right)
 		case '-':
-			return ev.arith(n.sp, ev.ctx.Sub, left, right)
+			return ev.arith(typed.sp, ev.ctx.Sub, left, right)
 		case '*':
-			return ev.arith(n.sp, ev.ctx.Mul, left, right)
+			return ev.arith(typed.sp, ev.ctx.Mul, left, right)
 		case '/':
 			if right.dec.IsZero() {
-				return value{}, newError(KindDivisionByZero, n.right.nodeSpan(), "division by zero")
+				return value{}, newError(KindDivisionByZero, typed.right.nodeSpan(), "division by zero")
 			}
-			return ev.arith(n.sp, ev.ctx.Quo, left, right)
+			return ev.arith(typed.sp, ev.ctx.Quo, left, right)
 		}
-		return ev.power(n.sp, left, right)
+		return ev.power(typed.sp, left, right)
 	case *callNode:
-		args := make([]value, len(n.args))
-		for idx, arg := range n.args {
+		args := make([]value, len(typed.args))
+		for idx, arg := range typed.args {
 			val, err := ev.eval(arg)
 			if err != nil {
 				return value{}, err
 			}
 			args[idx] = val
 		}
-		return ev.call(n, args)
+		return ev.call(typed, args)
 	}
 	panic("expr: unknown node type")
 }

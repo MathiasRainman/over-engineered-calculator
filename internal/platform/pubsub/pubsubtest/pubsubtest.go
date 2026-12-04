@@ -31,37 +31,37 @@ var SettingsServices = []string{"gateway", "calculate", "history", "game", "dead
 // once, and after the last attempt it forwards the message to the dead-letter
 // topic again on every tick, with no Pub/Sub attributes; a test of the
 // deadletter service publishes to the dead-letter topic itself.
-func Start(t *testing.T) *pstest.Server {
-	t.Helper()
+func Start(test *testing.T) *pstest.Server {
+	test.Helper()
 	srv := pstest.NewServer()
-	t.Cleanup(func() { _ = srv.Close() })
-	t.Setenv("PUBSUB_EMULATOR_HOST", srv.Addr)
+	test.Cleanup(func() { _ = srv.Close() })
+	test.Setenv("PUBSUB_EMULATOR_HOST", srv.Addr)
 
 	for _, name := range []string{events.Topic, events.DeadLetterTopic(events.HistorySubscription), events.DeadLetterTopic(events.GameSubscription), events.ConfigTopic} {
-		if _, err := srv.GServer.CreateTopic(t.Context(), &pubsubpb.Topic{Name: TopicName(name)}); err != nil {
-			t.Fatal(err)
+		if _, err := srv.GServer.CreateTopic(test.Context(), &pubsubpb.Topic{Name: TopicName(name)}); err != nil {
+			test.Fatal(err)
 		}
 	}
-	if _, err := srv.GServer.CreateSubscription(t.Context(), ConsumerSubscription(events.HistorySubscription, events.DeadLetterTopic(events.HistorySubscription))); err != nil {
-		t.Fatal(err)
+	if _, err := srv.GServer.CreateSubscription(test.Context(), ConsumerSubscription(events.HistorySubscription, events.DeadLetterTopic(events.HistorySubscription))); err != nil {
+		test.Fatal(err)
 	}
 	for _, service := range SettingsServices {
-		AddSettingsSubscription(t, srv, service)
+		AddSettingsSubscription(test, srv, service)
 	}
 	return srv
 }
 
 // AddSettingsSubscription makes the subscription of service to the
 // config-changed topic, as infrastructure does.
-func AddSettingsSubscription(t *testing.T, srv *pstest.Server, service string) {
-	t.Helper()
-	if _, err := srv.GServer.CreateSubscription(t.Context(), &pubsubpb.Subscription{
+func AddSettingsSubscription(test *testing.T, srv *pstest.Server, service string) {
+	test.Helper()
+	if _, err := srv.GServer.CreateSubscription(test.Context(), &pubsubpb.Subscription{
 		Name:                     SubscriptionName(events.SettingsSubscription(service)),
 		Topic:                    TopicName(events.ConfigTopic),
 		AckDeadlineSeconds:       10,
 		MessageRetentionDuration: durationpb.New(10 * time.Minute),
 	}); err != nil {
-		t.Fatal(err)
+		test.Fatal(err)
 	}
 }
 
@@ -77,35 +77,35 @@ type DeadLetters struct {
 }
 
 // WatchDeadLetters starts watching; call it before the message is published.
-func WatchDeadLetters(t *testing.T, srv *pstest.Server, deadLetterTopic string) *DeadLetters {
-	t.Helper()
-	d := &DeadLetters{srv: srv, sub: SubscriptionName("watch-" + deadLetterTopic)}
-	if _, err := srv.GServer.CreateSubscription(t.Context(), &pubsubpb.Subscription{
-		Name: d.sub, Topic: TopicName(deadLetterTopic), AckDeadlineSeconds: 600,
+func WatchDeadLetters(test *testing.T, srv *pstest.Server, deadLetterTopic string) *DeadLetters {
+	test.Helper()
+	dead := &DeadLetters{srv: srv, sub: SubscriptionName("watch-" + deadLetterTopic)}
+	if _, err := srv.GServer.CreateSubscription(test.Context(), &pubsubpb.Subscription{
+		Name: dead.sub, Topic: TopicName(deadLetterTopic), AckDeadlineSeconds: 600,
 	}); err != nil {
-		t.Fatal(err)
+		test.Fatal(err)
 	}
-	return d
+	return dead
 }
 
 // Wait returns the dead letter with this payload, failing after 10 s.
-func (d *DeadLetters) Wait(t *testing.T, data []byte) *pubsubpb.PubsubMessage {
-	t.Helper()
+func (dead *DeadLetters) Wait(test *testing.T, data []byte) *pubsubpb.PubsubMessage {
+	test.Helper()
 	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
-		resp, err := d.srv.GServer.Pull(t.Context(), &pubsubpb.PullRequest{Subscription: d.sub, MaxMessages: 100})
+		resp, err := dead.srv.GServer.Pull(test.Context(), &pubsubpb.PullRequest{Subscription: dead.sub, MaxMessages: 100})
 		if err != nil {
-			t.Fatal(err)
+			test.Fatal(err)
 		}
-		for _, r := range resp.ReceivedMessages {
-			d.seen = append(d.seen, r.Message)
+		for _, received := range resp.ReceivedMessages {
+			dead.seen = append(dead.seen, received.Message)
 		}
-		for _, m := range d.seen {
-			if bytes.Equal(m.Data, data) {
-				return m
+		for _, msg := range dead.seen {
+			if bytes.Equal(msg.Data, data) {
+				return msg
 			}
 		}
 	}
-	t.Fatalf("no dead letter with payload %q in 10s", data)
+	test.Fatalf("no dead letter with payload %q in 10s", data)
 	return nil
 }
 

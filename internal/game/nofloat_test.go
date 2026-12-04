@@ -65,20 +65,20 @@ func TestNoFloatArithmetic(test *testing.T) {
 	for _, file := range files {
 		ast.Inspect(file, func(node ast.Node) bool {
 			bad := false
-			switch n := node.(type) {
+			switch typed := node.(type) {
 			case *ast.BasicLit:
-				bad = n.Kind == token.FLOAT
+				bad = typed.Kind == token.FLOAT
 			case *ast.BinaryExpr:
-				bad = isFloat(n.X) || isFloat(n.Y)
+				bad = isFloat(typed.X) || isFloat(typed.Y)
 			case *ast.UnaryExpr:
-				bad = isFloat(n.X)
+				bad = isFloat(typed.X)
 			case *ast.CallExpr:
-				bad = floatCall(info, n, isFloat)
+				bad = floatCall(info, typed, isFloat)
 			case *ast.IncDecStmt:
-				bad = isFloat(n.X)
+				bad = isFloat(typed.X)
 			case *ast.AssignStmt:
-				if n.Tok != token.ASSIGN && n.Tok != token.DEFINE {
-					for _, lhs := range n.Lhs {
+				if typed.Tok != token.ASSIGN && typed.Tok != token.DEFINE {
+					for _, lhs := range typed.Lhs {
 						bad = bad || isFloat(lhs)
 					}
 				}
@@ -95,11 +95,11 @@ func TestNoFloatArithmetic(test *testing.T) {
 // argument, or of strconv.ParseFloat.
 func floatCall(info *types.Info, call *ast.CallExpr, isFloat func(ast.Expr) bool) bool {
 	var id *ast.Ident
-	switch f := call.Fun.(type) {
+	switch fun := call.Fun.(type) {
 	case *ast.Ident:
-		id = f
+		id = fun
 	case *ast.SelectorExpr:
-		id = f.Sel
+		id = fun.Sel
 	default:
 		return false
 	}
