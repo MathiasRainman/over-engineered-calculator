@@ -1,0 +1,36 @@
+name: check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            tools/go.sum
+      - name: Install Rust toolchain
+        # rustup reads the version, profile and components from
+        # magnitude/rust-toolchain.toml.
+        working-directory: magnitude
+        run: rustup toolchain install
+      # GitHub Actions sets CI=true, which makes scripts/check.sh and the
+      # Postgres test helper fail on skipped tests. The runner has Docker.
+      - run: scripts/check.sh
