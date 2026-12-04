@@ -319,13 +319,21 @@ services:
   # Traces and metrics, local only (ADR 0012): an OpenTelemetry collector with
   # Tempo, Prometheus (Mimir), Loki and Grafana in one container. Started only
   # with the observability profile; see docs/handbook/observability.md.
-  # Container logs are not shipped to its Loki.
+  # The repo's dashboards are provisioned from deploy/observability, and the
+  # collector also reads the containers' log files, mounted read-only.
   lgtm:
     image: grafana/otel-lgtm:0.42.0@sha256:4985d774edb38c05314eb517b929af7464340d8e025e4aff789d395ca74281f1
     profiles: [observability]
     ports:
       - "127.0.0.1:3000:3000" # Grafana, anonymous admin
       - "127.0.0.1:4318:4318" # OTLP over HTTP
+    environment:
+      OTELCOL_EXTRA_ARGS: --config=file:/otel-lgtm/collector-logs.yaml
+    volumes:
+      - ./deploy/observability/dashboards.yaml:/otel-lgtm/grafana/conf/provisioning/dashboards/calculator.yaml:ro
+      - ./deploy/observability/dashboards:/otel-lgtm/dashboards/calculator:ro
+      - ./deploy/observability/collector-logs.yaml:/otel-lgtm/collector-logs.yaml:ro
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
 
 volumes:
   postgres-data:

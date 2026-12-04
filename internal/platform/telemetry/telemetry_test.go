@@ -251,3 +251,42 @@ func TestConsumedMetric(test *testing.T) {
 		test.Fatalf("delivery attempts = %+v, want one point of 2", attempts)
 	}
 }
+
+// TestMetricsAreRegistered records every instrument once and checks that
+// Metrics lists exactly what they register, with the units and kinds.
+func TestMetricsAreRegistered(test *testing.T) {
+	rec := telemetrytest.Start(test)
+	ctx := context.Background()
+	telemetry.NewOutbox().Record(ctx, 1, time.Second)
+	telemetry.NewConsumed("sub").Record(ctx, "recorded", 1)
+	telemetry.NewSettingsVersion().Record(ctx, 1)
+	telemetry.NewWasmCalls().Record(ctx, "add", time.Millisecond)
+	srv := httptest.NewServer(telemetry.Middleware(func(*http.Request) string { return "GET /x" })(http.NotFoundHandler()))
+	defer srv.Close()
+	resp, err := http.Get(srv.URL + "/x")
+	if err != nil {
+		test.Fatal(err)
+	}
+	_ = resp.Body.Close()
+
+	// The middleware records after the response is written, so wait for it.
+	var recorded []metricdata.Metrics
+	for deadline := time.Now().Add(5 * time.Second); len(recorded) < len(telemetry.Metrics()) && time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		recorded = rec.Metrics(test)
+	}
+	got := map[string]telemetry.Metric{}
+	for _, met := range recorded {
+		_, histogram := met.Data.(metricdata.Histogram[float64])
+		_, intHistogram := met.Data.(metricdata.Histogram[int64])
+		got[met.Name] = telemetry.Metric{Name: met.Name, Unit: met.Unit, Histogram: histogram || intHistogram}
+	}
+	for _, want := range telemetry.Metrics() {
+		if got[want.Name] != want {
+			test.Errorf("%s: registered as %+v, listed as %+v", want.Name, got[want.Name], want)
+		}
+		delete(got, want.Name)
+	}
+	for name := range got {
+		test.Errorf("%s is registered but not listed in Metrics", name)
+	}
+}

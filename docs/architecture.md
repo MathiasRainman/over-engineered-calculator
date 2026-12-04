@@ -433,6 +433,14 @@ from `internal/platform/telemetry`. Spans, metric names and the local stack:
   server is needed in the collector. The HTTP spans are a small middleware of
   our own instead of `otelhttp`, so the span is named by the route pattern
   and the label set stays the one in `metrics.go`.
+- Files: `deploy/observability/` holds the Grafana dashboards, provisioned
+  into the local stack, and the Prometheus alert rules for the cloud. The
+  gate parses them and checks every metric they select against
+  `telemetry.PrometheusSeries`. `tools/obscheck` does it with the Prometheus
+  PromQL parser (`github.com/prometheus/prometheus/promql/parser`, so an
+  expression is read as Prometheus reads it) and `go.yaml.in/yaml/v3` for the
+  rule files; both are in the `tools` module only, no service links them. The
+  local collector also reads the containers' log files into Loki.
 
 ## `magnitude`
 

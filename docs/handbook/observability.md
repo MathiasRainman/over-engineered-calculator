@@ -21,8 +21,69 @@ is large and uses about a gigabyte of memory.
 - OTLP over HTTP: `127.0.0.1:4318`, for a service run outside compose with
   `OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318`.
 
-Container logs are not shipped to Loki yet; read them with
-`docker compose logs`.
+The collector also reads the containers' log files, mounted read-only from
+`/var/lib/docker/containers` (not the Docker socket), and sends the lines to
+Loki: `deploy/observability/collector-logs.yaml`, added through the image's
+`OTELCOL_EXTRA_ARGS`. This needs a Docker engine that keeps its containers
+under that path, the Linux default. The lines arrive as they are, with the
+service name inside the JSON, so in Grafana Explore pick Loki and query
+`{service_name="unknown_service"} | json | service="gateway"`; add
+`| logging_googleapis_com_trace="<trace id>"` for one trace.
+
+## Dashboards
+
+`deploy/observability/dashboards/` holds two Grafana dashboards as JSON, each
+with a stable `uid` and no `id`. Compose mounts them read-only into the
+`lgtm` container, with `deploy/observability/dashboards.yaml` as the
+provisioning file, so they appear in Grafana under the folder Calculator with
+the stack. Open <http://127.0.0.1:3000/dashboards> and pick one.
+
+| Dashboard (uid) | Panels |
+| --- | --- |
+| Calculator: requests (`calculator-requests`) | Request rate and 5xx share by service and by route; duration p50 and p95 by route. Variables: service, route. |
+| Calculator: events (`calculator-events`) | Outbox rows and oldest row age; consumer outcomes, redeliveries and delivery attempts by subscription; settings version per replica; wasm call duration by operation. |
+
+They read the data source with uid `prometheus`. Panels with no data are
+usually idle: the 5xx share is 0 and the redeliveries are 0 until something
+fails.
+
+To change a dashboard, edit the JSON in the repo; the file provider reloads
+it within a few seconds, and edits in the Grafana UI are not kept.
+
+## Alert rules
+
+`deploy/observability/alerts/` holds Prometheus rule files. Locally nothing
+evaluates them; OpenTofu applies them in the cloud, which is not done yet.
+
+| Alert | Fires when |
+| --- | --- |
+| `ServerErrorShareHigh` | a service answers more than 5 % of its requests with a 5xx status for 5 minutes |
+| `OutboxOldestRowTooOld` | `outbox_oldest_age_seconds` is over 60 s for a minute |
+| `ConsumerMessagesFailed` | a subscription has a `failed` outcome in the last 5 minutes |
+| `MessageReachedLastDeliveryAttempt` | a message was handled on delivery attempt 5, the last before the dead-letter topic (ADR 0011) |
+
+`OutboxOldestRowTooOld` reads a gauge that the relay sets at each poll; if
+the relay itself stops, the series goes stale after 5 minutes and the alert
+resolves, so a missing series is its own signal in the cloud.
+
+## The gate
+
+`scripts/check.sh` checks these files and the tests behind this page:
+
+- `tools/obscheck` parses every dashboard (JSON, `uid`, no `id`) and every
+  rule file (the rule format, durations, one of `alert` or `record`), parses
+  each PromQL expression with the Prometheus parser, and fails when a
+  selector names a series that is not registered. The registered series come
+  from `telemetry.PrometheusSeries` in `internal/platform/telemetry/names.go`,
+  the one place that maps a registered name to what Prometheus shows;
+  `TestMetricsAreRegistered` keeps that list equal to what the instruments
+  register. Add a metric to `metrics.go` and to `Metrics()`, then use it.
+- `internal/flow` `TestOneTraceFollowsACalculation` makes a calculation
+  through the gateway, `calculate`, the relay, `history` and `game`, and finds
+  the request trace and the linked spans of the relay and both consumers.
+- `internal/platform/logging` `TestTraceFieldsInsideSpan` checks that a log
+  line inside a span carries the trace id. The gate fails when either test did
+  not run.
 
 ## Find a trace
 
@@ -93,4 +154,7 @@ only, in review.
 `telemetrytest.Start(test)` turns telemetry on for one test and records spans
 and metrics in memory. The providers are global, so such a test must not run
 in parallel with another one that uses it. `cmd/calculate/telemetry_test.go`
-follows one calculation from a gateway stand-in to a consumer.
+follows one calculation from a gateway stand-in to a consumer;
+`internal/flow` does it with the real gateway handler, `calculate`, the relay,
+`history` and `game` in one process, and is the only package that imports
+more than one service.

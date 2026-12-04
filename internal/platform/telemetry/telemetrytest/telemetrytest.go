@@ -51,6 +51,20 @@ func (rec *Recorder) Named(name string) tracetest.SpanStubs {
 	return out
 }
 
+// Metrics returns every metric recorded so far.
+func (rec *Recorder) Metrics(test testing.TB) []metricdata.Metrics {
+	test.Helper()
+	var data metricdata.ResourceMetrics
+	if err := rec.reader.Collect(context.Background(), &data); err != nil {
+		test.Fatalf("collect metrics: %v", err)
+	}
+	var out []metricdata.Metrics
+	for _, scope := range data.ScopeMetrics {
+		out = append(out, scope.Metrics...)
+	}
+	return out
+}
+
 // Metric returns the data points of the metric called name, or nil.
 func (rec *Recorder) Metric(test testing.TB, name string) metricdata.Aggregation {
 	test.Helper()
