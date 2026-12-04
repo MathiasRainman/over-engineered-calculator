@@ -37,10 +37,10 @@ func Register(mux *http.ServeMux, si StrictServerInterface, logger *slog.Logger)
 }
 
 // RequestError handles a body that cannot be decoded.
-func RequestError(w http.ResponseWriter, r *http.Request, err error) {
+func RequestError(res http.ResponseWriter, req *http.Request, err error) {
 	var tooLarge *http.MaxBytesError
 	if errors.As(err, &tooLarge) {
-		problem.Write(w, r, http.StatusRequestEntityTooLarge,
+		problem.Write(res, req, http.StatusRequestEntityTooLarge,
 			fmt.Sprintf("the request body is larger than %d bytes", tooLarge.Limit))
 		return
 	}
@@ -62,44 +62,44 @@ func RequestError(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.As(err, &typeErr) && typeErr.Field != "":
 		fe = FieldError{Field: typeErr.Field, Detail: "has the wrong type: got a JSON " + typeErr.Value}
 	}
-	writeValidation(w, r, fe)
+	writeValidation(res, req, fe)
 }
 
 // paramError handles a path or query parameter that cannot be parsed.
-func paramError(w http.ResponseWriter, r *http.Request, err error) {
+func paramError(res http.ResponseWriter, req *http.Request, err error) {
 	var invalid *InvalidParamFormatError
 	if errors.As(err, &invalid) {
-		WriteParamError(w, r, invalid.ParamName)
+		WriteParamError(res, req, invalid.ParamName)
 		return
 	}
-	WriteParamError(w, r, "")
+	WriteParamError(res, req, "")
 }
 
 // WriteParamError writes the 400 problem for a parameter that cannot be parsed; name may be "".
-func WriteParamError(w http.ResponseWriter, r *http.Request, name string) {
+func WriteParamError(res http.ResponseWriter, req *http.Request, name string) {
 	fe := FieldError{Field: "parameters", Detail: "are not valid"}
 	if name != "" {
 		fe = FieldError{Field: name, Detail: "has an invalid format"}
 	}
-	writeValidation(w, r, fe)
+	writeValidation(res, req, fe)
 }
 
-func writeValidation(w http.ResponseWriter, r *http.Request, fe FieldError) {
-	ctx := r.Context()
-	p := NewValidationProblem(ctx, fe)
-	p.Instance = r.URL.Path
-	problem.WriteJSON(w, http.StatusBadRequest, p)
+func writeValidation(res http.ResponseWriter, req *http.Request, fe FieldError) {
+	ctx := req.Context()
+	issue := NewValidationProblem(ctx, fe)
+	issue.Instance = req.URL.Path
+	problem.WriteJSON(res, http.StatusBadRequest, issue)
 }
 
 // ResponseError logs an operation's error once and answers 503 on timeout, else 500.
 func ResponseError(logger *slog.Logger) func(http.ResponseWriter, *http.Request, error) {
-	return func(w http.ResponseWriter, r *http.Request, err error) {
-		logger.ErrorContext(r.Context(), "request failed",
-			logging.KeyError, err.Error(), "route", r.Pattern)
+	return func(res http.ResponseWriter, req *http.Request, err error) {
+		logger.ErrorContext(req.Context(), "request failed",
+			logging.KeyError, err.Error(), "route", req.Pattern)
 		if errors.Is(err, context.DeadlineExceeded) {
-			problem.Write(w, r, http.StatusServiceUnavailable, "the request did not finish in time")
+			problem.Write(res, req, http.StatusServiceUnavailable, "the request did not finish in time")
 			return
 		}
-		problem.Write(w, r, http.StatusInternalServerError, "")
+		problem.Write(res, req, http.StatusInternalServerError, "")
 	}
 }

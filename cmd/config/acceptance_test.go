@@ -33,7 +33,7 @@ import (
 )
 
 type service struct {
-	t    *testing.T
+	test *testing.T
 	base string
 	db   *pgx.Conn
 	ps   *pstest.Server
@@ -41,32 +41,32 @@ type service struct {
 	iss  *authtest.Issuer
 }
 
-func newService(t *testing.T) *service {
-	t.Helper()
-	dbURL := pgtest.NewDatabase(t)
+func newService(test *testing.T) *service {
+	test.Helper()
+	dbURL := pgtest.NewDatabase(test)
 	conn, err := pgx.Connect(context.Background(), dbURL)
 	if err != nil {
-		t.Fatal(err)
+		test.Fatal(err)
 	}
-	t.Cleanup(func() { _ = conn.Close(context.Background()) })
-	return &service{t: t, db: conn, ps: pubsubtest.Start(t), logs: &syncBuffer{}, iss: authtest.Start(t)}
+	test.Cleanup(func() { _ = conn.Close(context.Background()) })
+	return &service{test: test, db: conn, ps: pubsubtest.Start(test), logs: &syncBuffer{}, iss: authtest.Start(test)}
 }
 
-func (s *service) start() error {
-	s.t.Helper()
+func (svc *service) start() error {
+	svc.test.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	addrc := make(chan net.Addr, 1)
 	done := make(chan error, 1)
-	cfg := config{Addr: "127.0.0.1:0", DatabaseURL: s.db.Config().ConnString(), PubSubProjectID: pubsubtest.ProjectID, Auth: s.iss.Config()}
-	logger := logging.New(s.logs, logging.Options{Level: slog.LevelDebug, Service: serviceName})
-	go func() { done <- run(ctx, cfg, logger, func(a net.Addr) { addrc <- a }) }()
+	cfg := config{Addr: "127.0.0.1:0", DatabaseURL: svc.db.Config().ConnString(), PubSubProjectID: pubsubtest.ProjectID, Auth: svc.iss.Config()}
+	logger := logging.New(svc.logs, logging.Options{Level: slog.LevelDebug, Service: serviceName})
+	go func() { done <- run(ctx, cfg, logger, func(addr net.Addr) { addrc <- addr }) }()
 	select {
-	case a := <-addrc:
-		s.base = "http://" + a.String()
-		s.t.Cleanup(func() {
+	case addr := <-addrc:
+		svc.base = "http://" + addr.String()
+		svc.test.Cleanup(func() {
 			cancel()
 			if err := <-done; err != nil {
-				s.t.Errorf("config: %v", err)
+				svc.test.Errorf("config: %v", err)
 			}
 		})
 		return nil
@@ -74,16 +74,16 @@ func (s *service) start() error {
 		cancel()
 		return err
 	case <-time.After(30 * time.Second):
-		s.t.Fatal("config did not start in 30s")
+		svc.test.Fatal("config did not start in 30s")
 	}
 	return nil
 }
 
-func (s *service) do(method, token, contentType, body string) (int, map[string]any) {
-	s.t.Helper()
-	req, err := http.NewRequest(method, s.base+"/v1/settings", strings.NewReader(body))
+func (svc *service) do(method, token, contentType, body string) (int, map[string]any) {
+	svc.test.Helper()
+	req, err := http.NewRequest(method, svc.base+"/v1/settings", strings.NewReader(body))
 	if err != nil {
-		s.t.Fatal(err)
+		svc.test.Fatal(err)
 	}
 	if contentType != "" {
 		req.Header.Set("Content-Type", contentType)
@@ -93,96 +93,96 @@ func (s *service) do(method, token, contentType, body string) (int, map[string]a
 	}
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
-		s.t.Fatal(err)
+		svc.test.Fatal(err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	var out map[string]any
 	dec := json.NewDecoder(resp.Body)
 	dec.UseNumber()
 	if err := dec.Decode(&out); err != nil && !errors.Is(err, io.EOF) {
-		s.t.Fatalf("body is not a JSON object: %v", err)
+		svc.test.Fatalf("body is not a JSON object: %v", err)
 	}
 	return resp.StatusCode, out
 }
 
 // A change made over HTTP reaches a running client through the outbox, the
 // relay and the topic, and a new client starts from the stored snapshot.
-func TestAcceptanceChangeReachesAClient(t *testing.T) {
-	s := newService(t)
-	if err := s.start(); err != nil {
-		t.Fatal(err)
+func TestAcceptanceChangeReachesAClient(test *testing.T) {
+	svc := newService(test)
+	if err := svc.start(); err != nil {
+		test.Fatal(err)
 	}
-	ps, err := pubsub.Open(t.Context(), pubsubtest.ProjectID)
+	ps, err := pubsub.Open(test.Context(), pubsubtest.ProjectID)
 	if err != nil {
-		t.Fatal(err)
+		test.Fatal(err)
 	}
-	t.Cleanup(func() { _ = ps.Close() })
+	test.Cleanup(func() { _ = ps.Close() })
 	level := new(slog.LevelVar)
 	discard := slog.New(slog.NewTextHandler(io.Discard, nil))
-	c, err := settings.Start(t.Context(), settings.Options{URL: s.base, Service: "calculate", Level: level}, ps, discard)
+	client, err := settings.Start(test.Context(), settings.Options{URL: svc.base, Service: "calculate", Level: level}, ps, discard)
 	if err != nil {
-		t.Fatal(err)
+		test.Fatal(err)
 	}
 	ctx, stop := context.WithCancel(context.Background())
 	done := make(chan struct{})
-	go func() { c.Run(ctx); close(done) }()
-	t.Cleanup(func() { stop(); <-done })
-	if c.Snapshot().Version() != 0 {
-		t.Fatalf("start version %d", c.Snapshot().Version())
+	go func() { client.Run(ctx); close(done) }()
+	test.Cleanup(func() { stop(); <-done })
+	if client.Snapshot().Version() != 0 {
+		test.Fatalf("start version %d", client.Snapshot().Version())
 	}
 
-	token := s.iss.TokenWithRoles(t, "user-1", "demo", "config-writer")
-	status, body := s.do(http.MethodPatch, token, "application/json", `{"settings":{"calculate.max_length":"8","log_level":"debug"}}`)
+	token := svc.iss.TokenWithRoles(test, "user-1", "demo", "config-writer")
+	status, body := svc.do(http.MethodPatch, token, "application/json", `{"settings":{"calculate.max_length":"8","log_level":"debug"}}`)
 	if status != 200 || body["version"] != json.Number("1") {
-		t.Fatalf("PATCH: %d %v", status, body)
+		test.Fatalf("PATCH: %d %v", status, body)
 	}
-	for deadline := time.Now().Add(10 * time.Second); c.Snapshot().Version() != 1; time.Sleep(20 * time.Millisecond) {
+	for deadline := time.Now().Add(10 * time.Second); client.Snapshot().Version() != 1; time.Sleep(20 * time.Millisecond) {
 		if time.Now().After(deadline) {
-			t.Fatal("the change did not reach the client")
+			test.Fatal("the change did not reach the client")
 		}
 	}
-	if c.Snapshot().Int(settings.CalculateMaxLength) != 8 || level.Level() != slog.LevelDebug {
-		t.Fatalf("client holds %v", c.Snapshot().Values())
+	if client.Snapshot().Int(settings.CalculateMaxLength) != 8 || level.Level() != slog.LevelDebug {
+		test.Fatalf("client holds %v", client.Snapshot().Values())
 	}
-	var n int
-	if err := s.db.QueryRow(t.Context(), "SELECT count(*) FROM config.outbox").Scan(&n); err != nil || n != 0 {
-		t.Fatalf("outbox rows %d, %v", n, err)
+	var count int
+	if err := svc.db.QueryRow(test.Context(), "SELECT count(*) FROM config.outbox").Scan(&count); err != nil || count != 0 {
+		test.Fatalf("outbox rows %d, %v", count, err)
 	}
 
-	late, err := settings.Start(t.Context(), settings.Options{URL: s.base, Service: "history"}, ps, discard)
+	late, err := settings.Start(test.Context(), settings.Options{URL: svc.base, Service: "history"}, ps, discard)
 	if err != nil {
-		t.Fatal(err)
+		test.Fatal(err)
 	}
 	if late.Snapshot().Version() != 1 || late.Snapshot().Level() != slog.LevelDebug {
-		t.Fatalf("late client holds %d %v", late.Snapshot().Version(), late.Snapshot().Values())
+		test.Fatalf("late client holds %d %v", late.Snapshot().Version(), late.Snapshot().Values())
 	}
 
 	// null unsets a key: it reaches the client as its default and is no longer stored.
-	status, body = s.do(http.MethodPatch, token, "application/json", `{"settings":{"calculate.max_length":null}}`)
+	status, body = svc.do(http.MethodPatch, token, "application/json", `{"settings":{"calculate.max_length":null}}`)
 	if status != 200 || body["version"] != json.Number("2") || body["settings"].(map[string]any)["calculate.max_length"] != "1024" ||
 		fmt.Sprint(body["stored"]) != "[log_level]" {
-		t.Fatalf("PATCH null: %d %v", status, body)
+		test.Fatalf("PATCH null: %d %v", status, body)
 	}
-	for deadline := time.Now().Add(10 * time.Second); c.Snapshot().Version() != 2; time.Sleep(20 * time.Millisecond) {
+	for deadline := time.Now().Add(10 * time.Second); client.Snapshot().Version() != 2; time.Sleep(20 * time.Millisecond) {
 		if time.Now().After(deadline) {
-			t.Fatal("the unset did not reach the client")
+			test.Fatal("the unset did not reach the client")
 		}
 	}
-	if c.Snapshot().Int(settings.CalculateMaxLength) != 1024 {
-		t.Fatalf("client holds %v", c.Snapshot().Values())
+	if client.Snapshot().Int(settings.CalculateMaxLength) != 1024 {
+		test.Fatalf("client holds %v", client.Snapshot().Values())
 	}
-	if strings.Contains(s.logs.String(), token) || strings.Contains(s.logs.String(), `"debug"}`) {
-		t.Errorf("logs hold the token or a body: %s", s.logs)
+	if strings.Contains(svc.logs.String(), token) || strings.Contains(svc.logs.String(), `"debug"}`) {
+		test.Errorf("logs hold the token or a body: %s", svc.logs)
 	}
 }
 
-func TestAcceptanceProblems(t *testing.T) {
-	s := newService(t)
-	if err := s.start(); err != nil {
-		t.Fatal(err)
+func TestAcceptanceProblems(test *testing.T) {
+	svc := newService(test)
+	if err := svc.start(); err != nil {
+		test.Fatal(err)
 	}
-	writer := s.iss.TokenWithRoles(t, "user-1", "demo", "config-writer")
-	reader := s.iss.Token(t, "user-2", "other")
+	writer := svc.iss.TokenWithRoles(test, "user-1", "demo", "config-writer")
+	reader := svc.iss.Token(test, "user-2", "other")
 	for _, tt := range []struct {
 		name, method, token, contentType, body string
 		want                                   int
@@ -203,41 +203,41 @@ func TestAcceptanceProblems(t *testing.T) {
 		{"too large", "PATCH", writer, "application/json", `{"settings":{"log_level":"` + strings.Repeat("a", 70<<10) + `"}}`, 413},
 		{"method", "POST", writer, "application/json", `{}`, 405},
 	} {
-		status, body := s.do(tt.method, tt.token, tt.contentType, tt.body)
+		status, body := svc.do(tt.method, tt.token, tt.contentType, tt.body)
 		if status != tt.want {
-			t.Errorf("%s: %d %v, want %d", tt.name, status, body, tt.want)
+			test.Errorf("%s: %d %v, want %d", tt.name, status, body, tt.want)
 		}
 	}
-	if status, body := s.do("GET", "", "", ""); status != 200 || body["version"] != json.Number("0") {
-		t.Errorf("a refused change was stored: %v", body)
+	if status, body := svc.do("GET", "", "", ""); status != 200 || body["version"] != json.Number("0") {
+		test.Errorf("a refused change was stored: %v", body)
 	}
 }
 
-func TestAcceptanceTopicMissing(t *testing.T) {
-	s := newService(t)
-	if _, err := s.ps.GServer.DeleteTopic(context.Background(), &pubsubpb.DeleteTopicRequest{
+func TestAcceptanceTopicMissing(test *testing.T) {
+	svc := newService(test)
+	if _, err := svc.ps.GServer.DeleteTopic(context.Background(), &pubsubpb.DeleteTopicRequest{
 		Topic: "projects/" + pubsubtest.ProjectID + "/topics/" + events.ConfigTopic,
 	}); err != nil {
-		t.Fatal(err)
+		test.Fatal(err)
 	}
-	if err := s.start(); err == nil || !strings.Contains(err.Error(), "does not exist") {
-		t.Errorf("start: %v, want a missing topic error", err)
+	if err := svc.start(); err == nil || !strings.Contains(err.Error(), "does not exist") {
+		test.Errorf("start: %v, want a missing topic error", err)
 	}
 }
 
 type syncBuffer struct {
-	mu sync.Mutex
-	b  bytes.Buffer
+	mu  sync.Mutex
+	buf bytes.Buffer
 }
 
-func (b *syncBuffer) Write(p []byte) (int, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.b.Write(p)
+func (buf *syncBuffer) Write(data []byte) (int, error) {
+	buf.mu.Lock()
+	defer buf.mu.Unlock()
+	return buf.buf.Write(data)
 }
 
-func (b *syncBuffer) String() string {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.b.String()
+func (buf *syncBuffer) String() string {
+	buf.mu.Lock()
+	defer buf.mu.Unlock()
+	return buf.buf.String()
 }

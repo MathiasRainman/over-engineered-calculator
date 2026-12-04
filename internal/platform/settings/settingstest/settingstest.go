@@ -30,89 +30,89 @@ type Server struct {
 
 // Start serves version 0 with no stored values, so every setting takes its
 // default. Start pubsubtest first when Set should publish.
-func Start(t *testing.T) *Server {
-	t.Helper()
-	s := &Server{settings: map[string]string{}}
-	hs := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		if s.down || r.Method != http.MethodGet || r.URL.Path != "/v1/settings" {
-			http.Error(w, "unavailable", http.StatusServiceUnavailable)
+func Start(test *testing.T) *Server {
+	test.Helper()
+	srv := &Server{settings: map[string]string{}}
+	hs := httptest.NewServer(http.HandlerFunc(func(res http.ResponseWriter, req *http.Request) {
+		srv.mu.Lock()
+		defer srv.mu.Unlock()
+		if srv.down || req.Method != http.MethodGet || req.URL.Path != "/v1/settings" {
+			http.Error(res, "unavailable", http.StatusServiceUnavailable)
 			return
 		}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"version": s.version, "settings": s.settings})
+		res.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(res).Encode(map[string]any{"version": srv.version, "settings": srv.settings})
 	}))
-	t.Cleanup(hs.Close)
-	s.URL = hs.URL
-	return s
+	test.Cleanup(hs.Close)
+	srv.URL = hs.URL
+	return srv
 }
 
 // SetDown makes GET /v1/settings answer 503 while down is true.
-func (s *Server) SetDown(down bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.down = down
+func (srv *Server) SetDown(down bool) {
+	srv.mu.Lock()
+	defer srv.mu.Unlock()
+	srv.down = down
 }
 
 // Store merges values into the stored set as the next version without
 // publishing, as if the event were lost, and returns the version.
-func (s *Server) Store(values map[string]string) events.ConfigChanged {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.version++
-	maps.Copy(s.settings, values)
-	return events.ConfigChanged{Version: s.version, Settings: maps.Clone(s.settings)}
+func (srv *Server) Store(values map[string]string) events.ConfigChanged {
+	srv.mu.Lock()
+	defer srv.mu.Unlock()
+	srv.version++
+	maps.Copy(srv.settings, values)
+	return events.ConfigChanged{Version: srv.version, Settings: maps.Clone(srv.settings)}
 }
 
 // Restore replaces the stored set with values at version, which may be lower
 // than the current one, without publishing, as after a restore of the
 // config schema from a backup.
-func (s *Server) Restore(version int64, values map[string]string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.version = version
-	s.settings = maps.Clone(values)
+func (srv *Server) Restore(version int64, values map[string]string) {
+	srv.mu.Lock()
+	defer srv.mu.Unlock()
+	srv.version = version
+	srv.settings = maps.Clone(values)
 }
 
 // Set stores values as the next version and publishes its ConfigChanged to
 // the pubsubtest fake.
-func (s *Server) Set(t *testing.T, values map[string]string) events.ConfigChanged {
-	t.Helper()
-	ev := s.Store(values)
-	Publish(t, ev)
+func (srv *Server) Set(test *testing.T, values map[string]string) events.ConfigChanged {
+	test.Helper()
+	ev := srv.Store(values)
+	Publish(test, ev)
 	return ev
 }
 
 // Publish sends ev to the config-changed topic of the pubsubtest fake.
-func Publish(t *testing.T, ev events.Event) {
-	t.Helper()
-	c, err := pubsub.Open(t.Context(), pubsubtest.ProjectID)
+func Publish(test *testing.T, ev events.Event) {
+	test.Helper()
+	client, err := pubsub.Open(test.Context(), pubsubtest.ProjectID)
 	if err != nil {
-		t.Fatal(err)
+		test.Fatal(err)
 	}
-	defer func() { _ = c.Close() }()
-	p, err := c.Publisher(t.Context(), events.ConfigTopic)
+	defer func() { _ = client.Close() }()
+	pub, err := client.Publisher(test.Context(), events.ConfigTopic)
 	if err != nil {
-		t.Fatal(err)
+		test.Fatal(err)
 	}
-	defer p.Stop()
+	defer pub.Stop()
 	data, err := events.Encode(ev)
 	if err != nil {
-		t.Fatal(err)
+		test.Fatal(err)
 	}
-	if _, err := p.Publish(t.Context(), data, events.Attributes(uuid.NewV7(), ev.EventType())); err != nil {
-		t.Fatal(err)
+	if _, err := pub.Publish(test.Context(), data, events.Attributes(uuid.NewV7(), ev.EventType())); err != nil {
+		test.Fatal(err)
 	}
 }
 
 // Eventually polls cond every 10 ms for up to 10 s.
-func Eventually(t *testing.T, what string, cond func() bool) {
-	t.Helper()
+func Eventually(test *testing.T, what string, cond func() bool) {
+	test.Helper()
 	deadline := time.Now().Add(10 * time.Second)
 	for !cond() {
 		if time.Now().After(deadline) {
-			t.Fatalf("timed out waiting for %s", what)
+			test.Fatalf("timed out waiting for %s", what)
 		}
 		time.Sleep(10 * time.Millisecond)
 	}

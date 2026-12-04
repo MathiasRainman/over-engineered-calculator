@@ -12,49 +12,49 @@ import (
 )
 
 // The game's answers pass through with their status; no answer is a 503.
-func TestGameForwarding(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
+func TestGameForwarding(test *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(res http.ResponseWriter, req *http.Request) {
+		switch req.URL.Path {
 		case "/v1/game/purchases":
-			w.Header().Set("Content-Type", "application/problem+json")
-			w.WriteHeader(409)
-			_, _ = w.Write([]byte(`{"type":"about:blank","title":"Conflict","status":409,"detail":"not possible now"}`))
+			res.Header().Set("Content-Type", "application/problem+json")
+			res.WriteHeader(409)
+			_, _ = res.Write([]byte(`{"type":"about:blank","title":"Conflict","status":409,"detail":"not possible now"}`))
 		case "/v1/game/refactor":
-			w.Header().Set("Content-Type", "application/problem+json")
-			w.Header().Set("WWW-Authenticate", "Bearer")
-			w.WriteHeader(401)
-			_, _ = w.Write([]byte(`{"type":"about:blank","title":"Unauthorized","status":401}`))
+			res.Header().Set("Content-Type", "application/problem+json")
+			res.Header().Set("WWW-Authenticate", "Bearer")
+			res.WriteHeader(401)
+			_, _ = res.Write([]byte(`{"type":"about:blank","title":"Unauthorized","status":401}`))
 		case "/v1/game/leaderboard":
-			if r.URL.Query().Get("limit") != "3" {
-				t.Errorf("limit not forwarded: %s", r.URL)
+			if req.URL.Query().Get("limit") != "3" {
+				test.Errorf("limit not forwarded: %s", req.URL)
 			}
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"entries":[]}`))
+			res.Header().Set("Content-Type", "application/json")
+			_, _ = res.Write([]byte(`{"entries":[]}`))
 		}
 	}))
-	t.Cleanup(srv.Close)
+	test.Cleanup(srv.Close)
 	game, _ := gameapi.NewClientWithResponses(srv.URL)
-	g := New(nil, nil, game, fakeDB{}, slog.New(slog.DiscardHandler))
+	gate := New(nil, nil, game, fakeDB{}, slog.New(slog.DiscardHandler))
 	ctx := context.Background()
 
-	buy, err := g.BuyItem(ctx, api.BuyItemRequestObject{Body: &api.PurchaseRequest{Kind: api.Operator, Id: "add"}})
-	if c, ok := buy.(api.BuyItem409ApplicationProblemPlusJSONResponse); err != nil || !ok || c.Detail != "not possible now" {
-		t.Errorf("buy: %T %+v %v", buy, buy, err)
+	buy, err := gate.BuyItem(ctx, api.BuyItemRequestObject{Body: &api.PurchaseRequest{Kind: api.Operator, Id: "add"}})
+	if conflict, ok := buy.(api.BuyItem409ApplicationProblemPlusJSONResponse); err != nil || !ok || conflict.Detail != "not possible now" {
+		test.Errorf("buy: %T %+v %v", buy, buy, err)
 	}
-	ref, err := g.RefactorGame(ctx, api.RefactorGameRequestObject{})
-	if u, ok := ref.(api.RefactorGame401ApplicationProblemPlusJSONResponse); err != nil || !ok || *u.Headers.WWWAuthenticate != "Bearer" {
-		t.Errorf("refactor: %T %v", ref, err)
+	ref, err := gate.RefactorGame(ctx, api.RefactorGameRequestObject{})
+	if rejected, ok := ref.(api.RefactorGame401ApplicationProblemPlusJSONResponse); err != nil || !ok || *rejected.Headers.WWWAuthenticate != "Bearer" {
+		test.Errorf("refactor: %T %v", ref, err)
 	}
 	limit := int32(3)
-	board, err := g.GetLeaderboard(ctx, api.GetLeaderboardRequestObject{Params: api.GetLeaderboardParams{Limit: &limit}})
+	board, err := gate.GetLeaderboard(ctx, api.GetLeaderboardRequestObject{Params: api.GetLeaderboardParams{Limit: &limit}})
 	if _, ok := board.(api.GetLeaderboard200JSONResponse); err != nil || !ok {
-		t.Errorf("leaderboard: %T %v", board, err)
+		test.Errorf("leaderboard: %T %v", board, err)
 	}
 
 	down, _ := gameapi.NewClientWithResponses("http://127.0.0.1:1")
-	g = New(nil, nil, down, fakeDB{}, slog.New(slog.DiscardHandler))
-	got, err := g.GetGame(ctx, api.GetGameRequestObject{})
+	gate = New(nil, nil, down, fakeDB{}, slog.New(slog.DiscardHandler))
+	got, err := gate.GetGame(ctx, api.GetGameRequestObject{})
 	if _, ok := got.(api.GetGame503ApplicationProblemPlusJSONResponse); err != nil || !ok {
-		t.Errorf("game down: %T %v", got, err)
+		test.Errorf("game down: %T %v", got, err)
 	}
 }

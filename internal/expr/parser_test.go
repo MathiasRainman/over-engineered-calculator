@@ -6,31 +6,31 @@ import (
 	"testing"
 )
 
-// tree writes n fully parenthesized, so a test can see the shape the parser
+// tree writes subtree fully parenthesized, so a test can see the shape the parser
 // built without depending on the canonical printer.
-func tree(n node) string {
-	switch n := n.(type) {
+func tree(subtree node) string {
+	switch n := subtree.(type) {
 	case *numberNode:
 		return formatDecimal(n.value)
 	case *constNode:
 		return n.name
 	case *unaryNode:
-		return "(" + string(n.op) + tree(n.x) + ")"
+		return "(" + string(n.op) + tree(n.operand) + ")"
 	case *binaryNode:
-		return "(" + tree(n.x) + " " + string(n.op) + " " + tree(n.y) + ")"
+		return "(" + tree(n.left) + " " + string(n.op) + " " + tree(n.right) + ")"
 	case *postfixNode:
-		return "(" + tree(n.x) + string(n.op) + ")"
+		return "(" + tree(n.operand) + string(n.op) + ")"
 	case *callNode:
 		args := make([]string, len(n.args))
-		for i, a := range n.args {
-			args[i] = tree(a)
+		for idx, arg := range n.args {
+			args[idx] = tree(arg)
 		}
 		return n.fn + "(" + strings.Join(args, ", ") + ")"
 	}
 	return "?"
 }
 
-func TestParsePrecedence(t *testing.T) {
+func TestParsePrecedence(test *testing.T) {
 	for _, tc := range []struct {
 		in, tree, canon string
 	}{
@@ -69,53 +69,53 @@ func TestParsePrecedence(t *testing.T) {
 		{"(((1)))", "1", "1"},
 		{"root(8, 3) - -abs(-1)", "(root(8, 3) - (-abs((-1))))", "root(8, 3) - -abs(-1)"},
 	} {
-		e, err := Parse(tc.in, DefaultOptions())
+		expr, err := Parse(tc.in, DefaultOptions())
 		if err != nil {
-			t.Errorf("%q: %v", tc.in, err)
+			test.Errorf("%q: %v", tc.in, err)
 			continue
 		}
-		if got := tree(e.root); got != tc.tree {
-			t.Errorf("%q: tree %s, want %s", tc.in, got, tc.tree)
+		if got := tree(expr.root); got != tc.tree {
+			test.Errorf("%q: tree %s, want %s", tc.in, got, tc.tree)
 		}
-		if got := e.String(); got != tc.canon {
-			t.Errorf("%q: String() = %q, want %q", tc.in, got, tc.canon)
+		if got := expr.String(); got != tc.canon {
+			test.Errorf("%q: String() = %q, want %q", tc.in, got, tc.canon)
 		}
 		// The canonical form must parse to the same tree.
-		again, err := Parse(e.String(), DefaultOptions())
+		again, err := Parse(expr.String(), DefaultOptions())
 		if err != nil {
-			t.Errorf("%q: canonical %q does not parse: %v", tc.in, e.String(), err)
+			test.Errorf("%q: canonical %q does not parse: %v", tc.in, expr.String(), err)
 			continue
 		}
-		if tree(again.root) != tree(e.root) {
-			t.Errorf("%q: canonical %q parses to %s", tc.in, e.String(), tree(again.root))
+		if tree(again.root) != tree(expr.root) {
+			test.Errorf("%q: canonical %q parses to %s", tc.in, expr.String(), tree(again.root))
 		}
 	}
 }
 
-func TestParseSpans(t *testing.T) {
-	e, err := Parse(" 12 + sin( 3 ) ", DefaultOptions())
+func TestParseSpans(test *testing.T) {
+	expr, err := Parse(" 12 + sin( 3 ) ", DefaultOptions())
 	if err != nil {
-		t.Fatal(err)
+		test.Fatal(err)
 	}
-	b, ok := e.root.(*binaryNode)
+	bin, ok := expr.root.(*binaryNode)
 	if !ok {
-		t.Fatalf("root is %T", e.root)
+		test.Fatalf("root is %T", expr.root)
 	}
 	for _, tc := range []struct {
 		name     string
 		sp, want span
 	}{
-		{"whole", b.sp, span{1, 14}},
-		{"left", b.x.nodeSpan(), span{1, 3}},
-		{"call", b.y.nodeSpan(), span{6, 14}},
+		{"whole", bin.sp, span{1, 14}},
+		{"left", bin.left.nodeSpan(), span{1, 3}},
+		{"call", bin.right.nodeSpan(), span{6, 14}},
 	} {
 		if tc.sp != tc.want {
-			t.Errorf("%s span %v, want %v", tc.name, tc.sp, tc.want)
+			test.Errorf("%s span %v, want %v", tc.name, tc.sp, tc.want)
 		}
 	}
 }
 
-func TestParseLimits(t *testing.T) {
+func TestParseLimits(test *testing.T) {
 	opts := DefaultOptions()
 	opts.MaxLength = 10
 	opts.MaxDepth = 3
@@ -138,23 +138,23 @@ func TestParseLimits(t *testing.T) {
 		_, err := Parse(tc.in, opts)
 		if tc.ok {
 			if err != nil {
-				t.Errorf("%q: %v", tc.in, err)
+				test.Errorf("%q: %v", tc.in, err)
 			}
 			continue
 		}
-		var e *Error
-		if !errors.As(err, &e) || e.Kind != KindLimit {
-			t.Errorf("%q: got %v, want a limit error", tc.in, err)
+		var exprErr *Error
+		if !errors.As(err, &exprErr) || exprErr.Kind != KindLimit {
+			test.Errorf("%q: got %v, want a limit error", tc.in, err)
 			continue
 		}
-		if tc.len != 0 && (e.Pos != tc.pos || e.Len != tc.len) {
-			t.Errorf("%q: error at %d+%d, want %d+%d", tc.in, e.Pos, e.Len, tc.pos, tc.len)
+		if tc.len != 0 && (exprErr.Pos != tc.pos || exprErr.Len != tc.len) {
+			test.Errorf("%q: error at %d+%d, want %d+%d", tc.in, exprErr.Pos, exprErr.Len, tc.pos, tc.len)
 		}
 	}
 
 	opts.MaxLength = 100
 	if _, err := Parse("abs(abs(abs(1)))", opts); !errors.Is(err, KindLimit) {
-		t.Errorf("nested calls: got %v, want a limit error", err)
+		test.Errorf("nested calls: got %v, want a limit error", err)
 	}
 
 	// The default depth stops deep nesting long before the stack matters.
@@ -162,6 +162,6 @@ func TestParseLimits(t *testing.T) {
 	opts = DefaultOptions()
 	opts.MaxLength = len(deep)
 	if _, err := Parse(deep, opts); !errors.Is(err, KindLimit) {
-		t.Errorf("deep nesting: got %v, want a limit error", err)
+		test.Errorf("deep nesting: got %v, want a limit error", err)
 	}
 }

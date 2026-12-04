@@ -46,6 +46,13 @@ These apply to every change, whoever or whatever makes it.
 - Commit messages follow "Commit messages" in `docs/handbook/rules.md`; the
   `commit-msg` hook checks them.
 
+## Code style
+
+- No identifier is a single letter. Tests name `*testing.T` `test`,
+  `*testing.B` `bench` and `*testing.F` `fuzz`; handlers name `http.ResponseWriter`
+  `res` and `*http.Request` `req`.
+- Text changes (docs, comments) and code changes go in separate commits.
+
 ## Commit messages
 
 `type(scope): summary`, at most 72 characters, for example

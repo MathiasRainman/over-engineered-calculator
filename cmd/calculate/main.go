@@ -96,14 +96,14 @@ func run(ctx context.Context, cfg config, logger *slog.Logger, ready func(net.Ad
 	return httpserver.Run(ctx, srv, logger, shutdownTimeout, ready)
 }
 
-func newHandler(pool *pgxpool.Pool, s calculate.Settings, verifier *auth.Verifier, logger *slog.Logger) http.Handler {
+func newHandler(pool *pgxpool.Pool, settings calculate.Settings, verifier *auth.Verifier, logger *slog.Logger) http.Handler {
 	mux := http.NewServeMux()
-	calculateapi.Register(mux, calculate.NewHandler(pool, s, logger), logger)
+	calculateapi.Register(mux, calculate.NewHandler(pool, settings, logger), logger)
 	mux.Handle("/", httpserver.Fallback(mux))
 	return httpserver.Chain(mux,
 		httpserver.RequestID(),
-		httpserver.AccessLog(logger, func(r *http.Request) string {
-			_, pattern := mux.Handler(r)
+		httpserver.AccessLog(logger, func(req *http.Request) string {
+			_, pattern := mux.Handler(req)
 			return pattern
 		}),
 		httpserver.Recover(logger),

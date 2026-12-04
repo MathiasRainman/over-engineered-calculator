@@ -50,12 +50,12 @@ func run(lookup func(string) (string, bool)) error {
 }
 
 // probe does GET url and reports anything other than a 200 as an error.
-func probe(ctx context.Context, c *http.Client, url string) error {
+func probe(ctx context.Context, client *http.Client, url string) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return err
 	}
-	resp, err := c.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		return err
 	}

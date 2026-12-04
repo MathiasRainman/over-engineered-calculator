@@ -97,8 +97,8 @@ func newHandler(svc *history.Service, verifier *auth.Verifier, logger *slog.Logg
 	mux.Handle("/", httpserver.Fallback(mux))
 	return httpserver.Chain(mux,
 		httpserver.RequestID(),
-		httpserver.AccessLog(logger, func(r *http.Request) string {
-			_, pattern := mux.Handler(r)
+		httpserver.AccessLog(logger, func(req *http.Request) string {
+			_, pattern := mux.Handler(req)
 			return pattern
 		}),
 		httpserver.Recover(logger),

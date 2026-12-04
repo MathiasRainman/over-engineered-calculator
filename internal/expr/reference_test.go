@@ -73,7 +73,7 @@ var degreeRefs = []struct{ in, want string }{
 
 // TestReferenceValues checks that results are the reference rounded half
 // even to the working precision, at 34, 50 and 100 digits.
-func TestReferenceValues(t *testing.T) {
+func TestReferenceValues(test *testing.T) {
 	for _, prec := range []uint32{34, 50, 100} {
 		for _, angle := range []AngleUnit{Radians, Degrees} {
 			refs := radianRefs
@@ -86,15 +86,15 @@ func TestReferenceValues(t *testing.T) {
 			for _, tc := range refs {
 				got, err := Evaluate(tc.in, opts)
 				if err != nil {
-					t.Errorf("p=%d angle=%d %s: %v", prec, angle, tc.in, err)
+					test.Errorf("p=%d angle=%d %s: %v", prec, angle, tc.in, err)
 					continue
 				}
-				want := roundRef(t, tc.want, prec)
+				want := roundRef(test, tc.want, prec)
 				if got.Value.Cmp(want) != 0 {
-					t.Errorf("p=%d angle=%d %s\n got  %s\n want %s", prec, angle, tc.in, got, formatDecimal(want))
+					test.Errorf("p=%d angle=%d %s\n got  %s\n want %s", prec, angle, tc.in, got, formatDecimal(want))
 				}
 				if got.Exact {
-					t.Errorf("p=%d %s: reported exact", prec, tc.in)
+					test.Errorf("p=%d %s: reported exact", prec, tc.in)
 				}
 			}
 		}
@@ -102,16 +102,16 @@ func TestReferenceValues(t *testing.T) {
 }
 
 // roundRef parses a reference and rounds it half even to prec digits.
-func roundRef(t *testing.T, s string, prec uint32) *apd.Decimal {
-	t.Helper()
-	d, _, err := apd.NewFromString(s)
+func roundRef(test *testing.T, str string, prec uint32) *apd.Decimal {
+	test.Helper()
+	dec, _, err := apd.NewFromString(str)
 	if err != nil {
-		t.Fatalf("bad reference %q: %v", s, err)
+		test.Fatalf("bad reference %q: %v", str, err)
 	}
-	c := apd.BaseContext.WithPrecision(prec)
-	c.Rounding = apd.RoundHalfEven
-	if _, err := c.Round(d, d); err != nil {
-		t.Fatal(err)
+	decCtx := apd.BaseContext.WithPrecision(prec)
+	decCtx.Rounding = apd.RoundHalfEven
+	if _, err := decCtx.Round(dec, dec); err != nil {
+		test.Fatal(err)
 	}
-	return d
+	return dec
 }

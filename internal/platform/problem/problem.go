@@ -55,27 +55,27 @@ type ExpressionProblem struct {
 
 // New returns an about:blank problem for status, with the request path as
 // instance and the request id from the request's context.
-func New(r *http.Request, status int, detail string) Problem {
+func New(req *http.Request, status int, detail string) Problem {
 	return Problem{
 		Type:      Blank,
 		Title:     http.StatusText(status),
 		Status:    status,
 		Detail:    detail,
-		Instance:  r.URL.Path,
-		RequestID: logging.RequestID(r.Context()),
+		Instance:  req.URL.Path,
+		RequestID: logging.RequestID(req.Context()),
 	}
 }
 
 // Write writes an about:blank problem for status.
-func Write(w http.ResponseWriter, r *http.Request, status int, detail string) {
-	WriteJSON(w, status, New(r, status, detail))
+func Write(res http.ResponseWriter, req *http.Request, status int, detail string) {
+	WriteJSON(res, status, New(req, status, detail))
 }
 
-// WriteJSON writes v, which must be a problem body, with the problem media
+// WriteJSON writes val, which must be a problem body, with the problem media
 // type. Encoding a problem cannot fail for the types this service uses.
-func WriteJSON(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("Content-Type", ContentType)
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(v)
+func WriteJSON(res http.ResponseWriter, status int, val any) {
+	res.Header().Set("Content-Type", ContentType)
+	res.Header().Set("X-Content-Type-Options", "nosniff")
+	res.WriteHeader(status)
+	_ = json.NewEncoder(res).Encode(val)
 }

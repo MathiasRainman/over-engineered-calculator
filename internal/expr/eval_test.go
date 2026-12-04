@@ -11,22 +11,22 @@ type evalCase struct {
 	exact bool
 }
 
-func runEval(t *testing.T, opts Options, cases []evalCase) {
-	t.Helper()
+func runEval(test *testing.T, opts Options, cases []evalCase) {
+	test.Helper()
 	for _, tc := range cases {
 		got, err := Evaluate(tc.in, opts)
 		if err != nil {
-			t.Errorf("%q: %v", tc.in, err)
+			test.Errorf("%q: %v", tc.in, err)
 			continue
 		}
 		if got.String() != tc.want || got.Exact != tc.exact {
-			t.Errorf("%q = %s (exact %t), want %s (exact %t)", tc.in, got, got.Exact, tc.want, tc.exact)
+			test.Errorf("%q = %s (exact %t), want %s (exact %t)", tc.in, got, got.Exact, tc.want, tc.exact)
 		}
 	}
 }
 
-func TestEvaluateArithmetic(t *testing.T) {
-	runEval(t, DefaultOptions(), []evalCase{
+func TestEvaluateArithmetic(test *testing.T) {
+	runEval(test, DefaultOptions(), []evalCase{
 		{"0.1+0.2", "0.3", true},
 		{"0.1+0.2-0.3", "0", true},
 		{"1/3", "0.3333333333333333333333333333333333", false},
@@ -86,8 +86,8 @@ func TestEvaluateArithmetic(t *testing.T) {
 	})
 }
 
-func TestEvaluateFunctions(t *testing.T) {
-	runEval(t, DefaultOptions(), []evalCase{
+func TestEvaluateFunctions(test *testing.T) {
+	runEval(test, DefaultOptions(), []evalCase{
 		{"sqrt(16)", "4", true},
 		{"sqrt(0)", "0", true},
 		{"sqrt(0.25)", "0.5", true},
@@ -142,10 +142,10 @@ func TestEvaluateFunctions(t *testing.T) {
 	})
 }
 
-func TestEvaluateDegrees(t *testing.T) {
+func TestEvaluateDegrees(test *testing.T) {
 	opts := DefaultOptions()
 	opts.Angle = Degrees
-	runEval(t, opts, []evalCase{
+	runEval(test, opts, []evalCase{
 		{"sin(30)", "0.5", true},
 		{"sin(0)", "0", true},
 		{"sin(90)", "1", true},
@@ -183,10 +183,10 @@ func TestEvaluateDegrees(t *testing.T) {
 	})
 }
 
-func TestEvaluatePrecision(t *testing.T) {
+func TestEvaluatePrecision(test *testing.T) {
 	opts := DefaultOptions()
 	opts.Precision = 5
-	runEval(t, opts, []evalCase{
+	runEval(test, opts, []evalCase{
 		{"1/3", "0.33333", false},
 		{"2/3", "0.66667", false},
 		{"pi", "3.1416", false},
@@ -196,59 +196,59 @@ func TestEvaluatePrecision(t *testing.T) {
 		{"0.00025*2", "0.0005", true},
 	})
 	opts.Precision = 1
-	runEval(t, opts, []evalCase{
+	runEval(test, opts, []evalCase{
 		{"2.5", "2", false}, // half even
 		{"3.5", "4", false},
 		{"1/3", "0.3", false},
 	})
 	opts.Precision = 100
-	runEval(t, opts, []evalCase{
+	runEval(test, opts, []evalCase{
 		{"1/7", "0.1428571428571428571428571428571428571428571428571428571428571428571428571428571428571428571428571429", false},
 	})
 }
 
-func TestEvaluateLimits(t *testing.T) {
+func TestEvaluateLimits(test *testing.T) {
 	opts := DefaultOptions()
 	opts.MaxExponent = 10
 	opts.MaxFactorial = 5
-	runEval(t, opts, []evalCase{
+	runEval(test, opts, []evalCase{
 		{"99999999999", "99999999999", true},
 		{"1e-10", "1e-10", true},
 		{"5!", "120", true},
 	})
 	for _, in := range []string{"1e11", "1e-11", "10^11", "6!", "exp(30)", "1e20 / 1e15"} {
 		if _, err := Evaluate(in, opts); err == nil {
-			t.Errorf("%q: no error with MaxExponent 10, MaxFactorial 5", in)
+			test.Errorf("%q: no error with MaxExponent 10, MaxFactorial 5", in)
 		}
 	}
 	// An intermediate value is checked too, even when the final one fits.
 	if _, err := Evaluate("1e11 / 10", opts); !errors.Is(err, KindOverflow) {
-		t.Errorf("intermediate overflow: got %v", err)
+		test.Errorf("intermediate overflow: got %v", err)
 	}
 }
 
-func TestExprEvaluateOptions(t *testing.T) {
-	e, err := Parse("sin(90) + 1/3", DefaultOptions())
+func TestExprEvaluateOptions(test *testing.T) {
+	expr, err := Parse("sin(90) + 1/3", DefaultOptions())
 	if err != nil {
-		t.Fatal(err)
+		test.Fatal(err)
 	}
 	opts := DefaultOptions()
 	opts.Angle = Degrees
 	opts.Precision = 10
-	got, err := e.Evaluate(opts)
+	got, err := expr.Evaluate(opts)
 	if err != nil {
-		t.Fatal(err)
+		test.Fatal(err)
 	}
 	if got.String() != "1.333333333" {
-		t.Errorf("got %s", got)
+		test.Errorf("got %s", got)
 	}
-	if _, err := e.Evaluate(Options{}); !errors.Is(err, KindInvalidOptions) {
-		t.Errorf("zero Options: got %v", err)
+	if _, err := expr.Evaluate(Options{}); !errors.Is(err, KindInvalidOptions) {
+		test.Errorf("zero Options: got %v", err)
 	}
 }
 
-func TestResultString(t *testing.T) {
+func TestResultString(test *testing.T) {
 	if got := (Result{}).String(); got != "0" {
-		t.Errorf("zero Result = %q", got)
+		test.Errorf("zero Result = %q", got)
 	}
 }

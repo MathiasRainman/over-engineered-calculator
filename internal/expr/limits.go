@@ -41,22 +41,22 @@ func DefaultOptions() Options {
 }
 
 // Validate reports the first field out of range as a KindInvalidOptions Error.
-func (o Options) Validate() error {
+func (opts Options) Validate() error {
 	bad := func(format string, args ...any) error {
 		return newError(KindInvalidOptions, span{}, format, args...)
 	}
 	switch {
-	case o.Precision < 1 || o.Precision > maxPrecision:
+	case opts.Precision < 1 || opts.Precision > maxPrecision:
 		return bad("precision must be between 1 and %d", maxPrecision)
-	case o.Angle != Radians && o.Angle != Degrees:
+	case opts.Angle != Radians && opts.Angle != Degrees:
 		return bad("angle unit must be radians or degrees")
-	case o.MaxLength < 1 || o.MaxLength > maxLength:
+	case opts.MaxLength < 1 || opts.MaxLength > maxLength:
 		return bad("maximum length must be between 1 and %d", maxLength)
-	case o.MaxDepth < 1 || o.MaxDepth > maxDepth:
+	case opts.MaxDepth < 1 || opts.MaxDepth > maxDepth:
 		return bad("maximum depth must be between 1 and %d", maxDepth)
-	case o.MaxExponent < 1 || o.MaxExponent > maxExponent:
+	case opts.MaxExponent < 1 || opts.MaxExponent > maxExponent:
 		return bad("maximum exponent must be between 1 and %d", maxExponent)
-	case o.MaxFactorial < 0 || o.MaxFactorial > maxFactorialArg:
+	case opts.MaxFactorial < 0 || opts.MaxFactorial > maxFactorialArg:
 		return bad("maximum factorial must be between 0 and %d", maxFactorialArg)
 	}
 	return nil

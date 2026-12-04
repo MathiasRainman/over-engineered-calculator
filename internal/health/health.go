@@ -32,17 +32,17 @@ func NewHandler(db Pinger, logger *slog.Logger) *Handler {
 }
 
 // GetHealthz answers as long as the process serves HTTP.
-func (h *Handler) GetHealthz(context.Context, api.GetHealthzRequestObject) (api.GetHealthzResponseObject, error) {
+func (handler *Handler) GetHealthz(context.Context, api.GetHealthzRequestObject) (api.GetHealthzResponseObject, error) {
 	return api.GetHealthz200JSONResponse{Status: "ok"}, nil
 }
 
 // GetReadyz answers 200 when the database answers, otherwise 503. The
 // failure is logged as a warning: it is expected while the database starts.
-func (h *Handler) GetReadyz(ctx context.Context, _ api.GetReadyzRequestObject) (api.GetReadyzResponseObject, error) {
-	pctx, cancel := context.WithTimeout(ctx, h.timeout)
+func (handler *Handler) GetReadyz(ctx context.Context, _ api.GetReadyzRequestObject) (api.GetReadyzResponseObject, error) {
+	pctx, cancel := context.WithTimeout(ctx, handler.timeout)
 	defer cancel()
-	if err := h.db.Ping(pctx); err != nil {
-		h.logger.WarnContext(ctx, "not ready: database does not answer", logging.KeyError, err.Error())
+	if err := handler.db.Ping(pctx); err != nil {
+		handler.logger.WarnContext(ctx, "not ready: database does not answer", logging.KeyError, err.Error())
 		return api.GetReadyz503ApplicationProblemPlusJSONResponse(
 			api.NewProblem(ctx, http.StatusServiceUnavailable, "the database does not answer")), nil
 	}

@@ -6,17 +6,17 @@ import (
 	"github.com/cockroachdb/apd/v3"
 )
 
-// formatDecimal prints d without trailing zeros, in scientific notation
+// formatDecimal prints dec without trailing zeros, in scientific notation
 // outside the exponent range [-7, 20] that JavaScript's Number#toString uses.
 // The output is valid input to the lexer.
-func formatDecimal(d *apd.Decimal) string {
-	if d.IsZero() {
+func formatDecimal(dec *apd.Decimal) string {
+	if dec.IsZero() {
 		return "0"
 	}
-	var r apd.Decimal
-	r.Reduce(d)
-	if adj := adjustedExponent(&r); adj < -7 || adj > 20 {
-		return strings.Replace(r.Text('e'), "e+", "e", 1)
+	var reduced apd.Decimal
+	reduced.Reduce(dec)
+	if adj := adjustedExponent(&reduced); adj < -7 || adj > 20 {
+		return strings.Replace(reduced.Text('e'), "e+", "e", 1)
 	}
-	return r.Text('f')
+	return reduced.Text('f')
 }

@@ -78,25 +78,25 @@ func New(ctx context.Context) (*Magnitude, error) {
 		_ = rt.Close(ctx)
 		return nil, fmt.Errorf("compile magnitude wasm: %w", err)
 	}
-	m := &Magnitude{rt: rt, compiled: compiled}
-	if m.inst, err = m.instantiate(ctx); err != nil {
+	mag := &Magnitude{rt: rt, compiled: compiled}
+	if mag.inst, err = mag.instantiate(ctx); err != nil {
 		_ = rt.Close(ctx)
 		return nil, err
 	}
-	return m, nil
+	return mag, nil
 }
 
 // Close releases the runtime.
-func (m *Magnitude) Close(ctx context.Context) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.inst = nil
-	return m.rt.Close(ctx)
+func (mag *Magnitude) Close(ctx context.Context) error {
+	mag.mu.Lock()
+	defer mag.mu.Unlock()
+	mag.inst = nil
+	return mag.rt.Close(ctx)
 }
 
-func (m *Magnitude) instantiate(ctx context.Context) (*instance, error) {
+func (mag *Magnitude) instantiate(ctx context.Context) (*instance, error) {
 	// An empty name lets several instances live in one runtime.
-	mod, err := m.rt.InstantiateModule(ctx, m.compiled, wazero.NewModuleConfig().WithName(""))
+	mod, err := mag.rt.InstantiateModule(ctx, mag.compiled, wazero.NewModuleConfig().WithName(""))
 	if err != nil {
 		return nil, fmt.Errorf("instantiate magnitude wasm: %w", err)
 	}
@@ -113,18 +113,18 @@ func (m *Magnitude) instantiate(ctx context.Context) (*instance, error) {
 	if err != nil {
 		return fail(fmt.Errorf("magnitude wasm: mag_abi_version: %w", err))
 	}
-	if v := wapi.DecodeU32(res[0]); v != abiVersion {
-		return fail(fmt.Errorf("magnitude wasm: ABI version %d, want %d", v, abiVersion))
+	if abi := wapi.DecodeU32(res[0]); abi != abiVersion {
+		return fail(fmt.Errorf("magnitude wasm: ABI version %d, want %d", abi, abiVersion))
 	}
 	in := &instance{
 		mod: mod, normalize: fn("mag_normalize"), add: fn("mag_add"), sub: fn("mag_sub"), mul: fn("mag_mul"),
 		mulF64: fn("mag_mul_f64"), cmp: fn("mag_cmp"), format: fn("mag_format"),
 	}
-	for name, f := range map[string]wapi.Function{
+	for name, export := range map[string]wapi.Function{
 		"mag_normalize": in.normalize, "mag_add": in.add, "mag_sub": in.sub, "mag_mul": in.mul,
 		"mag_mul_f64": in.mulF64, "mag_cmp": in.cmp, "mag_format": in.format,
 	} {
-		if f == nil {
+		if export == nil {
 			return fail(fmt.Errorf("magnitude wasm: no %s export", name))
 		}
 	}
@@ -132,39 +132,39 @@ func (m *Magnitude) instantiate(ctx context.Context) (*instance, error) {
 	if alloc == nil {
 		return fail(errors.New("magnitude wasm: no mag_alloc export"))
 	}
-	for _, b := range []struct {
+	for _, entry := range []struct {
 		ptr  *uint32
 		size uint64
 	}{{&in.out, 16}, {&in.text, textCap}, {&in.textLen, 4}} {
-		res, err := alloc.Call(ctx, b.size)
+		res, err := alloc.Call(ctx, entry.size)
 		if err != nil {
 			return fail(fmt.Errorf("magnitude wasm: mag_alloc: %w", err))
 		}
-		if *b.ptr = wapi.DecodeU32(res[0]); *b.ptr == 0 {
+		if *entry.ptr = wapi.DecodeU32(res[0]); *entry.ptr == 0 {
 			return fail(errors.New("magnitude wasm: mag_alloc returned null"))
 		}
 	}
 	return in, nil
 }
 
-// call runs f on the instance under the lock, making a new instance first
+// call runs fn on the instance under the lock, making a new instance first
 // when a trap dropped the last one.
-func (m *Magnitude) call(f func(ctx context.Context, in *instance) error) error {
+func (mag *Magnitude) call(fn func(ctx context.Context, in *instance) error) error {
 	ctx := context.Background()
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.inst == nil {
-		in, err := m.instantiate(ctx)
+	mag.mu.Lock()
+	defer mag.mu.Unlock()
+	if mag.inst == nil {
+		in, err := mag.instantiate(ctx)
 		if err != nil {
 			return err
 		}
-		m.inst = in
+		mag.inst = in
 	}
-	if err := f(ctx, m.inst); err != nil {
+	if err := fn(ctx, mag.inst); err != nil {
 		var trap *trapError
 		if errors.As(err, &trap) {
-			_ = m.inst.mod.Close(ctx)
-			m.inst = nil
+			_ = mag.inst.mod.Close(ctx)
+			mag.inst = nil
 		}
 		return err
 	}
@@ -174,11 +174,11 @@ func (m *Magnitude) call(f func(ctx context.Context, in *instance) error) error 
 // trapError is a Call that failed in the runtime; the instance is unusable.
 type trapError struct{ err error }
 
-func (e *trapError) Error() string { return "magnitude wasm trapped: " + e.err.Error() }
-func (e *trapError) Unwrap() error { return e.err }
+func (err *trapError) Error() string { return "magnitude wasm trapped: " + err.err.Error() }
+func (err *trapError) Unwrap() error { return err.err }
 
-func invoke(ctx context.Context, f wapi.Function, args ...uint64) (uint64, error) {
-	res, err := f.Call(ctx, args...)
+func invoke(ctx context.Context, fn wapi.Function, args ...uint64) (uint64, error) {
+	res, err := fn.Call(ctx, args...)
 	if err != nil {
 		return 0, &trapError{err}
 	}
@@ -201,8 +201,8 @@ func statusErr(code int32) error {
 	return fmt.Errorf("magnitude: unknown status %d", code)
 }
 
-func amountArgs(a game.Amount) []uint64 {
-	return []uint64{wapi.EncodeF64(a.Mantissa), wapi.EncodeI32(a.Exponent)}
+func amountArgs(amount game.Amount) []uint64 {
+	return []uint64{wapi.EncodeF64(amount.Mantissa), wapi.EncodeI32(amount.Exponent)}
 }
 
 // readOut reads the MagValue the last call wrote.
@@ -217,9 +217,9 @@ func (in *instance) readOut() (game.Amount, error) {
 }
 
 // value calls a function that writes one MagValue.
-func (m *Magnitude) value(pick func(*instance) wapi.Function, args ...uint64) (game.Amount, error) {
+func (mag *Magnitude) value(pick func(*instance) wapi.Function, args ...uint64) (game.Amount, error) {
 	var out game.Amount
-	err := m.call(func(ctx context.Context, in *instance) error {
+	err := mag.call(func(ctx context.Context, in *instance) error {
 		res, err := invoke(ctx, pick(in), append(args, uint64(in.out))...)
 		if err != nil {
 			return err
@@ -234,41 +234,41 @@ func (m *Magnitude) value(pick func(*instance) wapi.Function, args ...uint64) (g
 }
 
 // Normalize returns a with its mantissa in [1, 10) or the zero (0, 0).
-func (m *Magnitude) Normalize(a game.Amount) (game.Amount, error) {
-	return m.value(func(in *instance) wapi.Function { return in.normalize }, amountArgs(a)...)
+func (mag *Magnitude) Normalize(amount game.Amount) (game.Amount, error) {
+	return mag.value(func(in *instance) wapi.Function { return in.normalize }, amountArgs(amount)...)
 }
 
-// Add returns a + b.
-func (m *Magnitude) Add(a, b game.Amount) (game.Amount, error) {
-	return m.value(func(in *instance) wapi.Function { return in.add }, append(amountArgs(a), amountArgs(b)...)...)
+// Add returns left + right.
+func (mag *Magnitude) Add(left, right game.Amount) (game.Amount, error) {
+	return mag.value(func(in *instance) wapi.Function { return in.add }, append(amountArgs(left), amountArgs(right)...)...)
 }
 
-// Sub returns a - b.
-func (m *Magnitude) Sub(a, b game.Amount) (game.Amount, error) {
-	return m.value(func(in *instance) wapi.Function { return in.sub }, append(amountArgs(a), amountArgs(b)...)...)
+// Sub returns left - right.
+func (mag *Magnitude) Sub(left, right game.Amount) (game.Amount, error) {
+	return mag.value(func(in *instance) wapi.Function { return in.sub }, append(amountArgs(left), amountArgs(right)...)...)
 }
 
-// Mul returns a × b.
-func (m *Magnitude) Mul(a, b game.Amount) (game.Amount, error) {
-	return m.value(func(in *instance) wapi.Function { return in.mul }, append(amountArgs(a), amountArgs(b)...)...)
+// Mul returns left × right.
+func (mag *Magnitude) Mul(left, right game.Amount) (game.Amount, error) {
+	return mag.value(func(in *instance) wapi.Function { return in.mul }, append(amountArgs(left), amountArgs(right)...)...)
 }
 
-// Scale returns a × factor, the factor read by its shortest decimal digits.
-func (m *Magnitude) Scale(a game.Amount, factor float64) (game.Amount, error) {
-	return m.value(func(in *instance) wapi.Function { return in.mulF64 }, append(amountArgs(a), wapi.EncodeF64(factor))...)
+// Scale returns amount × factor, the factor read by its shortest decimal digits.
+func (mag *Magnitude) Scale(amount game.Amount, factor float64) (game.Amount, error) {
+	return mag.value(func(in *instance) wapi.Function { return in.mulF64 }, append(amountArgs(amount), wapi.EncodeF64(factor))...)
 }
 
-// Cmp returns -1, 0 or 1 as a is less than, equal to or greater than b.
-func (m *Magnitude) Cmp(a, b game.Amount) (int, error) {
+// Cmp returns -1, 0 or 1 as left is less than, equal to or greater than right.
+func (mag *Magnitude) Cmp(left, right game.Amount) (int, error) {
 	var out int
-	err := m.call(func(ctx context.Context, in *instance) error {
-		res, err := invoke(ctx, in.cmp, append(amountArgs(a), amountArgs(b)...)...)
+	err := mag.call(func(ctx context.Context, in *instance) error {
+		res, err := invoke(ctx, in.cmp, append(amountArgs(left), amountArgs(right)...)...)
 		if err != nil {
 			return err
 		}
-		switch r := wapi.DecodeI32(res); r {
+		switch code := wapi.DecodeI32(res); code {
 		case -1, 0, 1:
-			out = int(r)
+			out = int(code)
 			return nil
 		default:
 			return ErrNotFinite
@@ -278,10 +278,10 @@ func (m *Magnitude) Cmp(a, b game.Amount) (int, error) {
 }
 
 // Format returns magnitude's suffix-style text with places decimals.
-func (m *Magnitude) Format(a game.Amount, places uint32) (string, error) {
+func (mag *Magnitude) Format(amount game.Amount, places uint32) (string, error) {
 	var out string
-	err := m.call(func(ctx context.Context, in *instance) error {
-		args := append(amountArgs(a), uint64(places), uint64(in.text), textCap, uint64(in.textLen))
+	err := mag.call(func(ctx context.Context, in *instance) error {
+		args := append(amountArgs(amount), uint64(places), uint64(in.text), textCap, uint64(in.textLen))
 		res, err := invoke(ctx, in.format, args...)
 		if err != nil {
 			return err
@@ -290,11 +290,11 @@ func (m *Magnitude) Format(a game.Amount, places uint32) (string, error) {
 			return err
 		}
 		mem := in.mod.Memory()
-		n, ok := mem.ReadUint32Le(in.textLen)
-		if !ok || n > textCap {
+		size, ok := mem.ReadUint32Le(in.textLen)
+		if !ok || size > textCap {
 			return errors.New("magnitude wasm: text length out of bounds")
 		}
-		text, ok := mem.Read(in.text, n)
+		text, ok := mem.Read(in.text, size)
 		if !ok {
 			return errors.New("magnitude wasm: text out of memory bounds")
 		}

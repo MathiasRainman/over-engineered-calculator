@@ -49,7 +49,7 @@ func New(pool *pgxpool.Pool, logger *slog.Logger) *Service {
 }
 
 // ListCalculations returns one page of the history.
-func (s *Service) ListCalculations(ctx context.Context, req historyapi.ListCalculationsRequestObject) (historyapi.ListCalculationsResponseObject, error) {
+func (svc *Service) ListCalculations(ctx context.Context, req historyapi.ListCalculationsRequestObject) (historyapi.ListCalculationsResponseObject, error) {
 	user, ok := auth.UserFrom(ctx)
 	if !ok {
 		return historyapi.ListCalculations401ApplicationProblemPlusJSONResponse{UnauthorizedApplicationProblemPlusJSONResponse: unauthorized(ctx)}, nil
@@ -67,14 +67,14 @@ func (s *Service) ListCalculations(ctx context.Context, req historyapi.ListCalcu
 	)
 	// One extra row tells whether another page exists.
 	if req.Params.Cursor == nil {
-		rows, err = s.q.ListEntries(ctx, historydb.ListEntriesParams{UserID: user.ID, RowLimit: limit + 1})
+		rows, err = svc.q.ListEntries(ctx, historydb.ListEntriesParams{UserID: user.ID, RowLimit: limit + 1})
 	} else {
 		after, ok := decodeCursor(*req.Params.Cursor)
 		if !ok {
 			return invalidParam(ctx, "cursor", "is not a next_cursor returned by this API"), nil
 		}
 		after.UserID, after.RowLimit = user.ID, limit+1
-		rows, err = s.q.ListEntriesBefore(ctx, after)
+		rows, err = svc.q.ListEntriesBefore(ctx, after)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("list history: %w", err)
@@ -85,19 +85,19 @@ func (s *Service) ListCalculations(ctx context.Context, req historyapi.ListCalcu
 		next := encodeCursor(rows[limit-1])
 		page.NextCursor = &next
 	}
-	for _, r := range rows {
-		c, err := toAPI(r)
+	for _, row := range rows {
+		calc, err := toAPI(row)
 		if err != nil {
 			return nil, err
 		}
-		page.Items = append(page.Items, c)
+		page.Items = append(page.Items, calc)
 	}
 	return page, nil
 }
 
 // GetCalculation returns one of the caller's calculations; another user's, or
 // an id that is not a UUID, is a 404 too.
-func (s *Service) GetCalculation(ctx context.Context, req historyapi.GetCalculationRequestObject) (historyapi.GetCalculationResponseObject, error) {
+func (svc *Service) GetCalculation(ctx context.Context, req historyapi.GetCalculationRequestObject) (historyapi.GetCalculationResponseObject, error) {
 	user, ok := auth.UserFrom(ctx)
 	if !ok {
 		return historyapi.GetCalculation401ApplicationProblemPlusJSONResponse{UnauthorizedApplicationProblemPlusJSONResponse: unauthorized(ctx)}, nil
@@ -108,48 +108,48 @@ func (s *Service) GetCalculation(ctx context.Context, req historyapi.GetCalculat
 	if err != nil {
 		return notFound, nil
 	}
-	row, err := s.q.GetEntry(ctx, historydb.GetEntryParams{UserID: user.ID, ID: id})
+	row, err := svc.q.GetEntry(ctx, historydb.GetEntryParams{UserID: user.ID, ID: id})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return notFound, nil
 	}
 	if err != nil {
 		return nil, fmt.Errorf("get history entry: %w", err)
 	}
-	c, err := toAPI(row)
+	calc, err := toAPI(row)
 	if err != nil {
 		return nil, err
 	}
-	return historyapi.GetCalculation200JSONResponse(c), nil
+	return historyapi.GetCalculation200JSONResponse(calc), nil
 }
 
 // ClearCalculations deletes the caller's entries; the processed event ids stay.
-func (s *Service) ClearCalculations(ctx context.Context, _ historyapi.ClearCalculationsRequestObject) (historyapi.ClearCalculationsResponseObject, error) {
+func (svc *Service) ClearCalculations(ctx context.Context, _ historyapi.ClearCalculationsRequestObject) (historyapi.ClearCalculationsResponseObject, error) {
 	user, ok := auth.UserFrom(ctx)
 	if !ok {
 		return historyapi.ClearCalculations401ApplicationProblemPlusJSONResponse{UnauthorizedApplicationProblemPlusJSONResponse: unauthorized(ctx)}, nil
 	}
-	if _, err := s.q.DeleteUserEntries(ctx, user.ID); err != nil {
+	if _, err := svc.q.DeleteUserEntries(ctx, user.ID); err != nil {
 		return nil, fmt.Errorf("clear history: %w", err)
 	}
 	return historyapi.ClearCalculations204Response{}, nil
 }
 
 // GetHealthz answers as long as the process serves HTTP.
-func (s *Service) GetHealthz(context.Context, historyapi.GetHealthzRequestObject) (historyapi.GetHealthzResponseObject, error) {
+func (svc *Service) GetHealthz(context.Context, historyapi.GetHealthzRequestObject) (historyapi.GetHealthzResponseObject, error) {
 	return historyapi.GetHealthz200JSONResponse{Status: "ok"}, nil
 }
 
 // GetReadyz answers 200 while the consumer runs and Postgres answers.
-func (s *Service) GetReadyz(ctx context.Context, _ historyapi.GetReadyzRequestObject) (historyapi.GetReadyzResponseObject, error) {
-	if !s.subscribed.Load() {
+func (svc *Service) GetReadyz(ctx context.Context, _ historyapi.GetReadyzRequestObject) (historyapi.GetReadyzResponseObject, error) {
+	if !svc.subscribed.Load() {
 		return historyapi.GetReadyz503ApplicationProblemPlusJSONResponse(
 			api.NewProblem(ctx, http.StatusServiceUnavailable, "the consumer is not running")), nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	if err := s.pool.Ping(ctx); err != nil {
+	if err := svc.pool.Ping(ctx); err != nil {
 		// A warning, not an error: it is expected while the database starts.
-		s.logger.WarnContext(ctx, "not ready: database does not answer", logging.KeyError, err.Error())
+		svc.logger.WarnContext(ctx, "not ready: database does not answer", logging.KeyError, err.Error())
 		return historyapi.GetReadyz503ApplicationProblemPlusJSONResponse(
 			api.NewProblem(ctx, http.StatusServiceUnavailable, "the database does not answer")), nil
 	}
@@ -171,41 +171,41 @@ func invalidParam(ctx context.Context, field, detail string) historyapi.ListCalc
 }
 
 // toAPI maps a row; one without steps, as from before they were recorded, has none.
-func toAPI(r historydb.HistoryEntry) (api.Calculation, error) {
+func toAPI(row historydb.HistoryEntry) (api.Calculation, error) {
 	var steps []api.CalculationStep
-	if r.Steps != nil {
-		if err := json.Unmarshal(r.Steps, &steps); err != nil {
-			return api.Calculation{}, fmt.Errorf("decode steps of entry %s: %w", r.ID, err)
+	if row.Steps != nil {
+		if err := json.Unmarshal(row.Steps, &steps); err != nil {
+			return api.Calculation{}, fmt.Errorf("decode steps of entry %s: %w", row.ID, err)
 		}
 	}
 	return api.Calculation{
-		Id:         r.ID.String(),
-		Expression: r.Expression,
-		Canonical:  r.Canonical,
-		Result:     r.Result,
-		Exact:      r.Exact,
-		AngleUnit:  api.AngleUnit(r.AngleUnit),
-		Precision:  r.Precision,
-		CreatedAt:  r.CreatedAt.UTC(),
+		Id:         row.ID.String(),
+		Expression: row.Expression,
+		Canonical:  row.Canonical,
+		Result:     row.Result,
+		Exact:      row.Exact,
+		AngleUnit:  api.AngleUnit(row.AngleUnit),
+		Precision:  row.Precision,
+		CreatedAt:  row.CreatedAt.UTC(),
 		Steps:      steps,
 	}, nil
 }
 
 type cursor struct {
-	T  time.Time `json:"t"`
-	ID uuid.UUID `json:"id"`
+	Time time.Time `json:"t"`
+	ID   uuid.UUID `json:"id"`
 }
 
-func encodeCursor(r historydb.HistoryEntry) string {
-	b, _ := json.Marshal(cursor{T: r.CreatedAt.UTC(), ID: r.ID}) // time.Time and uuid.UUID always marshal
-	return base64.RawURLEncoding.EncodeToString(b)
+func encodeCursor(row historydb.HistoryEntry) string {
+	buf, _ := json.Marshal(cursor{Time: row.CreatedAt.UTC(), ID: row.ID}) // time.Time and uuid.UUID always marshal
+	return base64.RawURLEncoding.EncodeToString(buf)
 }
 
-func decodeCursor(s string) (historydb.ListEntriesBeforeParams, bool) {
-	var c cursor
-	b, err := base64.RawURLEncoding.DecodeString(s)
-	if err != nil || json.Unmarshal(b, &c) != nil || c.T.IsZero() || c.ID == uuid.Nil() {
+func decodeCursor(str string) (historydb.ListEntriesBeforeParams, bool) {
+	var cur cursor
+	buf, err := base64.RawURLEncoding.DecodeString(str)
+	if err != nil || json.Unmarshal(buf, &cur) != nil || cur.Time.IsZero() || cur.ID == uuid.Nil() {
 		return historydb.ListEntriesBeforeParams{}, false
 	}
-	return historydb.ListEntriesBeforeParams{CreatedAt: c.T, ID: c.ID}, true
+	return historydb.ListEntriesBeforeParams{CreatedAt: cur.Time, ID: cur.ID}, true
 }

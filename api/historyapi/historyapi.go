@@ -24,11 +24,11 @@ func Register(mux *http.ServeMux, si StrictServerInterface, logger *slog.Logger)
 	})
 }
 
-func paramError(w http.ResponseWriter, r *http.Request, err error) {
+func paramError(res http.ResponseWriter, req *http.Request, err error) {
 	var invalid *InvalidParamFormatError
 	if errors.As(err, &invalid) {
-		api.WriteParamError(w, r, invalid.ParamName)
+		api.WriteParamError(res, req, invalid.ParamName)
 		return
 	}
-	api.WriteParamError(w, r, "")
+	api.WriteParamError(res, req, "")
 }

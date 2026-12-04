@@ -31,48 +31,48 @@ type answer interface {
 }
 
 // gameCall is one call to the game service for the request.
-type gameCall func(r *http.Request) (answer, []byte, error)
+type gameCall func(req *http.Request) (answer, []byte, error)
 
-func (h *Handler) registerGame(route func(string, http.Handler)) {
-	call := func(f gameCall) http.Handler { return h.session(h.relayGame(f)) }
-	route("GET /web/game", call(func(r *http.Request) (answer, []byte, error) {
-		resp, err := h.game.GetGameWithResponse(r.Context())
+func (handler *Handler) registerGame(route func(string, http.Handler)) {
+	call := func(fn gameCall) http.Handler { return handler.session(handler.relayGame(fn)) }
+	route("GET /web/game", call(func(req *http.Request) (answer, []byte, error) {
+		resp, err := handler.game.GetGameWithResponse(req.Context())
 		if err != nil {
 			return nil, nil, err
 		}
 		return resp, resp.Body, nil
 	}))
-	route("POST /web/game/presses", call(func(r *http.Request) (answer, []byte, error) {
-		resp, err := h.game.PressEqualsWithBodyWithResponse(r.Context(), r.Header.Get("Content-Type"), r.Body)
+	route("POST /web/game/presses", call(func(req *http.Request) (answer, []byte, error) {
+		resp, err := handler.game.PressEqualsWithBodyWithResponse(req.Context(), req.Header.Get("Content-Type"), req.Body)
 		if err != nil {
 			return nil, nil, err
 		}
 		return resp, resp.Body, nil
 	}))
-	route("POST /web/game/purchases", call(func(r *http.Request) (answer, []byte, error) {
-		resp, err := h.game.BuyItemWithBodyWithResponse(r.Context(), r.Header.Get("Content-Type"), r.Body)
+	route("POST /web/game/purchases", call(func(req *http.Request) (answer, []byte, error) {
+		resp, err := handler.game.BuyItemWithBodyWithResponse(req.Context(), req.Header.Get("Content-Type"), req.Body)
 		if err != nil {
 			return nil, nil, err
 		}
 		return resp, resp.Body, nil
 	}))
-	route("POST /web/game/refactor", call(func(r *http.Request) (answer, []byte, error) {
-		resp, err := h.game.RefactorGameWithResponse(r.Context())
+	route("POST /web/game/refactor", call(func(req *http.Request) (answer, []byte, error) {
+		resp, err := handler.game.RefactorGameWithResponse(req.Context())
 		if err != nil {
 			return nil, nil, err
 		}
 		return resp, resp.Body, nil
 	}))
-	route("GET /web/game/leaderboard", call(func(r *http.Request) (answer, []byte, error) {
+	route("GET /web/game/leaderboard", call(func(req *http.Request) (answer, []byte, error) {
 		var params gameapi.GetLeaderboardParams
-		if s := r.URL.Query().Get("limit"); s != "" {
-			n, err := strconv.ParseInt(s, 10, 32)
+		if str := req.URL.Query().Get("limit"); str != "" {
+			count, err := strconv.ParseInt(str, 10, 32)
 			if err != nil {
 				return nil, nil, errBadLimit
 			}
-			params.Limit = new(int32(n))
+			params.Limit = new(int32(count))
 		}
-		resp, err := h.game.GetLeaderboardWithResponse(r.Context(), &params)
+		resp, err := handler.game.GetLeaderboardWithResponse(req.Context(), &params)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -86,42 +86,42 @@ var errBadLimit = errors.New("limit is not a whole number")
 // JSON or problem+json. Anonymous visitors get 401: their game stays in
 // their browser. A body over the gateway's limit is a 413. A service that
 // does not answer is a 503, any other failure a 500, logged once here.
-func (h *Handler) relayGame(f gameCall) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if _, ok := auth.UserFrom(r.Context()); !ok {
-			problem.Write(w, r, http.StatusUnauthorized, "log in to keep your game on the server")
+func (handler *Handler) relayGame(fn gameCall) http.Handler {
+	return http.HandlerFunc(func(res http.ResponseWriter, req *http.Request) {
+		if _, ok := auth.UserFrom(req.Context()); !ok {
+			problem.Write(res, req, http.StatusUnauthorized, "log in to keep your game on the server")
 			return
 		}
-		resp, body, err := f(r)
+		resp, body, err := fn(req)
 		switch {
 		case errors.Is(err, errBadLimit):
-			problem.Write(w, r, http.StatusBadRequest, err.Error())
+			problem.Write(res, req, http.StatusBadRequest, err.Error())
 			return
 		case isTooLarge(err):
 			// The body passed the limit while it was being forwarded.
-			problem.Write(w, r, http.StatusRequestEntityTooLarge, "the request body is too large")
+			problem.Write(res, req, http.StatusRequestEntityTooLarge, "the request body is too large")
 			return
 		case err != nil:
-			h.logError(r, err)
+			handler.logError(req, err)
 			code := http.StatusInternalServerError
 			if _, ok := errors.AsType[*url.Error](err); ok {
 				code = http.StatusServiceUnavailable
 			}
-			problem.Write(w, r, code, "the game service did not answer")
+			problem.Write(res, req, code, "the game service did not answer")
 			return
 		}
 		code := resp.StatusCode()
 		if code >= http.StatusInternalServerError {
-			h.logError(r, fmt.Errorf("game answered %d", code))
+			handler.logError(req, fmt.Errorf("game answered %d", code))
 		}
 		ct := "application/json"
 		if code >= http.StatusBadRequest {
 			ct = "application/problem+json"
 		}
-		w.Header().Set("Content-Type", ct)
-		w.Header().Set("Cache-Control", "no-store")
-		w.WriteHeader(code)
-		_, _ = w.Write(body)
+		res.Header().Set("Content-Type", ct)
+		res.Header().Set("Cache-Control", "no-store")
+		res.WriteHeader(code)
+		_, _ = res.Write(body)
 	})
 }
 

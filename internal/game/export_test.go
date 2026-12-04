@@ -4,7 +4,7 @@ package game
 // of them, for tests in package game_test that use the real module.
 func Price(ar Arithmetic, id string, owned int32) (Amount, error) {
 	op, _, _ := operator(id)
-	c := &calc{ar: ar}
-	a := c.price(&Player{Owned: map[string]int32{id: owned}}, op)
-	return a, c.err
+	engine := &calc{ar: ar}
+	amount := engine.price(&Player{Owned: map[string]int32{id: owned}}, op)
+	return amount, engine.err
 }

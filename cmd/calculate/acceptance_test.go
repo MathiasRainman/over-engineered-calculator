@@ -38,7 +38,7 @@ import (
 )
 
 type service struct {
-	t    *testing.T
+	test *testing.T
 	base string
 	db   *pgx.Conn
 	ps   *pstest.Server
@@ -52,33 +52,33 @@ type service struct {
 }
 
 // newService prepares a fresh database and Pub/Sub fake; start runs the service on them.
-func newService(t *testing.T) *service {
-	t.Helper()
-	dbURL := pgtest.NewDatabase(t)
+func newService(test *testing.T) *service {
+	test.Helper()
+	dbURL := pgtest.NewDatabase(test)
 	conn, err := pgx.Connect(context.Background(), dbURL)
 	if err != nil {
-		t.Fatal(err)
+		test.Fatal(err)
 	}
-	t.Cleanup(func() { _ = conn.Close(context.Background()) })
-	iss := authtest.Start(t)
-	return &service{t: t, db: conn, ps: pubsubtest.Start(t), logs: &syncBuffer{}, iss: iss, cfg: settingstest.Start(t), token: iss.Token(t, "user-1", "demo")}
+	test.Cleanup(func() { _ = conn.Close(context.Background()) })
+	iss := authtest.Start(test)
+	return &service{test: test, db: conn, ps: pubsubtest.Start(test), logs: &syncBuffer{}, iss: iss, cfg: settingstest.Start(test), token: iss.Token(test, "user-1", "demo")}
 }
 
-func (s *service) start() error {
-	s.t.Helper()
+func (svc *service) start() error {
+	svc.test.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	addrc := make(chan net.Addr, 1)
 	done := make(chan error, 1)
-	cfg := config{Addr: "127.0.0.1:0", DatabaseURL: s.db.Config().ConnString(), PubSubProjectID: pubsubtest.ProjectID, Auth: s.iss.Config(), ConfigURL: s.cfg.URL, settingsStart: s.settingsStart}
-	logger := logging.New(s.logs, logging.Options{Level: slog.LevelInfo, Service: serviceName})
-	go func() { done <- run(ctx, cfg, logger, func(a net.Addr) { addrc <- a }) }()
+	cfg := config{Addr: "127.0.0.1:0", DatabaseURL: svc.db.Config().ConnString(), PubSubProjectID: pubsubtest.ProjectID, Auth: svc.iss.Config(), ConfigURL: svc.cfg.URL, settingsStart: svc.settingsStart}
+	logger := logging.New(svc.logs, logging.Options{Level: slog.LevelInfo, Service: serviceName})
+	go func() { done <- run(ctx, cfg, logger, func(addr net.Addr) { addrc <- addr }) }()
 	select {
-	case a := <-addrc:
-		s.base = "http://" + a.String()
-		s.t.Cleanup(func() {
+	case addr := <-addrc:
+		svc.base = "http://" + addr.String()
+		svc.test.Cleanup(func() {
 			cancel()
 			if err := <-done; err != nil {
-				s.t.Errorf("calculate: %v", err)
+				svc.test.Errorf("calculate: %v", err)
 			}
 		})
 		return nil
@@ -86,73 +86,73 @@ func (s *service) start() error {
 		cancel()
 		return err
 	case <-time.After(30 * time.Second):
-		s.t.Fatal("calculate did not start in 30s")
+		svc.test.Fatal("calculate did not start in 30s")
 	}
 	return nil
 }
 
-func (s *service) post(contentType, body string) (int, map[string]any) {
-	s.t.Helper()
-	req, err := http.NewRequest(http.MethodPost, s.base+"/v1/calculations", strings.NewReader(body))
+func (svc *service) post(contentType, body string) (int, map[string]any) {
+	svc.test.Helper()
+	req, err := http.NewRequest(http.MethodPost, svc.base+"/v1/calculations", strings.NewReader(body))
 	if err != nil {
-		s.t.Fatal(err)
+		svc.test.Fatal(err)
 	}
 	req.Header.Set("Content-Type", contentType)
-	if s.token != "" {
-		req.Header.Set("Authorization", "Bearer "+s.token)
+	if svc.token != "" {
+		req.Header.Set("Authorization", "Bearer "+svc.token)
 	}
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
-		s.t.Fatal(err)
+		svc.test.Fatal(err)
 	}
 	defer func() { _ = resp.Body.Close() }()
-	return resp.StatusCode, decode(s.t, resp.Body)
+	return resp.StatusCode, decode(svc.test, resp.Body)
 }
 
-func (s *service) get(path string) int {
-	s.t.Helper()
-	resp, err := http.Get(s.base + path)
+func (svc *service) get(path string) int {
+	svc.test.Helper()
+	resp, err := http.Get(svc.base + path)
 	if err != nil {
-		s.t.Fatal(err)
+		svc.test.Fatal(err)
 	}
 	_ = resp.Body.Close()
 	return resp.StatusCode
 }
 
-func (s *service) outboxRows() int {
-	s.t.Helper()
-	var n int
-	if err := s.db.QueryRow(context.Background(), "SELECT count(*) FROM calculate.outbox").Scan(&n); err != nil {
-		s.t.Fatal(err)
+func (svc *service) outboxRows() int {
+	svc.test.Helper()
+	var count int
+	if err := svc.db.QueryRow(context.Background(), "SELECT count(*) FROM calculate.outbox").Scan(&count); err != nil {
+		svc.test.Fatal(err)
 	}
-	return n
+	return count
 }
 
 // eventually fails the test unless cond holds within five seconds.
-func eventually(t *testing.T, what string, cond func() bool) {
-	t.Helper()
+func eventually(test *testing.T, what string, cond func() bool) {
+	test.Helper()
 	for deadline := time.Now().Add(5 * time.Second); !cond(); time.Sleep(20 * time.Millisecond) {
 		if time.Now().After(deadline) {
-			t.Fatalf("timed out waiting until %s", what)
+			test.Fatalf("timed out waiting until %s", what)
 		}
 	}
 }
 
-func decode(t *testing.T, r io.Reader) map[string]any {
-	t.Helper()
+func decode(test *testing.T, reader io.Reader) map[string]any {
+	test.Helper()
 	var out map[string]any
-	dec := json.NewDecoder(r)
+	dec := json.NewDecoder(reader)
 	dec.UseNumber() // no float64, even in tests
 	if err := dec.Decode(&out); err != nil && !errors.Is(err, io.EOF) {
-		t.Fatalf("body is not a JSON object: %v", err)
+		test.Fatalf("body is not a JSON object: %v", err)
 	}
 	return out
 }
 
-func TestAcceptanceCalculate(t *testing.T) {
-	s := newService(t)
-	if err := s.start(); err != nil {
-		t.Fatal(err)
+func TestAcceptanceCalculate(test *testing.T) {
+	svc := newService(test)
+	if err := svc.start(); err != nil {
+		test.Fatal(err)
 	}
 	tests := []struct {
 		body, result string
@@ -161,78 +161,78 @@ func TestAcceptanceCalculate(t *testing.T) {
 		{`{"expression":"0.1 + 0.2"}`, "0.3", true},
 		{`{"expression":"sqrt(2)","precision":50,"angle_unit":"degrees"}`, "1.4142135623730950488016887242096980785696718753769", false},
 	}
-	for i, tt := range tests {
-		status, body := s.post("application/json", tt.body)
+	for idx, tt := range tests {
+		status, body := svc.post("application/json", tt.body)
 		if status != 201 || body["result"] != tt.result || body["exact"] != tt.exact {
-			t.Fatalf("POST %s: %d %v", tt.body, status, body)
+			test.Fatalf("POST %s: %d %v", tt.body, status, body)
 		}
-		eventually(t, "the event is published", func() bool { return len(s.ps.Messages()) == i+1 })
-		m := s.ps.Messages()[i]
-		if m.Attributes[events.AttrType] != events.TypeCalculationPerformed {
-			t.Errorf("attributes %v", m.Attributes)
+		eventually(test, "the event is published", func() bool { return len(svc.ps.Messages()) == idx+1 })
+		msg := svc.ps.Messages()[idx]
+		if msg.Attributes[events.AttrType] != events.TypeCalculationPerformed {
+			test.Errorf("attributes %v", msg.Attributes)
 		}
-		eventID, ev, err := events.Decode(m.Attributes, m.Data)
+		eventID, ev, err := events.Decode(msg.Attributes, msg.Data)
 		if err != nil {
-			t.Fatalf("decode event: %v", err)
+			test.Fatalf("decode event: %v", err)
 		}
-		c := ev.(events.CalculationPerformed)
-		if eventID[6]>>4 != 7 || eventID == c.ID {
-			t.Errorf("event id %v: want its own UUIDv7, not the calculation id", eventID)
+		event := ev.(events.CalculationPerformed)
+		if eventID[6]>>4 != 7 || eventID == event.ID {
+			test.Errorf("event id %v: want its own UUIDv7, not the calculation id", eventID)
 		}
 		// The payload has the response's fields and names.
 		var payload map[string]any
-		dec := json.NewDecoder(bytes.NewReader(m.Data))
+		dec := json.NewDecoder(bytes.NewReader(msg.Data))
 		dec.UseNumber()
 		if err := dec.Decode(&payload); err != nil {
-			t.Fatal(err)
+			test.Fatal(err)
 		}
 		if len(payload) != len(body)+1 || payload["user_id"] != "user-1" {
-			t.Errorf("payload %v, response %v; want the response's fields and user_id", payload, body)
+			test.Errorf("payload %v, response %v; want the response's fields and user_id", payload, body)
 		}
 		if steps, _ := body["steps"].([]any); len(steps) != 1 {
-			t.Errorf("steps %v, want one", body["steps"])
+			test.Errorf("steps %v, want one", body["steps"])
 		}
-		for k, v := range body {
-			if !reflect.DeepEqual(payload[k], v) {
-				t.Errorf("payload %s = %v, response %v", k, payload[k], v)
+		for key, val := range body {
+			if !reflect.DeepEqual(payload[key], val) {
+				test.Errorf("payload %s = %v, response %v", key, payload[key], val)
 			}
 		}
 	}
-	eventually(t, "the outbox is empty", func() bool { return s.outboxRows() == 0 })
+	eventually(test, "the outbox is empty", func() bool { return svc.outboxRows() == 0 })
 }
 
-func TestAcceptanceLogin(t *testing.T) {
-	s := newService(t)
-	if err := s.start(); err != nil {
-		t.Fatal(err)
+func TestAcceptanceLogin(test *testing.T) {
+	svc := newService(test)
+	if err := svc.start(); err != nil {
+		test.Fatal(err)
 	}
-	s.token = ""
-	if status, body := s.post("application/json", `{"expression":"1 + 1"}`); status != 201 || body["result"] != "2" {
-		t.Fatalf("anonymous: %d %v, want 201", status, body)
+	svc.token = ""
+	if status, body := svc.post("application/json", `{"expression":"1 + 1"}`); status != 201 || body["result"] != "2" {
+		test.Fatalf("anonymous: %d %v, want 201", status, body)
 	}
-	s.token = "not-a-token"
-	if status, body := s.post("application/json", `{"expression":"1 + 1"}`); status != 401 || body["status"] != json.Number("401") {
-		t.Fatalf("bad token: %d %v, want a 401 problem", status, body)
+	svc.token = "not-a-token"
+	if status, body := svc.post("application/json", `{"expression":"1 + 1"}`); status != 401 || body["status"] != json.Number("401") {
+		test.Fatalf("bad token: %d %v, want a 401 problem", status, body)
 	}
-	if n := s.outboxRows(); n != 0 || len(s.ps.Messages()) != 0 {
-		t.Errorf("anonymous and refused requests left %d outbox rows and %d messages", n, len(s.ps.Messages()))
+	if count := svc.outboxRows(); count != 0 || len(svc.ps.Messages()) != 0 {
+		test.Errorf("anonymous and refused requests left %d outbox rows and %d messages", count, len(svc.ps.Messages()))
 	}
 }
 
-func TestAcceptanceIssuerUnreachable(t *testing.T) {
-	s := newService(t)
+func TestAcceptanceIssuerUnreachable(test *testing.T) {
+	svc := newService(test)
 	srv := httptest.NewServer(http.NotFoundHandler())
 	srv.Close()
-	s.iss.URL = srv.URL
-	if err := s.start(); err == nil || !strings.Contains(err.Error(), "discover the issuer") {
-		t.Errorf("start: %v, want an issuer error", err)
+	svc.iss.URL = srv.URL
+	if err := svc.start(); err == nil || !strings.Contains(err.Error(), "discover the issuer") {
+		test.Errorf("start: %v, want an issuer error", err)
 	}
 }
 
-func TestAcceptanceProblems(t *testing.T) {
-	s := newService(t)
-	if err := s.start(); err != nil {
-		t.Fatal(err)
+func TestAcceptanceProblems(test *testing.T) {
+	svc := newService(test)
+	if err := svc.start(); err != nil {
+		test.Fatal(err)
 	}
 	tests := []struct {
 		name, contentType, body string
@@ -247,14 +247,14 @@ func TestAcceptanceProblems(t *testing.T) {
 			map[string]any{"type": "about:blank"}},
 	}
 	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			status, body := s.post(tt.contentType, tt.body)
+		test.Run(tt.name, func(test *testing.T) {
+			status, body := svc.post(tt.contentType, tt.body)
 			if status != tt.status || body["status"] != json.Number(strconv.Itoa(tt.status)) {
-				t.Fatalf("status %d, want %d: %v", status, tt.status, body)
+				test.Fatalf("status %d, want %d: %v", status, tt.status, body)
 			}
-			for k, v := range tt.check {
-				if body[k] != v {
-					t.Errorf("%s = %v, want %v (body %v)", k, body[k], v, body)
+			for key, val := range tt.check {
+				if body[key] != val {
+					test.Errorf("%s = %v, want %v (body %v)", key, body[key], val, body)
 				}
 			}
 		})
@@ -263,119 +263,119 @@ func TestAcceptanceProblems(t *testing.T) {
 		path string
 		want int
 	}{{"/healthz", 200}, {"/readyz", 200}, {"/v2/calculations", 404}} {
-		if got := s.get(tt.path); got != tt.want {
-			t.Errorf("GET %s: %d, want %d", tt.path, got, tt.want)
+		if got := svc.get(tt.path); got != tt.want {
+			test.Errorf("GET %s: %d, want %d", tt.path, got, tt.want)
 		}
 	}
 	// The relay deletes a row only after Pub/Sub took it, so a stray row is always in one of the two.
-	if n := s.outboxRows(); n != 0 || len(s.ps.Messages()) != 0 {
-		t.Errorf("failed requests left %d outbox rows and %d messages", n, len(s.ps.Messages()))
+	if count := svc.outboxRows(); count != 0 || len(svc.ps.Messages()) != 0 {
+		test.Errorf("failed requests left %d outbox rows and %d messages", count, len(svc.ps.Messages()))
 	}
 }
 
-func TestAcceptanceOutboxWriteFails(t *testing.T) {
-	s := newService(t)
-	if err := s.start(); err != nil {
-		t.Fatal(err)
+func TestAcceptanceOutboxWriteFails(test *testing.T) {
+	svc := newService(test)
+	if err := svc.start(); err != nil {
+		test.Fatal(err)
 	}
 	// Every new outbox row now violates a constraint.
-	if _, err := s.db.Exec(context.Background(), "ALTER TABLE calculate.outbox ADD CONSTRAINT reject_all CHECK (false) NOT VALID"); err != nil {
-		t.Fatal(err)
+	if _, err := svc.db.Exec(context.Background(), "ALTER TABLE calculate.outbox ADD CONSTRAINT reject_all CHECK (false) NOT VALID"); err != nil {
+		test.Fatal(err)
 	}
-	status, body := s.post("application/json", `{"expression":"2+2"}`)
+	status, body := svc.post("application/json", `{"expression":"2+2"}`)
 	if status != 500 || body["type"] != "about:blank" {
-		t.Fatalf("got %d %v, want a 500 problem", status, body)
+		test.Fatalf("got %d %v, want a 500 problem", status, body)
 	}
 	if detail, _ := body["detail"].(string); strings.Contains(detail, "reject_all") || strings.Contains(detail, "constraint") {
-		t.Errorf("500 leaks the cause: %q", detail)
+		test.Errorf("500 leaks the cause: %q", detail)
 	}
 }
 
-func TestAcceptanceRelayRetries(t *testing.T) {
-	s := newService(t)
+func TestAcceptanceRelayRetries(test *testing.T) {
+	svc := newService(test)
 	// A row left from before the start, as after a crash.
-	pool, err := postgres.Open(context.Background(), s.db.Config().ConnString(), slog.New(slog.DiscardHandler), time.Second)
+	pool, err := postgres.Open(context.Background(), svc.db.Config().ConnString(), slog.New(slog.DiscardHandler), time.Second)
 	if err != nil {
-		t.Fatal(err)
+		test.Fatal(err)
 	}
 	err = postgres.Migrate(context.Background(), pool, calculate.Migrations(), calculate.Schema, slog.New(slog.DiscardHandler))
 	pool.Close()
 	if err != nil {
-		t.Fatal(err)
+		test.Fatal(err)
 	}
-	if _, err := s.db.Exec(context.Background(), "INSERT INTO calculate.outbox (id, type, payload) VALUES ($1, $2, '{}')",
+	if _, err := svc.db.Exec(context.Background(), "INSERT INTO calculate.outbox (id, type, payload) VALUES ($1, $2, '{}')",
 		uuid.NewV7(), events.TypeCalculationPerformed); err != nil {
-		t.Fatal(err)
+		test.Fatal(err)
 	}
 	// The first publish fails, the second is accepted.
-	s.ps.SetAutoPublishResponse(false)
-	s.ps.AddPublishResponse(nil, status.Error(codes.PermissionDenied, "injected"))
-	s.ps.AddPublishResponse(&pubsubpb.PublishResponse{MessageIds: []string{"m1"}}, nil)
+	svc.ps.SetAutoPublishResponse(false)
+	svc.ps.AddPublishResponse(nil, status.Error(codes.PermissionDenied, "injected"))
+	svc.ps.AddPublishResponse(&pubsubpb.PublishResponse{MessageIds: []string{"m1"}}, nil)
 
-	if err := s.start(); err != nil {
-		t.Fatal(err)
+	if err := svc.start(); err != nil {
+		test.Fatal(err)
 	}
-	eventually(t, "the row is published and deleted", func() bool { return s.outboxRows() == 0 })
-	if n := strings.Count(s.logs.String(), `"message":"relay failed; retrying at the next poll"`); n != 1 {
-		t.Errorf("logged %d relay failures, want 1: %s", n, s.logs.String())
+	eventually(test, "the row is published and deleted", func() bool { return svc.outboxRows() == 0 })
+	if count := strings.Count(svc.logs.String(), `"message":"relay failed; retrying at the next poll"`); count != 1 {
+		test.Errorf("logged %d relay failures, want 1: %s", count, svc.logs.String())
 	}
 }
 
 // A limit changed in the config service applies to the next request of a
 // running service, without a restart.
-func TestAcceptanceRuntimeLimit(t *testing.T) {
-	s := newService(t)
-	if err := s.start(); err != nil {
-		t.Fatal(err)
+func TestAcceptanceRuntimeLimit(test *testing.T) {
+	svc := newService(test)
+	if err := svc.start(); err != nil {
+		test.Fatal(err)
 	}
-	if status, body := s.post("application/json", `{"expression":"1 + 2 + 3"}`); status != 201 {
-		t.Fatalf("before: %d %v", status, body)
+	if status, body := svc.post("application/json", `{"expression":"1 + 2 + 3"}`); status != 201 {
+		test.Fatalf("before: %d %v", status, body)
 	}
-	s.cfg.Set(t, map[string]string{"calculate.max_length": "8"})
-	eventually(t, "the limit applies", func() bool {
-		status, body := s.post("application/json", `{"expression":"1 + 2 + 3"}`)
+	svc.cfg.Set(test, map[string]string{"calculate.max_length": "8"})
+	eventually(test, "the limit applies", func() bool {
+		status, body := svc.post("application/json", `{"expression":"1 + 2 + 3"}`)
 		return status == 422 && body["kind"] == "limit"
 	})
-	if status, body := s.post("application/json", `{"expression":"1 + 2"}`); status != 201 {
-		t.Fatalf("short: %d %v", status, body)
+	if status, body := svc.post("application/json", `{"expression":"1 + 2"}`); status != 201 {
+		test.Fatalf("short: %d %v", status, body)
 	}
 }
 
 // A replica that starts while the config service is down exits.
-func TestAcceptanceConfigDown(t *testing.T) {
-	s := newService(t)
-	s.cfg.SetDown(true)
-	s.settingsStart = 2 * time.Second
-	if err := s.start(); err == nil || !strings.Contains(err.Error(), "no runtime settings") {
-		t.Fatalf("start: %v", err)
+func TestAcceptanceConfigDown(test *testing.T) {
+	svc := newService(test)
+	svc.cfg.SetDown(true)
+	svc.settingsStart = 2 * time.Second
+	if err := svc.start(); err == nil || !strings.Contains(err.Error(), "no runtime settings") {
+		test.Fatalf("start: %v", err)
 	}
 }
 
-func TestAcceptanceTopicMissing(t *testing.T) {
-	s := newService(t)
-	if _, err := s.ps.GServer.DeleteTopic(context.Background(), &pubsubpb.DeleteTopicRequest{
+func TestAcceptanceTopicMissing(test *testing.T) {
+	svc := newService(test)
+	if _, err := svc.ps.GServer.DeleteTopic(context.Background(), &pubsubpb.DeleteTopicRequest{
 		Topic: "projects/" + pubsubtest.ProjectID + "/topics/" + events.Topic,
 	}); err != nil {
-		t.Fatal(err)
+		test.Fatal(err)
 	}
-	if err := s.start(); err == nil || !strings.Contains(err.Error(), "does not exist") {
-		t.Errorf("start: %v, want a missing topic error", err)
+	if err := svc.start(); err == nil || !strings.Contains(err.Error(), "does not exist") {
+		test.Errorf("start: %v, want a missing topic error", err)
 	}
 }
 
 type syncBuffer struct {
-	mu sync.Mutex
-	b  bytes.Buffer
+	mu  sync.Mutex
+	buf bytes.Buffer
 }
 
-func (b *syncBuffer) Write(p []byte) (int, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.b.Write(p)
+func (buf *syncBuffer) Write(data []byte) (int, error) {
+	buf.mu.Lock()
+	defer buf.mu.Unlock()
+	return buf.buf.Write(data)
 }
 
-func (b *syncBuffer) String() string {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.b.String()
+func (buf *syncBuffer) String() string {
+	buf.mu.Lock()
+	defer buf.mu.Unlock()
+	return buf.buf.String()
 }

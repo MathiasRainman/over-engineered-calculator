@@ -13,7 +13,7 @@ import (
 	"github.com/MathiasRainman/over-engineered-calculator/internal/platform/logging"
 )
 
-func TestStartExitCodes(t *testing.T) {
+func TestStartExitCodes(test *testing.T) {
 	opts := logging.Options{Level: slog.LevelError, Service: "test"}
 	fails := func(context.Context, *slog.Logger) error { return errors.New("boom") }
 	ok := func(context.Context, *slog.Logger) error { return nil }
@@ -28,14 +28,14 @@ func TestStartExitCodes(t *testing.T) {
 		{"clean stop", nil, ok, 0},
 	} {
 		if got := Start(opts, tt.cfgErr, tt.run); got != tt.want {
-			t.Errorf("%s: exit %d, want %d", tt.name, got, tt.want)
+			test.Errorf("%s: exit %d, want %d", tt.name, got, tt.want)
 		}
 	}
 }
 
 // TestSecondSignalEndsTheProcess runs the test binary again as a child that
 // signals itself twice; the second signal must kill it.
-func TestSecondSignalEndsTheProcess(t *testing.T) {
+func TestSecondSignalEndsTheProcess(test *testing.T) {
 	if os.Getenv("PROCESS_SIGNAL_CHILD") == "1" {
 		ctx, stop := InterruptContext()
 		_ = syscall.Kill(os.Getpid(), syscall.SIGINT)
@@ -54,19 +54,19 @@ func TestSecondSignalEndsTheProcess(t *testing.T) {
 	err := cmd.Run()
 	var exit *exec.ExitError
 	if !errors.As(err, &exit) {
-		t.Fatalf("child exited with %v, want death by SIGINT", err)
+		test.Fatalf("child exited with %v, want death by SIGINT", err)
 	}
 	ws, ok := exit.Sys().(syscall.WaitStatus)
 	if !ok || !ws.Signaled() || ws.Signal() != syscall.SIGINT {
-		t.Errorf("child ended with %v, want death by SIGINT", err)
+		test.Errorf("child ended with %v, want death by SIGINT", err)
 	}
 }
 
-func TestVersion(t *testing.T) {
+func TestVersion(test *testing.T) {
 	if got := Version("v9.9.9"); got != "v9.9.9" {
-		t.Errorf("Version(v9.9.9) = %q", got)
+		test.Errorf("Version(v9.9.9) = %q", got)
 	}
 	if Version("") == "" {
-		t.Error("empty version without a build stamp")
+		test.Error("empty version without a build stamp")
 	}
 }

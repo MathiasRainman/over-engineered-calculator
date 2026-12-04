@@ -18,8 +18,8 @@ const (
 )
 
 // String returns a short lowercase name for the kind.
-func (k Kind) String() string {
-	switch k {
+func (kind Kind) String() string {
+	switch kind {
 	case KindSyntax:
 		return "syntax error"
 	case KindUnknownName:
@@ -37,11 +37,11 @@ func (k Kind) String() string {
 	case KindInvalidOptions:
 		return "invalid options"
 	}
-	return fmt.Sprintf("Kind(%d)", uint8(k))
+	return fmt.Sprintf("Kind(%d)", uint8(kind))
 }
 
 // Error returns the kind's name.
-func (k Kind) Error() string { return k.String() }
+func (kind Kind) Error() string { return kind.String() }
 
 // Error is the package's only error type, apart from the context's error.
 // Pos and Len are the input's byte range (Len 0 for the whole input); Msg is
@@ -54,14 +54,14 @@ type Error struct {
 }
 
 // Error returns Msg and its position.
-func (e *Error) Error() string {
-	return fmt.Sprintf("%s at position %d", e.Msg, e.Pos)
+func (err *Error) Error() string {
+	return fmt.Sprintf("%s at position %d", err.Msg, err.Pos)
 }
 
 // Is reports whether target is this error's Kind.
-func (e *Error) Is(target error) bool {
-	k, ok := target.(Kind)
-	return ok && k == e.Kind
+func (err *Error) Is(target error) bool {
+	kind, ok := target.(Kind)
+	return ok && kind == err.Kind
 }
 
 func newError(kind Kind, sp span, format string, args ...any) *Error {

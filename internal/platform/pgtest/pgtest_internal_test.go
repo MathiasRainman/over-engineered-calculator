@@ -13,11 +13,11 @@ type fakeT struct {
 	fatal, skip string
 }
 
-func (f *fakeT) Helper()        {}
-func (f *fakeT) Fatal(a ...any) { f.fatal = fmt.Sprint(a...) }
-func (f *fakeT) Skip(a ...any)  { f.skip = fmt.Sprint(a...) }
+func (fake *fakeT) Helper()           {}
+func (fake *fakeT) Fatal(args ...any) { fake.fatal = fmt.Sprint(args...) }
+func (fake *fakeT) Skip(args ...any)  { fake.skip = fmt.Sprint(args...) }
 
-func TestNoDatabase(t *testing.T) {
+func TestNoDatabase(test *testing.T) {
 	cause := errors.New("Cannot connect to the Docker daemon")
 	for _, tt := range []struct {
 		ci        string
@@ -28,15 +28,15 @@ func TestNoDatabase(t *testing.T) {
 		{"true", true},
 		{"1", true},
 	} {
-		t.Setenv("CI", tt.ci)
-		f := &fakeT{}
-		noDatabase(f, cause)
-		got, other := f.skip, f.fatal
+		test.Setenv("CI", tt.ci)
+		fake := &fakeT{}
+		noDatabase(fake, cause)
+		got, other := fake.skip, fake.fatal
 		if tt.wantFatal {
-			got, other = f.fatal, f.skip
+			got, other = fake.fatal, fake.skip
 		}
 		if other != "" || !strings.Contains(got, EnvURL) || !strings.Contains(got, "Docker") || !strings.Contains(got, cause.Error()) {
-			t.Errorf("CI=%q: fatal %q, skip %q", tt.ci, f.fatal, f.skip)
+			test.Errorf("CI=%q: fatal %q, skip %q", tt.ci, fake.fatal, fake.skip)
 		}
 	}
 }

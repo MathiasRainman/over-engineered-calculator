@@ -27,29 +27,29 @@ type Step struct {
 const MaxSteps = 32
 
 // String formats the value without trailing zeros.
-func (r Result) String() string {
-	if r.Value == nil {
+func (result Result) String() string {
+	if result.Value == nil {
 		return "0"
 	}
-	return formatDecimal(r.Value)
+	return formatDecimal(result.Value)
 }
 
 // Evaluate parses and evaluates input.
 func Evaluate(input string, opts Options) (Result, error) {
-	e, err := Parse(input, opts)
+	expr, err := Parse(input, opts)
 	if err != nil {
 		return Result{}, err
 	}
-	return e.Evaluate(opts)
+	return expr.Evaluate(opts)
 }
 
 // Evaluate computes the expression deterministically with the precision, angle unit and limits of opts.
-func (e *Expr) Evaluate(opts Options) (Result, error) {
-	return e.EvaluateContext(context.Background(), opts)
+func (expr *Expr) Evaluate(opts Options) (Result, error) {
+	return expr.EvaluateContext(context.Background(), opts)
 }
 
 // EvaluateContext is Evaluate that returns ctx.Err() once ctx is done, checked between operations.
-func (e *Expr) EvaluateContext(ctx context.Context, opts Options) (Result, error) {
+func (expr *Expr) EvaluateContext(ctx context.Context, opts Options) (Result, error) {
 	if err := opts.Validate(); err != nil {
 		return Result{}, err
 	}
@@ -62,21 +62,21 @@ func (e *Expr) EvaluateContext(ctx context.Context, opts Options) (Result, error
 		Traps:       apd.DefaultTraps,
 		Rounding:    apd.RoundHalfEven,
 	}}
-	v, err := ev.eval(e.root)
+	val, err := ev.eval(expr.root)
 	if err != nil {
 		return Result{}, err
 	}
-	cond, err := ev.ctx.WithPrecision(opts.Precision).Round(v.d, v.d)
+	cond, err := ev.ctx.WithPrecision(opts.Precision).Round(val.dec, val.dec)
 	if err != nil {
-		return Result{}, ev.arithError(e.root.nodeSpan(), cond)
+		return Result{}, ev.arithError(expr.root.nodeSpan(), cond)
 	}
-	if v.d.IsZero() {
-		v.d.Negative = false
+	if val.dec.IsZero() {
+		val.dec.Negative = false
 	}
 	if ev.tooMany {
 		ev.steps = nil
 	}
-	return Result{Value: v.d, Exact: v.exact && !cond.Inexact(), Steps: ev.steps}, nil
+	return Result{Value: val.dec, Exact: val.exact && !cond.Inexact(), Steps: ev.steps}, nil
 }
 
 // guardDigits are carried by every intermediate value, and again inside
@@ -85,7 +85,7 @@ func (e *Expr) EvaluateContext(ctx context.Context, opts Options) (Result, error
 const guardDigits = 10
 
 type value struct {
-	d     *apd.Decimal
+	dec   *apd.Decimal
 	exact bool
 }
 
@@ -98,8 +98,8 @@ type evaluator struct {
 }
 
 // record adds n's value as a step, rounded as the result is rounded.
-func (ev *evaluator) record(n node, v value) {
-	switch n := n.(type) {
+func (ev *evaluator) record(subtree node, val value) {
+	switch n := subtree.(type) {
 	case *binaryNode, *postfixNode, *callNode, *constNode:
 	case *unaryNode:
 		if signedLiteral(n) {
@@ -115,29 +115,29 @@ func (ev *evaluator) record(n node, v value) {
 		ev.tooMany, ev.steps = true, nil
 		return
 	}
-	d := new(apd.Decimal)
-	cond, err := ev.ctx.WithPrecision(ev.opts.Precision).Round(d, v.d)
+	dec := new(apd.Decimal)
+	cond, err := ev.ctx.WithPrecision(ev.opts.Precision).Round(dec, val.dec)
 	if err != nil {
 		// Rounding fewer digits of a value already in range cannot fail;
 		// should it, the explanation is dropped rather than the result.
 		ev.tooMany, ev.steps = true, nil
 		return
 	}
-	var b strings.Builder
-	format(&b, n)
-	ev.steps = append(ev.steps, Step{Text: b.String(), Value: formatDecimal(d), Exact: v.exact && !cond.Inexact()})
+	var out strings.Builder
+	format(&out, subtree)
+	ev.steps = append(ev.steps, Step{Text: out.String(), Value: formatDecimal(dec), Exact: val.exact && !cond.Inexact()})
 }
 
-// signedLiteral reports whether n is signs on a number literal, as in -5 or
+// signedLiteral reports whether unary is signs on a number literal, as in -5 or
 // --5: a number, not a step. A sign on anything else is a step, so that the
 // last step is always the whole expression.
-func signedLiteral(n *unaryNode) bool {
+func signedLiteral(unary *unaryNode) bool {
 	for {
-		switch x := n.x.(type) {
+		switch x := unary.operand.(type) {
 		case *numberNode:
 			return true
 		case *unaryNode:
-			n = x
+			unary = x
 		default:
 			return false
 		}
@@ -148,89 +148,89 @@ func (ev *evaluator) guardCtx() *apd.Context {
 	return ev.ctx.WithPrecision(ev.ctx.Precision + guardDigits)
 }
 
-// eval evaluates n and checks the result against Options.MaxExponent.
-func (ev *evaluator) eval(n node) (value, error) {
+// eval evaluates subtree and checks the result against Options.MaxExponent.
+func (ev *evaluator) eval(subtree node) (value, error) {
 	if err := ev.done.Err(); err != nil {
 		return value{}, err
 	}
-	v, err := ev.evalNode(n)
+	val, err := ev.evalNode(subtree)
 	if err != nil {
 		return value{}, err
 	}
-	sp := n.nodeSpan()
-	switch adj, limit := adjustedExponent(v.d), int64(ev.opts.MaxExponent); {
-	case v.d.Form != apd.Finite:
+	sp := subtree.nodeSpan()
+	switch adj, limit := adjustedExponent(val.dec), int64(ev.opts.MaxExponent); {
+	case val.dec.Form != apd.Finite:
 		return value{}, newError(KindOverflow, sp, "result is not a finite number")
-	case v.d.IsZero():
+	case val.dec.IsZero():
 		// apd keeps a zero's exponent (0*1e6000); reset it, or it could grow
 		// until apd refuses to align it with another operand.
-		v.d.Exponent = 0
+		val.dec.Exponent = 0
 	case adj > limit:
 		return value{}, ev.rangeError(sp, true)
 	case adj < -limit:
 		return value{}, ev.rangeError(sp, false)
 	}
-	ev.record(n, v)
-	return v, nil
+	ev.record(subtree, val)
+	return val, nil
 }
 
-func (ev *evaluator) evalNode(n node) (value, error) {
-	switch n := n.(type) {
+func (ev *evaluator) evalNode(subtree node) (value, error) {
+	switch n := subtree.(type) {
 	case *numberNode:
-		d := new(apd.Decimal)
-		cond, err := ev.ctx.Round(d, n.value)
+		dec := new(apd.Decimal)
+		cond, err := ev.ctx.Round(dec, n.value)
 		if err != nil {
 			return value{}, ev.arithError(n.sp, cond)
 		}
-		return value{d: d, exact: !cond.Inexact()}, nil
+		return value{dec: dec, exact: !cond.Inexact()}, nil
 	case *constNode:
-		return value{d: constantValue(ev.ctx, constants[n.name])}, nil
+		return value{dec: constantValue(ev.ctx, constants[n.name])}, nil
 	case *unaryNode:
-		x, err := ev.eval(n.x)
+		left, err := ev.eval(n.operand)
 		if err == nil && n.op == '-' {
-			x.d.Neg(x.d)
+			left.dec.Neg(left.dec)
 		}
-		return x, err
+		return left, err
 	case *postfixNode:
-		x, err := ev.eval(n.x)
+		left, err := ev.eval(n.operand)
 		if err != nil {
 			return value{}, err
 		}
 		if n.op == '!' {
-			return ev.factorial(n, x)
+			return ev.factorial(n, left)
 		}
-		return ev.arith(n.sp, ev.ctx.Quo, x, value{d: apd.New(100, 0), exact: true})
+		return ev.arith(n.sp, ev.ctx.Quo, left, value{dec: apd.New(100, 0), exact: true})
 	case *binaryNode:
-		x, err := ev.eval(n.x)
+		left, err := ev.eval(n.left)
 		if err != nil {
 			return value{}, err
 		}
-		y, err := ev.eval(n.y)
+		right, err := ev.eval(n.right)
 		if err != nil {
 			return value{}, err
 		}
 		switch n.op {
 		case '+':
-			return ev.arith(n.sp, ev.ctx.Add, x, y)
+			return ev.arith(n.sp, ev.ctx.Add, left, right)
 		case '-':
-			return ev.arith(n.sp, ev.ctx.Sub, x, y)
+			return ev.arith(n.sp, ev.ctx.Sub, left, right)
 		case '*':
-			return ev.arith(n.sp, ev.ctx.Mul, x, y)
+			return ev.arith(n.sp, ev.ctx.Mul, left, right)
 		case '/':
-			if y.d.IsZero() {
-				return value{}, newError(KindDivisionByZero, n.y.nodeSpan(), "division by zero")
+			if right.dec.IsZero() {
+				return value{}, newError(KindDivisionByZero, n.right.nodeSpan(), "division by zero")
 			}
-			return ev.arith(n.sp, ev.ctx.Quo, x, y)
+			return ev.arith(n.sp, ev.ctx.Quo, left, right)
 		}
-		return ev.power(n.sp, x, y)
+		return ev.power(n.sp, left, right)
 	case *callNode:
 		args := make([]value, len(n.args))
-		for i, a := range n.args {
-			v, err := ev.eval(a)
+		for idx, arg := range n.args {
+			val, err := ev.eval(arg)
 			if err != nil {
 				return value{}, err
 			}
-			args[i] = v
+			args[idx] = val
 		}
 		return ev.call(n, args)
 	}
@@ -238,13 +238,13 @@ func (ev *evaluator) evalNode(n node) (value, error) {
 }
 
 // arith applies one correctly rounded apd operation.
-func (ev *evaluator) arith(sp span, op func(d, x, y *apd.Decimal) (apd.Condition, error), x, y value) (value, error) {
-	d := new(apd.Decimal)
-	cond, err := op(d, x.d, y.d)
+func (ev *evaluator) arith(sp span, op func(dec, left, right *apd.Decimal) (apd.Condition, error), left, right value) (value, error) {
+	dec := new(apd.Decimal)
+	cond, err := op(dec, left.dec, right.dec)
 	if err != nil {
 		return value{}, ev.arithError(sp, cond)
 	}
-	return value{d: d, exact: x.exact && y.exact && !cond.Inexact()}, nil
+	return value{dec: dec, exact: left.exact && right.exact && !cond.Inexact()}, nil
 }
 
 func (ev *evaluator) rangeError(sp span, tooLarge bool) error {
@@ -270,7 +270,7 @@ func (ev *evaluator) arithError(sp span, cond apd.Condition) error {
 	return newError(KindLimit, sp, "the calculation is too large")
 }
 
-// adjustedExponent is the exponent of d in scientific notation: 1 for 12.3.
-func adjustedExponent(d *apd.Decimal) int64 {
-	return int64(d.Exponent) + d.NumDigits() - 1
+// adjustedExponent is the exponent of dec in scientific notation: 1 for 12.3.
+func adjustedExponent(dec *apd.Decimal) int64 {
+	return int64(dec.Exponent) + dec.NumDigits() - 1
 }

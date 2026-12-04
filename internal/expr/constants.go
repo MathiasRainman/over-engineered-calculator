@@ -33,9 +33,9 @@ const eDigits = "" +
 	"4249992295763514822082698951936680331825288693984964651058209392" +
 	"3982948879332036250944311"
 
-// constantValue returns digits rounded by c.
-func constantValue(c *apd.Context, digits string) *apd.Decimal {
-	d, _, _ := apd.NewFromString(digits)
-	_, _ = c.Round(d, d)
-	return d
+// constantValue returns digits rounded by decCtx.
+func constantValue(decCtx *apd.Context, digits string) *apd.Decimal {
+	dec, _, _ := apd.NewFromString(digits)
+	_, _ = decCtx.Round(dec, dec)
+	return dec
 }

@@ -24,37 +24,37 @@ type Subscriber = pubsub.Subscriber
 
 // Client is a Pub/Sub client for one project.
 type Client struct {
-	c *pubsub.Client
+	client *pubsub.Client
 }
 
 // Open returns a client for projectID.
 func Open(ctx context.Context, projectID string) (*Client, error) {
-	c, err := pubsub.NewClient(ctx, projectID)
+	client, err := pubsub.NewClient(ctx, projectID)
 	if err != nil {
 		return nil, fmt.Errorf("pubsub: %w", err)
 	}
-	return &Client{c: c}, nil
+	return &Client{client: client}, nil
 }
 
 // Close closes the client; stop its publishers first.
-func (c *Client) Close() error { return c.c.Close() }
+func (cli *Client) Close() error { return cli.client.Close() }
 
 // Publisher returns a publisher to topic, or an error when the topic does not exist.
-func (c *Client) Publisher(ctx context.Context, topic string) (*Publisher, error) {
-	name := fmt.Sprintf("projects/%s/topics/%s", c.c.Project(), topic)
-	if _, err := c.c.TopicAdminClient.GetTopic(ctx, &pubsubpb.GetTopicRequest{Topic: name}); err != nil {
+func (cli *Client) Publisher(ctx context.Context, topic string) (*Publisher, error) {
+	name := fmt.Sprintf("projects/%s/topics/%s", cli.client.Project(), topic)
+	if _, err := cli.client.TopicAdminClient.GetTopic(ctx, &pubsubpb.GetTopicRequest{Topic: name}); err != nil {
 		return nil, missing("topic", name, err)
 	}
-	return &Publisher{p: c.c.Publisher(topic)}, nil
+	return &Publisher{pub: cli.client.Publisher(topic)}, nil
 }
 
 // Subscriber returns a subscriber to subscription, or an error when the subscription does not exist.
-func (c *Client) Subscriber(ctx context.Context, subscription string) (*Subscriber, error) {
-	name := fmt.Sprintf("projects/%s/subscriptions/%s", c.c.Project(), subscription)
-	if _, err := c.c.SubscriptionAdminClient.GetSubscription(ctx, &pubsubpb.GetSubscriptionRequest{Subscription: name}); err != nil {
+func (cli *Client) Subscriber(ctx context.Context, subscription string) (*Subscriber, error) {
+	name := fmt.Sprintf("projects/%s/subscriptions/%s", cli.client.Project(), subscription)
+	if _, err := cli.client.SubscriptionAdminClient.GetSubscription(ctx, &pubsubpb.GetSubscriptionRequest{Subscription: name}); err != nil {
 		return nil, missing("subscription", name, err)
 	}
-	return c.c.Subscriber(subscription), nil
+	return cli.client.Subscriber(subscription), nil
 }
 
 // CreateSubscription creates a subscription of the caller's own to topic,
@@ -62,13 +62,13 @@ func (c *Client) Subscriber(ctx context.Context, subscription string) (*Subscrib
 // subscriber. It is the one exception to "services never create
 // subscriptions" (ADR 0010): the config client's per-replica subscription.
 // The topic is never created; it fails when the topic does not exist.
-func (c *Client) CreateSubscription(ctx context.Context, topic, subscription string, expiry time.Duration) (*Subscriber, error) {
-	topicName := fmt.Sprintf("projects/%s/topics/%s", c.c.Project(), topic)
-	if _, err := c.c.TopicAdminClient.GetTopic(ctx, &pubsubpb.GetTopicRequest{Topic: topicName}); err != nil {
+func (cli *Client) CreateSubscription(ctx context.Context, topic, subscription string, expiry time.Duration) (*Subscriber, error) {
+	topicName := fmt.Sprintf("projects/%s/topics/%s", cli.client.Project(), topic)
+	if _, err := cli.client.TopicAdminClient.GetTopic(ctx, &pubsubpb.GetTopicRequest{Topic: topicName}); err != nil {
 		return nil, missing("topic", topicName, err)
 	}
-	name := fmt.Sprintf("projects/%s/subscriptions/%s", c.c.Project(), subscription)
-	if _, err := c.c.SubscriptionAdminClient.CreateSubscription(ctx, &pubsubpb.Subscription{
+	name := fmt.Sprintf("projects/%s/subscriptions/%s", cli.client.Project(), subscription)
+	if _, err := cli.client.SubscriptionAdminClient.CreateSubscription(ctx, &pubsubpb.Subscription{
 		Name:               name,
 		Topic:              topicName,
 		AckDeadlineSeconds: 10,
@@ -76,13 +76,13 @@ func (c *Client) CreateSubscription(ctx context.Context, topic, subscription str
 	}); err != nil {
 		return nil, fmt.Errorf("pubsub: create subscription %s: %w", name, err)
 	}
-	return c.c.Subscriber(subscription), nil
+	return cli.client.Subscriber(subscription), nil
 }
 
 // DeleteSubscription deletes a subscription made by CreateSubscription.
-func (c *Client) DeleteSubscription(ctx context.Context, subscription string) error {
-	name := fmt.Sprintf("projects/%s/subscriptions/%s", c.c.Project(), subscription)
-	if err := c.c.SubscriptionAdminClient.DeleteSubscription(ctx, &pubsubpb.DeleteSubscriptionRequest{Subscription: name}); err != nil {
+func (cli *Client) DeleteSubscription(ctx context.Context, subscription string) error {
+	name := fmt.Sprintf("projects/%s/subscriptions/%s", cli.client.Project(), subscription)
+	if err := cli.client.SubscriptionAdminClient.DeleteSubscription(ctx, &pubsubpb.DeleteSubscriptionRequest{Subscription: name}); err != nil {
 		return fmt.Errorf("pubsub: delete subscription %s: %w", name, err)
 	}
 	return nil
@@ -97,13 +97,13 @@ func missing(kind, name string, err error) error {
 
 // Publisher publishes to one topic.
 type Publisher struct {
-	p *pubsub.Publisher
+	pub *pubsub.Publisher
 }
 
 // Publish sends one message and waits until Pub/Sub accepts it, returning its server id.
-func (p *Publisher) Publish(ctx context.Context, data []byte, attrs map[string]string) (string, error) {
-	return p.p.Publish(ctx, &pubsub.Message{Data: data, Attributes: attrs}).Get(ctx)
+func (pub *Publisher) Publish(ctx context.Context, data []byte, attrs map[string]string) (string, error) {
+	return pub.pub.Publish(ctx, &pubsub.Message{Data: data, Attributes: attrs}).Get(ctx)
 }
 
 // Stop sends the messages still buffered and stops the publisher.
-func (p *Publisher) Stop() { p.p.Stop() }
+func (pub *Publisher) Stop() { pub.pub.Stop() }

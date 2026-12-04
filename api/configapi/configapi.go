@@ -36,33 +36,33 @@ var errTrailingData = errors.New("data follows the JSON object")
 // lists and nothing may follow it. The generated decoder then reads the same
 // bytes again.
 func strictBody(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPatch {
-			next.ServeHTTP(w, r)
+	return http.HandlerFunc(func(res http.ResponseWriter, req *http.Request) {
+		if req.Method != http.MethodPatch {
+			next.ServeHTTP(res, req)
 			return
 		}
-		if mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || mt != "application/json" {
-			problem.Write(w, r, http.StatusUnsupportedMediaType, "the request body must be application/json")
+		if mt, _, err := mime.ParseMediaType(req.Header.Get("Content-Type")); err != nil || mt != "application/json" {
+			problem.Write(res, req, http.StatusUnsupportedMediaType, "the request body must be application/json")
 			return
 		}
-		body, err := io.ReadAll(r.Body)
+		body, err := io.ReadAll(req.Body)
 		if err == nil {
 			err = checkChange(body)
 		}
 		if err != nil {
-			api.RequestError(w, r, err)
+			api.RequestError(res, req, err)
 			return
 		}
-		r.Body = io.NopCloser(bytes.NewReader(body))
-		next.ServeHTTP(w, r)
+		req.Body = io.NopCloser(bytes.NewReader(body))
+		next.ServeHTTP(res, req)
 	})
 }
 
 func checkChange(body []byte) error {
-	var c SettingsChange
+	var change SettingsChange
 	dec := json.NewDecoder(bytes.NewReader(body))
 	dec.DisallowUnknownFields()
-	if err := dec.Decode(&c); err != nil {
+	if err := dec.Decode(&change); err != nil {
 		return err
 	}
 	if _, err := dec.Token(); !errors.Is(err, io.EOF) {

@@ -46,56 +46,56 @@ type fakes struct {
 	bearers    []string // the Authorization headers the services got
 }
 
-func (f *fakes) seen(ctx context.Context) (fail int) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.requestIDs = append(f.requestIDs, logging.RequestID(ctx))
-	return f.fail
+func (fake *fakes) seen(ctx context.Context) (fail int) {
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	fake.requestIDs = append(fake.requestIDs, logging.RequestID(ctx))
+	return fake.fail
 }
 
 type fakeCalculate struct{ *fakes }
 
-func (f fakeCalculate) CreateCalculation(ctx context.Context, req calculateapi.CreateCalculationRequestObject) (calculateapi.CreateCalculationResponseObject, error) {
-	p := api.NewProblem(ctx, f.seen(ctx), "forced")
-	switch p.Status {
+func (fake fakeCalculate) CreateCalculation(ctx context.Context, req calculateapi.CreateCalculationRequestObject) (calculateapi.CreateCalculationResponseObject, error) {
+	problem := api.NewProblem(ctx, fake.seen(ctx), "forced")
+	switch problem.Status {
 	case 413:
-		return calculateapi.CreateCalculation413ApplicationProblemPlusJSONResponse{TooLargeApplicationProblemPlusJSONResponse: calculateapi.TooLargeApplicationProblemPlusJSONResponse(p)}, nil
+		return calculateapi.CreateCalculation413ApplicationProblemPlusJSONResponse{TooLargeApplicationProblemPlusJSONResponse: calculateapi.TooLargeApplicationProblemPlusJSONResponse(problem)}, nil
 	case 415:
-		return calculateapi.CreateCalculation415ApplicationProblemPlusJSONResponse{UnsupportedMediaTypeApplicationProblemPlusJSONResponse: calculateapi.UnsupportedMediaTypeApplicationProblemPlusJSONResponse(p)}, nil
+		return calculateapi.CreateCalculation415ApplicationProblemPlusJSONResponse{UnsupportedMediaTypeApplicationProblemPlusJSONResponse: calculateapi.UnsupportedMediaTypeApplicationProblemPlusJSONResponse(problem)}, nil
 	case 500:
-		return calculateapi.CreateCalculation500ApplicationProblemPlusJSONResponse{InternalErrorApplicationProblemPlusJSONResponse: calculateapi.InternalErrorApplicationProblemPlusJSONResponse(p)}, nil
+		return calculateapi.CreateCalculation500ApplicationProblemPlusJSONResponse{InternalErrorApplicationProblemPlusJSONResponse: calculateapi.InternalErrorApplicationProblemPlusJSONResponse(problem)}, nil
 	case 503:
-		return calculateapi.CreateCalculation503ApplicationProblemPlusJSONResponse{UnavailableApplicationProblemPlusJSONResponse: calculateapi.UnavailableApplicationProblemPlusJSONResponse(p)}, nil
+		return calculateapi.CreateCalculation503ApplicationProblemPlusJSONResponse{UnavailableApplicationProblemPlusJSONResponse: calculateapi.UnavailableApplicationProblemPlusJSONResponse(problem)}, nil
 	}
-	b := req.Body
-	if b.Precision != nil && (*b.Precision < 1 || *b.Precision > 100) {
+	body := req.Body
+	if body.Precision != nil && (*body.Precision < 1 || *body.Precision > 100) {
 		vp := api.NewValidationProblem(ctx, api.FieldError{Field: "precision", Detail: "must be between 1 and 100"})
 		return calculateapi.CreateCalculation400ApplicationProblemPlusJSONResponse{ValidationErrorApplicationProblemPlusJSONResponse: calculateapi.ValidationErrorApplicationProblemPlusJSONResponse(vp)}, nil
 	}
-	if i := strings.IndexRune(b.Expression, 'ü'); i >= 0 {
+	if idx := strings.IndexRune(body.Expression, 'ü'); idx >= 0 {
 		var pos int32
-		for range b.Expression[:i] {
+		for range body.Expression[:idx] {
 			pos++
 		}
 		return calculateapi.CreateCalculation422ApplicationProblemPlusJSONResponse(api.NewExpressionProblem(ctx, "unknown_name", pos, 1, "unknown name")), nil
 	}
-	c := api.Calculation{
-		Id: strconv.Itoa(len(f.items) + 1), Expression: b.Expression, Canonical: b.Expression, Result: "42",
+	calc := api.Calculation{
+		Id: strconv.Itoa(len(fake.items) + 1), Expression: body.Expression, Canonical: body.Expression, Result: "42",
 		Exact: true, AngleUnit: api.Radians, Precision: 34, CreatedAt: time.Date(2026, 12, 3, 0, 0, 0, 0, time.UTC),
-		Steps: []api.CalculationStep{{Text: b.Expression, Value: "42", Exact: true}},
+		Steps: []api.CalculationStep{{Text: body.Expression, Value: "42", Exact: true}},
 	}
-	f.mu.Lock()
-	f.items = append([]api.Calculation{c}, f.items...)
-	f.mu.Unlock()
-	return calculateapi.CreateCalculation201JSONResponse(c), nil
+	fake.mu.Lock()
+	fake.items = append([]api.Calculation{calc}, fake.items...)
+	fake.mu.Unlock()
+	return calculateapi.CreateCalculation201JSONResponse(calc), nil
 }
 
-func (f fakeCalculate) GetHealthz(context.Context, calculateapi.GetHealthzRequestObject) (calculateapi.GetHealthzResponseObject, error) {
+func (fake fakeCalculate) GetHealthz(context.Context, calculateapi.GetHealthzRequestObject) (calculateapi.GetHealthzResponseObject, error) {
 	return calculateapi.GetHealthz200JSONResponse{Status: "ok"}, nil
 }
 
-func (f fakeCalculate) GetReadyz(ctx context.Context, _ calculateapi.GetReadyzRequestObject) (calculateapi.GetReadyzResponseObject, error) {
-	if f.notReady {
+func (fake fakeCalculate) GetReadyz(ctx context.Context, _ calculateapi.GetReadyzRequestObject) (calculateapi.GetReadyzResponseObject, error) {
+	if fake.notReady {
 		return calculateapi.GetReadyz503ApplicationProblemPlusJSONResponse(api.NewProblem(ctx, 503, "")), nil
 	}
 	return calculateapi.GetReadyz200JSONResponse{Status: "ok"}, nil
@@ -103,72 +103,72 @@ func (f fakeCalculate) GetReadyz(ctx context.Context, _ calculateapi.GetReadyzRe
 
 type fakeHistory struct{ *fakes }
 
-func (f fakeHistory) ListCalculations(ctx context.Context, req historyapi.ListCalculationsRequestObject) (historyapi.ListCalculationsResponseObject, error) {
+func (fake fakeHistory) ListCalculations(ctx context.Context, req historyapi.ListCalculationsRequestObject) (historyapi.ListCalculationsResponseObject, error) {
 	if _, ok := auth.UserFrom(ctx); !ok {
 		return historyapi.ListCalculations401ApplicationProblemPlusJSONResponse{UnauthorizedApplicationProblemPlusJSONResponse: unauthorized(ctx)}, nil
 	}
-	switch p := api.NewProblem(ctx, f.seen(ctx), "forced"); p.Status {
+	switch problem := api.NewProblem(ctx, fake.seen(ctx), "forced"); problem.Status {
 	case 500:
-		return historyapi.ListCalculations500ApplicationProblemPlusJSONResponse{InternalErrorApplicationProblemPlusJSONResponse: historyapi.InternalErrorApplicationProblemPlusJSONResponse(p)}, nil
+		return historyapi.ListCalculations500ApplicationProblemPlusJSONResponse{InternalErrorApplicationProblemPlusJSONResponse: historyapi.InternalErrorApplicationProblemPlusJSONResponse(problem)}, nil
 	case 503:
-		return historyapi.ListCalculations503ApplicationProblemPlusJSONResponse{UnavailableApplicationProblemPlusJSONResponse: historyapi.UnavailableApplicationProblemPlusJSONResponse(p)}, nil
+		return historyapi.ListCalculations503ApplicationProblemPlusJSONResponse{UnavailableApplicationProblemPlusJSONResponse: historyapi.UnavailableApplicationProblemPlusJSONResponse(problem)}, nil
 	}
 	limit, start := 20, 0
-	if l := req.Params.Limit; l != nil {
-		limit = int(*l)
+	if pageSize := req.Params.Limit; pageSize != nil {
+		limit = int(*pageSize)
 	}
-	if c := req.Params.Cursor; c != nil {
-		start, _ = strconv.Atoi(*c)
+	if cursor := req.Params.Cursor; cursor != nil {
+		start, _ = strconv.Atoi(*cursor)
 	}
 	if limit < 1 || limit > 100 {
 		vp := api.NewValidationProblem(ctx, api.FieldError{Field: "limit", Detail: "must be between 1 and 100"})
 		return historyapi.ListCalculations400ApplicationProblemPlusJSONResponse{ValidationErrorApplicationProblemPlusJSONResponse: historyapi.ValidationErrorApplicationProblemPlusJSONResponse(vp)}, nil
 	}
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	end := min(start+limit, len(f.items))
-	page := api.CalculationPage{Items: append([]api.Calculation{}, f.items[start:end]...)}
-	if end < len(f.items) {
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	end := min(start+limit, len(fake.items))
+	page := api.CalculationPage{Items: append([]api.Calculation{}, fake.items[start:end]...)}
+	if end < len(fake.items) {
 		page.NextCursor = new(strconv.Itoa(end))
 	}
 	return historyapi.ListCalculations200JSONResponse(page), nil
 }
 
-func (f fakeHistory) GetCalculation(ctx context.Context, req historyapi.GetCalculationRequestObject) (historyapi.GetCalculationResponseObject, error) {
+func (fake fakeHistory) GetCalculation(ctx context.Context, req historyapi.GetCalculationRequestObject) (historyapi.GetCalculationResponseObject, error) {
 	if _, ok := auth.UserFrom(ctx); !ok {
 		return historyapi.GetCalculation401ApplicationProblemPlusJSONResponse{UnauthorizedApplicationProblemPlusJSONResponse: unauthorized(ctx)}, nil
 	}
-	if p := api.NewProblem(ctx, f.seen(ctx), "forced"); p.Status == 500 {
-		return historyapi.GetCalculation500ApplicationProblemPlusJSONResponse{InternalErrorApplicationProblemPlusJSONResponse: historyapi.InternalErrorApplicationProblemPlusJSONResponse(p)}, nil
+	if problem := api.NewProblem(ctx, fake.seen(ctx), "forced"); problem.Status == 500 {
+		return historyapi.GetCalculation500ApplicationProblemPlusJSONResponse{InternalErrorApplicationProblemPlusJSONResponse: historyapi.InternalErrorApplicationProblemPlusJSONResponse(problem)}, nil
 	}
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	for _, c := range f.items {
-		if c.Id == req.Id {
-			return historyapi.GetCalculation200JSONResponse(c), nil
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	for _, calc := range fake.items {
+		if calc.Id == req.Id {
+			return historyapi.GetCalculation200JSONResponse(calc), nil
 		}
 	}
 	return historyapi.GetCalculation404ApplicationProblemPlusJSONResponse(api.NewProblem(ctx, 404, "no calculation with this id")), nil
 }
 
-func (f fakeHistory) ClearCalculations(ctx context.Context, _ historyapi.ClearCalculationsRequestObject) (historyapi.ClearCalculationsResponseObject, error) {
+func (fake fakeHistory) ClearCalculations(ctx context.Context, _ historyapi.ClearCalculationsRequestObject) (historyapi.ClearCalculationsResponseObject, error) {
 	if _, ok := auth.UserFrom(ctx); !ok {
 		return historyapi.ClearCalculations401ApplicationProblemPlusJSONResponse{UnauthorizedApplicationProblemPlusJSONResponse: unauthorized(ctx)}, nil
 	}
-	if p := api.NewProblem(ctx, f.seen(ctx), "forced"); p.Status == 500 {
-		return historyapi.ClearCalculations500ApplicationProblemPlusJSONResponse{InternalErrorApplicationProblemPlusJSONResponse: historyapi.InternalErrorApplicationProblemPlusJSONResponse(p)}, nil
+	if problem := api.NewProblem(ctx, fake.seen(ctx), "forced"); problem.Status == 500 {
+		return historyapi.ClearCalculations500ApplicationProblemPlusJSONResponse{InternalErrorApplicationProblemPlusJSONResponse: historyapi.InternalErrorApplicationProblemPlusJSONResponse(problem)}, nil
 	}
-	f.mu.Lock()
-	f.items = nil
-	f.mu.Unlock()
+	fake.mu.Lock()
+	fake.items = nil
+	fake.mu.Unlock()
 	return historyapi.ClearCalculations204Response{}, nil
 }
 
-func (f fakeHistory) GetHealthz(context.Context, historyapi.GetHealthzRequestObject) (historyapi.GetHealthzResponseObject, error) {
+func (fake fakeHistory) GetHealthz(context.Context, historyapi.GetHealthzRequestObject) (historyapi.GetHealthzResponseObject, error) {
 	return historyapi.GetHealthz200JSONResponse{Status: "ok"}, nil
 }
 
-func (f fakeHistory) GetReadyz(context.Context, historyapi.GetReadyzRequestObject) (historyapi.GetReadyzResponseObject, error) {
+func (fake fakeHistory) GetReadyz(context.Context, historyapi.GetReadyzRequestObject) (historyapi.GetReadyzResponseObject, error) {
 	return historyapi.GetReadyz200JSONResponse{Status: "ok"}, nil
 }
 
@@ -182,22 +182,22 @@ type syncBuffer struct {
 	buf bytes.Buffer
 }
 
-func (b *syncBuffer) Write(p []byte) (int, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.buf.Write(p)
+func (buf *syncBuffer) Write(data []byte) (int, error) {
+	buf.mu.Lock()
+	defer buf.mu.Unlock()
+	return buf.buf.Write(data)
 }
 
-func (b *syncBuffer) String() string {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.buf.String()
+func (buf *syncBuffer) String() string {
+	buf.mu.Lock()
+	defer buf.mu.Unlock()
+	return buf.buf.String()
 }
 
 type env struct {
-	t          *testing.T
+	test       *testing.T
 	base       string
-	f          *fakes
+	fake       *fakes
 	calc, hist *httptest.Server
 	game       *httptest.Server
 	logs       *syncBuffer
@@ -209,145 +209,145 @@ type env struct {
 }
 
 // launch runs the gateway as main does, on a free port, in front of fresh fakes.
-func launch(t *testing.T) *env {
-	t.Helper()
-	f := &fakes{}
-	iss := authtest.Start(t)
-	verifier := iss.Verifier(t)
+func launch(test *testing.T) *env {
+	test.Helper()
+	fake := &fakes{}
+	iss := authtest.Start(test)
+	verifier := iss.Verifier(test)
 	serve := func(register func(*http.ServeMux)) *httptest.Server {
 		mux := http.NewServeMux()
 		register(mux)
-		record := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			f.mu.Lock()
-			f.bearers = append(f.bearers, r.Header.Get("Authorization"))
-			f.mu.Unlock()
-			verifier.Middleware(mux).ServeHTTP(w, r)
+		record := http.HandlerFunc(func(res http.ResponseWriter, req *http.Request) {
+			fake.mu.Lock()
+			fake.bearers = append(fake.bearers, req.Header.Get("Authorization"))
+			fake.mu.Unlock()
+			verifier.Middleware(mux).ServeHTTP(res, req)
 		})
 		srv := httptest.NewServer(httpserver.RequestID()(record))
-		t.Cleanup(srv.Close)
+		test.Cleanup(srv.Close)
 		return srv
 	}
 	discard := slog.New(slog.DiscardHandler)
-	calc := serve(func(m *http.ServeMux) { calculateapi.Register(m, fakeCalculate{f}, discard) })
-	hist := serve(func(m *http.ServeMux) { historyapi.Register(m, fakeHistory{f}, discard) })
-	game := serve(func(m *http.ServeMux) { gameapi.Register(m, fakeGame{}, discard) })
+	calc := serve(func(routes *http.ServeMux) { calculateapi.Register(routes, fakeCalculate{fake}, discard) })
+	hist := serve(func(routes *http.ServeMux) { historyapi.Register(routes, fakeHistory{fake}, discard) })
+	game := serve(func(routes *http.ServeMux) { gameapi.Register(routes, fakeGame{}, discard) })
 
 	logs := &syncBuffer{}
-	pubsubtest.Start(t)
-	cfgSrv := settingstest.Start(t)
+	pubsubtest.Start(test)
+	cfgSrv := settingstest.Start(test)
 	level := new(slog.LevelVar)
 	ctx, cancel := context.WithCancel(context.Background())
 	addrc := make(chan net.Addr, 1)
 	done := make(chan error, 1)
 	// The issuer sends the browser back to PUBLIC_URL, so the port is chosen first.
-	l, err := net.Listen("tcp", "127.0.0.1:0")
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
-		t.Fatal(err)
+		test.Fatal(err)
 	}
-	addr := l.Addr().String()
-	_ = l.Close()
+	addr := listener.Addr().String()
+	_ = listener.Close()
 	cfg := config{
-		Addr: addr, CalculateURL: calc.URL, HistoryURL: hist.URL, GameURL: game.URL, DatabaseURL: pgtest.NewDatabase(t), Auth: iss.Config(),
+		Addr: addr, CalculateURL: calc.URL, HistoryURL: hist.URL, GameURL: game.URL, DatabaseURL: pgtest.NewDatabase(test), Auth: iss.Config(),
 		Session:   web.SessionConfig{ClientID: "calculator-web", ClientSecret: "secret", Key: make([]byte, 32), PublicURL: "http://" + addr},
 		ConfigURL: cfgSrv.URL, PubSubProjectID: pubsubtest.ProjectID, level: level,
 	}
 	logger := logging.New(logs, logging.Options{Level: level, Service: "gateway"})
-	go func() { done <- run(ctx, cfg, logger, func(a net.Addr) { addrc <- a }) }()
-	t.Cleanup(func() {
+	go func() { done <- run(ctx, cfg, logger, func(bound net.Addr) { addrc <- bound }) }()
+	test.Cleanup(func() {
 		cancel()
 		if err := <-done; err != nil {
-			t.Errorf("gateway: %v", err)
+			test.Errorf("gateway: %v", err)
 		}
 	})
 	select {
-	case a := <-addrc:
+	case bound := <-addrc:
 		jar, _ := cookiejar.New(nil)
-		return &env{t: t, base: "http://" + a.String(), f: f, calc: calc, hist: hist, game: game, logs: logs, cfg: cfgSrv, level: level,
-			iss: iss, token: iss.Token(t, "user-1", "demo"), client: &http.Client{Jar: jar}}
+		return &env{test: test, base: "http://" + bound.String(), fake: fake, calc: calc, hist: hist, game: game, logs: logs, cfg: cfgSrv, level: level,
+			iss: iss, token: iss.Token(test, "user-1", "demo"), client: &http.Client{Jar: jar}}
 	case err := <-done:
-		t.Fatalf("gateway did not start: %v", err)
+		test.Fatalf("gateway did not start: %v", err)
 	}
 	return nil
 }
 
 // send does one request; contentType is set when not empty.
-func (e *env) send(method, path, contentType, body string, header map[string]string) (int, http.Header, string) {
-	e.t.Helper()
-	req, err := http.NewRequestWithContext(context.Background(), method, e.base+path, strings.NewReader(body))
+func (stack *env) send(method, path, contentType, body string, header map[string]string) (int, http.Header, string) {
+	stack.test.Helper()
+	req, err := http.NewRequestWithContext(context.Background(), method, stack.base+path, strings.NewReader(body))
 	if err != nil {
-		e.t.Fatal(err)
+		stack.test.Fatal(err)
 	}
 	if contentType != "" {
 		req.Header.Set("Content-Type", contentType)
 	}
-	if e.token != "" {
-		req.Header.Set("Authorization", "Bearer "+e.token)
+	if stack.token != "" {
+		req.Header.Set("Authorization", "Bearer "+stack.token)
 	}
-	for k, v := range header {
-		req.Header.Set(k, v)
+	for key, val := range header {
+		req.Header.Set(key, val)
 	}
-	resp, err := e.client.Do(req)
+	resp, err := stack.client.Do(req)
 	if err != nil {
-		e.t.Fatal(err)
+		stack.test.Fatal(err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	raw, err := io.ReadAll(resp.Body)
 	if err != nil {
-		e.t.Fatal(err)
+		stack.test.Fatal(err)
 	}
 	return resp.StatusCode, resp.Header, string(raw)
 }
 
 // do is send for the JSON API, with the body decoded.
-func (e *env) do(method, path, body string) (int, http.Header, map[string]any) {
-	e.t.Helper()
+func (stack *env) do(method, path, body string) (int, http.Header, map[string]any) {
+	stack.test.Helper()
 	ct := ""
 	if body != "" {
 		ct = "application/json"
 	}
-	status, hdr, raw := e.send(method, path, ct, body, nil)
+	status, hdr, raw := stack.send(method, path, ct, body, nil)
 	var out map[string]any
 	if strings.TrimSpace(raw) != "" {
 		dec := json.NewDecoder(strings.NewReader(raw))
 		dec.UseNumber()
 		if err := dec.Decode(&out); err != nil {
-			e.t.Fatalf("%s %s: body %q is not a JSON object: %v", method, path, raw, err)
+			stack.test.Fatalf("%s %s: body %q is not a JSON object: %v", method, path, raw, err)
 		}
 	}
 	return status, hdr, out
 }
 
-func TestAPI(t *testing.T) {
-	e := launch(t)
+func TestAPI(test *testing.T) {
+	stack := launch(test)
 
-	status, hdr, created := e.do("POST", "/v1/calculations", `{"expression":"6*7","precision":34}`)
+	status, hdr, created := stack.do("POST", "/v1/calculations", `{"expression":"6*7","precision":34}`)
 	if status != 201 || created["result"] != "42" || created["canonical"] != "6*7" || created["precision"] != json.Number("34") ||
 		fmt.Sprint(created["steps"]) != "[map[exact:true text:6*7 value:42]]" {
-		t.Fatalf("POST: %d %v", status, created)
+		test.Fatalf("POST: %d %v", status, created)
 	}
 	if loc := hdr.Get("Location"); loc != "/v1/calculations/"+created["id"].(string) {
-		t.Errorf("Location %q for %v", loc, created["id"])
+		test.Errorf("Location %q for %v", loc, created["id"])
 	}
 
-	status, _, got := e.do("GET", "/v1/calculations/"+created["id"].(string), "")
+	status, _, got := stack.do("GET", "/v1/calculations/"+created["id"].(string), "")
 	if status != 200 {
-		t.Fatalf("GET one: %d %v", status, got)
+		test.Fatalf("GET one: %d %v", status, got)
 	}
-	for k, v := range created {
-		if !reflect.DeepEqual(got[k], v) {
-			t.Errorf("GET %s = %v, POST returned %v", k, got[k], v)
+	for key, val := range created {
+		if !reflect.DeepEqual(got[key], val) {
+			test.Errorf("GET %s = %v, POST returned %v", key, got[key], val)
 		}
 	}
 
-	for _, x := range []string{"2", "3", "4", "5"} {
-		e.do("POST", "/v1/calculations", `{"expression":"`+x+`"}`)
+	for _, input := range []string{"2", "3", "4", "5"} {
+		stack.do("POST", "/v1/calculations", `{"expression":"`+input+`"}`)
 	}
 	var seen []string
 	path := "/v1/calculations?limit=2"
 	for range 10 {
-		status, _, page := e.do("GET", path, "")
+		status, _, page := stack.do("GET", path, "")
 		if status != 200 {
-			t.Fatalf("list: %d %v", status, page)
+			test.Fatalf("list: %d %v", status, page)
 		}
 		for _, it := range page["items"].([]any) {
 			seen = append(seen, it.(map[string]any)["expression"].(string))
@@ -359,18 +359,18 @@ func TestAPI(t *testing.T) {
 		path = "/v1/calculations?limit=2&cursor=" + url.QueryEscape(next)
 	}
 	if strings.Join(seen, ",") != "5,4,3,2,6*7" {
-		t.Errorf("pages gave %v", seen)
+		test.Errorf("pages gave %v", seen)
 	}
 
-	if status, _, _ := e.do("DELETE", "/v1/calculations", ""); status != 204 {
-		t.Fatalf("DELETE: %d", status)
+	if status, _, _ := stack.do("DELETE", "/v1/calculations", ""); status != 204 {
+		test.Fatalf("DELETE: %d", status)
 	}
-	if _, _, page := e.do("GET", "/v1/calculations", ""); len(page["items"].([]any)) != 0 || page["next_cursor"] != nil {
-		t.Errorf("after clear: %v", page)
+	if _, _, page := stack.do("GET", "/v1/calculations", ""); len(page["items"].([]any)) != 0 || page["next_cursor"] != nil {
+		test.Errorf("after clear: %v", page)
 	}
 }
 
-func TestProblems(t *testing.T) {
+func TestProblems(test *testing.T) {
 	tests := []struct {
 		name, method, path, contentType, body string
 		fail                                  int  // forced status of the fakes
@@ -398,81 +398,81 @@ func TestProblems(t *testing.T) {
 		{"unknown route", "GET", "/v2/calculations", "", "", 0, false, 404, map[string]any{"type": "about:blank"}, false},
 	}
 	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			e := launch(t)
-			e.f.fail = tt.fail
+		test.Run(tt.name, func(test *testing.T) {
+			stack := launch(test)
+			stack.fake.fail = tt.fail
 			if tt.down {
-				e.calc.Close()
-				e.hist.Close()
+				stack.calc.Close()
+				stack.hist.Close()
 			}
-			status, hdr, raw := e.send(tt.method, tt.path, tt.contentType, tt.body, nil)
+			status, hdr, raw := stack.send(tt.method, tt.path, tt.contentType, tt.body, nil)
 			var body map[string]any
 			dec := json.NewDecoder(strings.NewReader(raw))
 			dec.UseNumber()
 			if err := dec.Decode(&body); err != nil {
-				t.Fatalf("body %q: %v", raw, err)
+				test.Fatalf("body %q: %v", raw, err)
 			}
 			if status != tt.status || body["status"] != json.Number(strconv.Itoa(tt.status)) {
-				t.Fatalf("status %d, want %d: %v", status, tt.status, body)
+				test.Fatalf("status %d, want %d: %v", status, tt.status, body)
 			}
 			if ct := hdr.Get("Content-Type"); ct != "application/problem+json" {
-				t.Errorf("Content-Type %q", ct)
+				test.Errorf("Content-Type %q", ct)
 			}
 			if body["request_id"] != hdr.Get("X-Request-Id") {
-				t.Errorf("request_id %v, header %q", body["request_id"], hdr.Get("X-Request-Id"))
+				test.Errorf("request_id %v, header %q", body["request_id"], hdr.Get("X-Request-Id"))
 			}
-			for k, v := range tt.check {
-				if body[k] != v {
-					t.Errorf("%s = %v, want %v (body %v)", k, body[k], v, body)
+			for key, val := range tt.check {
+				if body[key] != val {
+					test.Errorf("%s = %v, want %v (body %v)", key, body[key], val, body)
 				}
 			}
-			if reached := len(e.f.requestIDs) > 0; reached != tt.reached {
-				t.Errorf("reached a service: %v, want %v", reached, tt.reached)
+			if reached := len(stack.fake.requestIDs) > 0; reached != tt.reached {
+				test.Errorf("reached a service: %v, want %v", reached, tt.reached)
 			}
 			// A service's own 503 was logged by that service, not again here.
-			errors := strings.Count(e.logs.String(), `"severity":"ERROR"`)
+			errors := strings.Count(stack.logs.String(), `"severity":"ERROR"`)
 			if want := map[bool]int{true: 1}[tt.status >= 500 && tt.fail != 503]; errors != want {
-				t.Errorf("%d error lines, want %d: %s", errors, want, e.logs)
+				test.Errorf("%d error lines, want %d: %s", errors, want, stack.logs)
 			}
 		})
 	}
 }
 
-func TestAuth(t *testing.T) {
-	e := launch(t)
-	token := e.token
-	if status, hdr, body := e.do("POST", "/v1/calculations", `{"expression":"1"}`); status != 201 || hdr.Get("Location") == "" {
-		t.Errorf("logged in: %d %v %v, want 201 with Location", status, hdr, body)
+func TestAuth(test *testing.T) {
+	stack := launch(test)
+	token := stack.token
+	if status, hdr, body := stack.do("POST", "/v1/calculations", `{"expression":"1"}`); status != 201 || hdr.Get("Location") == "" {
+		test.Errorf("logged in: %d %v %v, want 201 with Location", status, hdr, body)
 	}
-	e.token = ""
-	if status, hdr, body := e.do("POST", "/v1/calculations", `{"expression":"1"}`); status != 201 || hdr.Get("Location") != "" {
-		t.Errorf("anonymous: %d %v %v, want 201 without Location", status, hdr, body)
+	stack.token = ""
+	if status, hdr, body := stack.do("POST", "/v1/calculations", `{"expression":"1"}`); status != 201 || hdr.Get("Location") != "" {
+		test.Errorf("anonymous: %d %v %v, want 201 without Location", status, hdr, body)
 	}
-	for _, r := range [][2]string{{"GET", "/v1/calculations"}, {"GET", "/v1/calculations/1"}, {"DELETE", "/v1/calculations"}} {
-		if status, hdr, body := e.do(r[0], r[1], ""); status != 401 || hdr.Get("WWW-Authenticate") != "Bearer" || body["status"] != json.Number("401") {
-			t.Errorf("anonymous %s %s: %d %v %v, want history's 401", r[0], r[1], status, hdr, body)
+	for _, route := range [][2]string{{"GET", "/v1/calculations"}, {"GET", "/v1/calculations/1"}, {"DELETE", "/v1/calculations"}} {
+		if status, hdr, body := stack.do(route[0], route[1], ""); status != 401 || hdr.Get("WWW-Authenticate") != "Bearer" || body["status"] != json.Number("401") {
+			test.Errorf("anonymous %s %s: %d %v %v, want history's 401", route[0], route[1], status, hdr, body)
 		}
 	}
-	if got := strings.Join(e.f.bearers, ","); got != "Bearer "+token+",,,," {
-		t.Errorf("services got %q; want the token unchanged, then none", got)
+	if got := strings.Join(stack.fake.bearers, ","); got != "Bearer "+token+",,,," {
+		test.Errorf("services got %q; want the token unchanged, then none", got)
 	}
-	e.token = "x.y.z"
-	if status, hdr, _ := e.do("GET", "/v1/calculations", ""); status != 401 || !strings.Contains(hdr.Get("WWW-Authenticate"), "invalid_token") || len(e.f.bearers) != 5 {
-		t.Errorf("bad token: %d %v, reached %d", status, hdr, len(e.f.bearers))
+	stack.token = "x.y.z"
+	if status, hdr, _ := stack.do("GET", "/v1/calculations", ""); status != 401 || !strings.Contains(hdr.Get("WWW-Authenticate"), "invalid_token") || len(stack.fake.bearers) != 5 {
+		test.Errorf("bad token: %d %v, reached %d", status, hdr, len(stack.fake.bearers))
 	}
 }
 
-func TestRequestIDReachesServices(t *testing.T) {
-	e := launch(t)
+func TestRequestIDReachesServices(test *testing.T) {
+	stack := launch(test)
 	hdr := map[string]string{"X-Request-Id": "trace-42"}
-	e.send("POST", "/v1/calculations", "application/json", `{"expression":"1"}`, hdr)
-	e.send("GET", "/v1/calculations", "", "", hdr)
-	if got := strings.Join(e.f.requestIDs, ","); got != "trace-42,trace-42" {
-		t.Errorf("services saw request ids %q", got)
+	stack.send("POST", "/v1/calculations", "application/json", `{"expression":"1"}`, hdr)
+	stack.send("GET", "/v1/calculations", "", "", hdr)
+	if got := strings.Join(stack.fake.requestIDs, ","); got != "trace-42,trace-42" {
+		test.Errorf("services saw request ids %q", got)
 	}
 }
 
-func TestHealth(t *testing.T) {
+func TestHealth(test *testing.T) {
 	tests := []struct {
 		name                         string
 		notReady, histDown, gameDown bool
@@ -484,50 +484,50 @@ func TestHealth(t *testing.T) {
 		{"game down", false, false, true, 503},
 	}
 	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			e := launch(t)
-			e.f.notReady = tt.notReady
+		test.Run(tt.name, func(test *testing.T) {
+			stack := launch(test)
+			stack.fake.notReady = tt.notReady
 			if tt.histDown {
-				e.hist.Close()
+				stack.hist.Close()
 			}
 			if tt.gameDown {
-				e.game.Close()
+				stack.game.Close()
 			}
-			if status, _, body := e.do("GET", "/healthz", ""); status != 200 || body["status"] != "ok" {
-				t.Errorf("healthz: %d %v", status, body)
+			if status, _, body := stack.do("GET", "/healthz", ""); status != 200 || body["status"] != "ok" {
+				test.Errorf("healthz: %d %v", status, body)
 			}
-			if status, _, body := e.do("GET", "/readyz", ""); status != tt.ready {
-				t.Errorf("readyz: %d %v, want %d", status, body, tt.ready)
+			if status, _, body := stack.do("GET", "/readyz", ""); status != tt.ready {
+				test.Errorf("readyz: %d %v, want %d", status, body, tt.ready)
 			}
 		})
 	}
 }
 
-func TestWeb(t *testing.T) {
-	e := launch(t)
-	e.token = "" // the page logs in with a session cookie
+func TestWeb(test *testing.T) {
+	stack := launch(test)
+	stack.token = "" // the page logs in with a session cookie
 	const form = "application/x-www-form-urlencoded"
 	htmx := map[string]string{"HX-Request": "true", "Sec-Fetch-Site": "same-origin"}
 
-	if _, _, body := e.send("GET", "/", "", "", nil); !strings.Contains(body, `href="/auth/login"`) || !strings.Contains(body, "to keep a history") {
-		t.Fatalf("anonymous page: %s", body)
+	if _, _, body := stack.send("GET", "/", "", "", nil); !strings.Contains(body, `href="/auth/login"`) || !strings.Contains(body, "to keep a history") {
+		test.Fatalf("anonymous page: %s", body)
 	}
 	// The client follows the issuer back to the callback and on to the page.
-	if status, _, body := e.send("GET", "/auth/login", "", "", nil); status != 200 || !strings.Contains(body, `demo</span>`) {
-		t.Fatalf("after login: %d %s", status, body)
+	if status, _, body := stack.send("GET", "/auth/login", "", "", nil); status != 200 || !strings.Contains(body, `demo</span>`) {
+		test.Fatalf("after login: %d %s", status, body)
 	}
 
 	// The settings page needs the role config-writer, which this login lacks.
-	if status, _, body := e.send("GET", "/settings", "", "", nil); status != 403 || !strings.Contains(body, "needs the role config-writer") {
-		t.Fatalf("GET /settings without the role: %d %s", status, body)
+	if status, _, body := stack.send("GET", "/settings", "", "", nil); status != 403 || !strings.Contains(body, "needs the role config-writer") {
+		test.Fatalf("GET /settings without the role: %d %s", status, body)
 	}
-	if status, _, _ := e.send("POST", "/web/settings", form, "key=log_level&value=debug", htmx); status != 403 {
-		t.Fatalf("POST /web/settings without the role: %d", status)
+	if status, _, _ := stack.send("POST", "/web/settings", form, "key=log_level&value=debug", htmx); status != 403 {
+		test.Fatalf("POST /web/settings without the role: %d", status)
 	}
 
 	for _, path := range []string{"/", "/game"} {
-		if status, _, body := e.send("GET", path, "", "", nil); status != 200 || !strings.Contains(body, `hx-post="/web/calculate"`) && !strings.Contains(body, `data-game="root"`) {
-			t.Fatalf("GET %s: %d %s", path, status, body)
+		if status, _, body := stack.send("GET", path, "", "", nil); status != 200 || !strings.Contains(body, `hx-post="/web/calculate"`) && !strings.Contains(body, `data-game="root"`) {
+			test.Fatalf("GET %s: %d %s", path, status, body)
 		}
 	}
 
@@ -549,27 +549,27 @@ func TestWeb(t *testing.T) {
 		{"clear", "POST", "/web/history/clear", "", 200, `<ol id="history-list" class="tape-list"></ol>`},
 	}
 	for _, tt := range tests {
-		status, _, body := e.send(tt.method, tt.path, form, tt.body, htmx)
+		status, _, body := stack.send(tt.method, tt.path, form, tt.body, htmx)
 		if status != tt.status || !strings.Contains(body, tt.contains) {
-			t.Errorf("%s: %d %s; want %d with %q", tt.name, status, body, tt.status, tt.contains)
+			test.Errorf("%s: %d %s; want %d with %q", tt.name, status, body, tt.status, tt.contains)
 		}
 	}
-	if len(e.f.items) != 0 {
-		t.Errorf("history after clear: %v", e.f.items)
+	if len(stack.fake.items) != 0 {
+		test.Errorf("history after clear: %v", stack.fake.items)
 	}
 
-	status, hdr, _ := e.send("POST", "/auth/logout", "", "", htmx)
-	if status != 204 || !strings.HasPrefix(hdr.Get("HX-Redirect"), e.iss.URL+"/logout?") {
-		t.Errorf("logout: %d %v", status, hdr)
+	status, hdr, _ := stack.send("POST", "/auth/logout", "", "", htmx)
+	if status != 204 || !strings.HasPrefix(hdr.Get("HX-Redirect"), stack.iss.URL+"/logout?") {
+		test.Errorf("logout: %d %v", status, hdr)
 	}
-	if _, _, body := e.send("GET", "/", "", "", nil); !strings.Contains(body, `href="/auth/login"`) {
-		t.Errorf("still logged in after logout")
+	if _, _, body := stack.send("GET", "/", "", "", nil); !strings.Contains(body, `href="/auth/login"`) {
+		test.Errorf("still logged in after logout")
 	}
 }
 
-func TestLoadConfig(t *testing.T) {
-	env := func(m map[string]string) func(string) (string, bool) {
-		return func(k string) (string, bool) { v, ok := m[k]; return v, ok }
+func TestLoadConfig(test *testing.T) {
+	env := func(values map[string]string) func(string) (string, bool) {
+		return func(key string) (string, bool) { val, ok := values[key]; return val, ok }
 	}
 	urls := map[string]string{
 		"CALCULATE_URL": "http://calculate:8080", "HISTORY_URL": "http://history:8080", "GAME_URL": "http://game:8080", "DATABASE_URL": "postgres://db/calc",
@@ -578,28 +578,28 @@ func TestLoadConfig(t *testing.T) {
 		"CONFIG_URL": "http://config:8080", "PUBSUB_PROJECT_ID": "p",
 	}
 
-	c, err := loadConfig(env(urls))
-	if err != nil || c.Addr != ":8080" || c.LogLevel != slog.LevelInfo || c.Environment != "local" || c.CalculateURL != urls["CALCULATE_URL"] ||
-		c.Session.ClientID != "calculator-web" || c.Session.PublicURL != "http://localhost:8080" || len(c.Session.Key) != 32 ||
-		c.ConfigURL != "http://config:8080" || c.PubSubProjectID != "p" {
-		t.Errorf("defaults: %+v, %v", c, err)
+	cfg, err := loadConfig(env(urls))
+	if err != nil || cfg.Addr != ":8080" || cfg.LogLevel != slog.LevelInfo || cfg.Environment != "local" || cfg.CalculateURL != urls["CALCULATE_URL"] ||
+		cfg.Session.ClientID != "calculator-web" || cfg.Session.PublicURL != "http://localhost:8080" || len(cfg.Session.Key) != 32 ||
+		cfg.ConfigURL != "http://config:8080" || cfg.PubSubProjectID != "p" {
+		test.Errorf("defaults: %+v, %v", cfg, err)
 	}
 	_, err = loadConfig(env(map[string]string{"LOG_LEVEL": "loud", "HISTORY_URL": "history:8080", "GAME_URL": "game", "SESSION_KEY": "c2hvcnQ=", "PUBLIC_URL": "localhost", "CONFIG_URL": "config"}))
 	for _, want := range []string{"CALCULATE_URL is required", "HISTORY_URL: must be", "GAME_URL: must be", "LOG_LEVEL", "SESSION_KEY: must be", "PUBLIC_URL: must be", "OIDC_ISSUER_URL is required", "OIDC_CLIENT_SECRET is required", "DATABASE_URL is required", "CONFIG_URL: must be", "PUBSUB_PROJECT_ID is required"} {
 		if err == nil || !strings.Contains(err.Error(), want) {
-			t.Errorf("want %q reported, got %v", want, err)
+			test.Errorf("want %q reported, got %v", want, err)
 		}
 	}
 }
 
 // log_level is a runtime setting: a change applies to the running gateway.
-func TestRuntimeLogLevel(t *testing.T) {
-	e := launch(t)
-	if e.level.Level() != slog.LevelInfo {
-		t.Fatalf("level at start %v", e.level.Level())
+func TestRuntimeLogLevel(test *testing.T) {
+	stack := launch(test)
+	if stack.level.Level() != slog.LevelInfo {
+		test.Fatalf("level at start %v", stack.level.Level())
 	}
-	e.cfg.Set(t, map[string]string{"log_level": "debug"})
-	settingstest.Eventually(t, "the level applies", func() bool { return e.level.Level() == slog.LevelDebug })
+	stack.cfg.Set(test, map[string]string{"log_level": "debug"})
+	settingstest.Eventually(test, "the level applies", func() bool { return stack.level.Level() == slog.LevelDebug })
 }
 
 // fakeGame answers the game's operations for a logged-in caller with a
@@ -653,28 +653,28 @@ func (fakeGame) GetReadyz(context.Context, gameapi.GetReadyzRequestObject) (game
 
 // The public API forwards the game's operations with the caller's token;
 // the page's /web/game routes need a session.
-func TestGame(t *testing.T) {
-	e := launch(t)
-	if status, _, body := e.do("GET", "/v1/game", ""); status != 200 || body["balance"].(map[string]any)["display"] != "0" {
-		t.Errorf("game: %d %v", status, body)
+func TestGame(test *testing.T) {
+	stack := launch(test)
+	if status, _, body := stack.do("GET", "/v1/game", ""); status != 200 || body["balance"].(map[string]any)["display"] != "0" {
+		test.Errorf("game: %d %v", status, body)
 	}
-	if status, _, body := e.do("POST", "/v1/game/presses", `{"count":4}`); status != 200 || body["accepted"] != json.Number("4") {
-		t.Errorf("press: %d %v", status, body)
+	if status, _, body := stack.do("POST", "/v1/game/presses", `{"count":4}`); status != 200 || body["accepted"] != json.Number("4") {
+		test.Errorf("press: %d %v", status, body)
 	}
-	if status, _, body := e.do("POST", "/v1/game/purchases", `{"kind":"operator","id":"add"}`); status != 409 || body["status"] != json.Number("409") {
-		t.Errorf("purchase: %d %v", status, body)
+	if status, _, body := stack.do("POST", "/v1/game/purchases", `{"kind":"operator","id":"add"}`); status != 409 || body["status"] != json.Number("409") {
+		test.Errorf("purchase: %d %v", status, body)
 	}
-	if status, _, body := e.do("POST", "/v1/game/purchases", `{"kind":"operator","id":"add","free":true}`); status != 400 {
-		t.Errorf("purchase with an unknown member: %d %v", status, body)
+	if status, _, body := stack.do("POST", "/v1/game/purchases", `{"kind":"operator","id":"add","free":true}`); status != 400 {
+		test.Errorf("purchase with an unknown member: %d %v", status, body)
 	}
-	if status, _, body := e.do("GET", "/v1/game/leaderboard?limit=1", ""); status != 200 || len(body["entries"].([]any)) != 1 {
-		t.Errorf("leaderboard: %d %v", status, body)
+	if status, _, body := stack.do("GET", "/v1/game/leaderboard?limit=1", ""); status != 200 || len(body["entries"].([]any)) != 1 {
+		test.Errorf("leaderboard: %d %v", status, body)
 	}
-	e.token = ""
-	if status, _, _ := e.do("GET", "/v1/game", ""); status != 401 {
-		t.Errorf("anonymous game: %d", status)
+	stack.token = ""
+	if status, _, _ := stack.do("GET", "/v1/game", ""); status != 401 {
+		test.Errorf("anonymous game: %d", status)
 	}
-	if status, _, _ := e.send("GET", "/web/game", "", "", map[string]string{"Sec-Fetch-Site": "same-origin"}); status != 401 {
-		t.Errorf("anonymous page game: %d", status)
+	if status, _, _ := stack.send("GET", "/web/game", "", "", map[string]string{"Sec-Fetch-Site": "same-origin"}); status != 401 {
+		test.Errorf("anonymous page game: %d", status)
 	}
 }

@@ -33,19 +33,19 @@ type Options struct {
 	Environment string
 }
 
-// New returns a logger that writes JSON lines to w.
-func New(w io.Writer, o Options) *slog.Logger {
-	h := slog.NewJSONHandler(w, &slog.HandlerOptions{Level: o.Level, ReplaceAttr: cloudNames})
-	return slog.New(contextHandler{h}).With(
-		slog.String(KeyService, o.Service),
-		slog.String(KeyVersion, o.Version),
-		slog.String(KeyEnvironment, o.Environment),
+// New returns a logger that writes JSON lines to out.
+func New(out io.Writer, opts Options) *slog.Logger {
+	handler := slog.NewJSONHandler(out, &slog.HandlerOptions{Level: opts.Level, ReplaceAttr: cloudNames})
+	return slog.New(contextHandler{handler}).With(
+		slog.String(KeyService, opts.Service),
+		slog.String(KeyVersion, opts.Version),
+		slog.String(KeyEnvironment, opts.Environment),
 	)
 }
 
 // ParseLevel reads debug, info, warn or error, in any case.
-func ParseLevel(s string) (slog.Level, error) {
-	switch strings.ToLower(s) {
+func ParseLevel(str string) (slog.Level, error) {
+	switch strings.ToLower(str) {
 	case "debug":
 		return slog.LevelDebug, nil
 	case "info":
@@ -55,31 +55,31 @@ func ParseLevel(s string) (slog.Level, error) {
 	case "error":
 		return slog.LevelError, nil
 	}
-	return 0, fmt.Errorf("unknown log level %q, want debug, info, warn or error", s)
+	return 0, fmt.Errorf("unknown log level %q, want debug, info, warn or error", str)
 }
 
 // cloudNames renames the built-in keys to the names Cloud Logging expects.
-func cloudNames(groups []string, a slog.Attr) slog.Attr {
+func cloudNames(groups []string, attr slog.Attr) slog.Attr {
 	if len(groups) > 0 {
-		return a
+		return attr
 	}
-	switch a.Key {
+	switch attr.Key {
 	case slog.LevelKey:
-		level, _ := a.Value.Any().(slog.Level)
+		level, _ := attr.Value.Any().(slog.Level)
 		return slog.String("severity", severity(level))
 	case slog.MessageKey:
-		a.Key = "message"
+		attr.Key = "message"
 	}
-	return a
+	return attr
 }
 
-func severity(l slog.Level) string {
+func severity(level slog.Level) string {
 	switch {
-	case l >= slog.LevelError:
+	case level >= slog.LevelError:
 		return "ERROR"
-	case l >= slog.LevelWarn:
+	case level >= slog.LevelWarn:
 		return "WARNING"
-	case l >= slog.LevelInfo:
+	case level >= slog.LevelInfo:
 		return "INFO"
 	}
 	return "DEBUG"
@@ -101,17 +101,17 @@ func RequestID(ctx context.Context) string {
 // contextHandler adds the request id from the context to each record.
 type contextHandler struct{ slog.Handler }
 
-func (h contextHandler) Handle(ctx context.Context, r slog.Record) error {
+func (handler contextHandler) Handle(ctx context.Context, record slog.Record) error {
 	if id := RequestID(ctx); id != "" {
-		r.AddAttrs(slog.String(KeyRequestID, id))
+		record.AddAttrs(slog.String(KeyRequestID, id))
 	}
-	return h.Handler.Handle(ctx, r)
+	return handler.Handler.Handle(ctx, record)
 }
 
-func (h contextHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
-	return contextHandler{h.Handler.WithAttrs(attrs)}
+func (handler contextHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
+	return contextHandler{handler.Handler.WithAttrs(attrs)}
 }
 
-func (h contextHandler) WithGroup(name string) slog.Handler {
-	return contextHandler{h.Handler.WithGroup(name)}
+func (handler contextHandler) WithGroup(name string) slog.Handler {
+	return contextHandler{handler.Handler.WithGroup(name)}
 }

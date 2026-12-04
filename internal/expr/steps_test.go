@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-func TestSteps(t *testing.T) {
+func TestSteps(test *testing.T) {
 	five := DefaultOptions()
 	five.Precision = 5
 	deg := DefaultOptions()
@@ -39,50 +39,50 @@ func TestSteps(t *testing.T) {
 		{"0.1234567", five, nil},
 	}
 	for _, tt := range tests {
-		r, err := Evaluate(tt.in, tt.opts)
+		result, err := Evaluate(tt.in, tt.opts)
 		if err != nil {
-			t.Errorf("%q: %v", tt.in, err)
+			test.Errorf("%q: %v", tt.in, err)
 			continue
 		}
-		if !reflect.DeepEqual(r.Steps, tt.want) {
-			t.Errorf("%q steps:\n got  %v\n want %v", tt.in, r.Steps, tt.want)
+		if !reflect.DeepEqual(result.Steps, tt.want) {
+			test.Errorf("%q steps:\n got  %v\n want %v", tt.in, result.Steps, tt.want)
 		}
 	}
 }
 
 // The last step is the whole expression, so it matches the result.
-func TestLastStepIsTheResult(t *testing.T) {
+func TestLastStepIsTheResult(test *testing.T) {
 	deg := DefaultOptions()
 	deg.Angle = Degrees
 	for _, in := range []string{"0.1+0.2", "1/3", "2^0.5", "1000!", "ln(e)", "cos(pi/3)", "1e40 + 1 - 1e40",
 		"-sin(30)", "-2^2", "-(1/3)", "+pi", "--e", "-sin(0)"} {
-		e, err := Parse(in, deg)
+		expr, err := Parse(in, deg)
 		if err != nil {
-			t.Fatal(err)
+			test.Fatal(err)
 		}
-		r, err := e.Evaluate(deg)
+		result, err := expr.Evaluate(deg)
 		if err != nil {
-			t.Fatal(err)
+			test.Fatal(err)
 		}
-		if len(r.Steps) == 0 {
-			t.Errorf("%q: no steps", in)
+		if len(result.Steps) == 0 {
+			test.Errorf("%q: no steps", in)
 			continue
 		}
-		last := r.Steps[len(r.Steps)-1]
-		if last.Text != e.String() || last.Value != r.String() || last.Exact != r.Exact {
-			t.Errorf("%q: last step %+v, result %s exact %t", in, last, r, r.Exact)
+		last := result.Steps[len(result.Steps)-1]
+		if last.Text != expr.String() || last.Value != result.String() || last.Exact != result.Exact {
+			test.Errorf("%q: last step %+v, result %s exact %t", in, last, result, result.Exact)
 		}
 	}
 }
 
-func TestStepsStopAtMaxSteps(t *testing.T) {
+func TestStepsStopAtMaxSteps(test *testing.T) {
 	sum := func(terms int) string { return strings.Repeat("1+", terms-1) + "1" }
-	r, err := Evaluate(sum(MaxSteps+1), DefaultOptions())
-	if err != nil || len(r.Steps) != MaxSteps {
-		t.Errorf("%d steps: got %d, %v", MaxSteps, len(r.Steps), err)
+	result, err := Evaluate(sum(MaxSteps+1), DefaultOptions())
+	if err != nil || len(result.Steps) != MaxSteps {
+		test.Errorf("%d steps: got %d, %v", MaxSteps, len(result.Steps), err)
 	}
-	r, err = Evaluate(sum(MaxSteps+2), DefaultOptions())
-	if err != nil || r.Steps != nil || r.String() != "34" {
-		t.Errorf("%d steps: got %d steps, result %s, %v; want none and 34", MaxSteps+1, len(r.Steps), r, err)
+	result, err = Evaluate(sum(MaxSteps+2), DefaultOptions())
+	if err != nil || result.Steps != nil || result.String() != "34" {
+		test.Errorf("%d steps: got %d steps, result %s, %v; want none and 34", MaxSteps+1, len(result.Steps), result, err)
 	}
 }

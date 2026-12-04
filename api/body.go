@@ -31,26 +31,26 @@ var bodyChecks = map[string]func([]byte) error{
 // The generated decoder then reads the same bytes again. A POST without a
 // body in the contract, such as /v1/game/refactor, passes unchecked.
 func StrictBody(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		check, ok := bodyChecks[r.URL.Path]
-		if r.Method != http.MethodPost || !ok {
-			next.ServeHTTP(w, r)
+	return http.HandlerFunc(func(res http.ResponseWriter, req *http.Request) {
+		check, ok := bodyChecks[req.URL.Path]
+		if req.Method != http.MethodPost || !ok {
+			next.ServeHTTP(res, req)
 			return
 		}
-		if mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || mt != "application/json" {
-			problem.Write(w, r, http.StatusUnsupportedMediaType, "the request body must be application/json")
+		if mt, _, err := mime.ParseMediaType(req.Header.Get("Content-Type")); err != nil || mt != "application/json" {
+			problem.Write(res, req, http.StatusUnsupportedMediaType, "the request body must be application/json")
 			return
 		}
-		body, err := io.ReadAll(r.Body)
+		body, err := io.ReadAll(req.Body)
 		if err == nil {
 			err = check(body)
 		}
 		if err != nil {
-			RequestError(w, r, err)
+			RequestError(res, req, err)
 			return
 		}
-		r.Body = io.NopCloser(bytes.NewReader(body))
-		next.ServeHTTP(w, r)
+		req.Body = io.NopCloser(bytes.NewReader(body))
+		next.ServeHTTP(res, req)
 	})
 }
 
@@ -79,13 +79,13 @@ func checkCalculationRequest(body []byte) error {
 // missingMemberError is a required member that is absent or null.
 type missingMemberError struct{ name string }
 
-func (e *missingMemberError) Error() string { return "the " + e.name + " member is missing" }
+func (err *missingMemberError) Error() string { return "the " + err.name + " member is missing" }
 
 // checkGameRequest decodes the body strictly into T, then checks that each
 // required member is present and not null.
-func checkGameRequest[T any](required ...string) func([]byte) error {
+func checkGameRequest[Type any](required ...string) func([]byte) error {
 	return func(body []byte) error {
-		var req T
+		var req Type
 		dec := json.NewDecoder(bytes.NewReader(body))
 		dec.DisallowUnknownFields()
 		if err := dec.Decode(&req); err != nil {
@@ -99,7 +99,7 @@ func checkGameRequest[T any](required ...string) func([]byte) error {
 			return err
 		}
 		for _, name := range required {
-			if v, ok := members[name]; !ok || string(v) == "null" {
+			if raw, ok := members[name]; !ok || string(raw) == "null" {
 				return &missingMemberError{name}
 			}
 		}

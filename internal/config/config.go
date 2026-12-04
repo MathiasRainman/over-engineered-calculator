@@ -46,9 +46,9 @@ func New(pool *pgxpool.Pool, logger *slog.Logger) *Service {
 }
 
 // GetSettings returns the current snapshot.
-func (s *Service) GetSettings(ctx context.Context, _ configapi.GetSettingsRequestObject) (configapi.GetSettingsResponseObject, error) {
+func (svc *Service) GetSettings(ctx context.Context, _ configapi.GetSettingsRequestObject) (configapi.GetSettingsResponseObject, error) {
 	var st state
-	err := pgx.BeginTxFunc(ctx, s.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+	err := pgx.BeginTxFunc(ctx, svc.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
 		var err error
 		st, err = current(ctx, configdb.New(tx))
 		return err
@@ -70,20 +70,20 @@ func (st state) body() configapi.Snapshot {
 }
 
 // current reads the stored version and values as a snapshot.
-func current(ctx context.Context, q *configdb.Queries) (state, error) {
-	version, err := q.CurrentVersion(ctx)
+func current(ctx context.Context, queries *configdb.Queries) (state, error) {
+	version, err := queries.CurrentVersion(ctx)
 	if err != nil {
 		return state{}, fmt.Errorf("read version: %w", err)
 	}
-	rows, err := q.ListSettings(ctx)
+	rows, err := queries.ListSettings(ctx)
 	if err != nil {
 		return state{}, fmt.Errorf("read settings: %w", err)
 	}
 	stored := make(map[string]string, len(rows))
 	keys := make([]string, 0, len(rows))
-	for _, r := range rows {
-		stored[r.Key] = r.Value
-		keys = append(keys, r.Key) // ListSettings orders by key
+	for _, row := range rows {
+		stored[row.Key] = row.Value
+		keys = append(keys, row.Key) // ListSettings orders by key
 	}
 	// A stored value the catalogue now refuses is a fault of a catalogue
 	// change, not of the caller.
@@ -95,8 +95,8 @@ func current(ctx context.Context, q *configdb.Queries) (state, error) {
 }
 
 // UpdateSettings stores a valid change from a config writer as the next version.
-func (s *Service) UpdateSettings(ctx context.Context, req configapi.UpdateSettingsRequestObject) (configapi.UpdateSettingsResponseObject, error) {
-	u, ok := auth.UserFrom(ctx)
+func (svc *Service) UpdateSettings(ctx context.Context, req configapi.UpdateSettingsRequestObject) (configapi.UpdateSettingsResponseObject, error) {
+	user, ok := auth.UserFrom(ctx)
 	if !ok {
 		return configapi.UpdateSettings401ApplicationProblemPlusJSONResponse{
 			UnauthorizedApplicationProblemPlusJSONResponse: configapi.UnauthorizedApplicationProblemPlusJSONResponse{
@@ -105,7 +105,7 @@ func (s *Service) UpdateSettings(ctx context.Context, req configapi.UpdateSettin
 			},
 		}, nil
 	}
-	if !u.HasRole(WriterRole) {
+	if !user.HasRole(WriterRole) {
 		return configapi.UpdateSettings403ApplicationProblemPlusJSONResponse(
 			api.NewProblem(ctx, http.StatusForbidden, "changing a setting needs the role "+WriterRole)), nil
 	}
@@ -117,13 +117,13 @@ func (s *Service) UpdateSettings(ctx context.Context, req configapi.UpdateSettin
 		}, nil
 	}
 
-	st, err := s.store(ctx, u.ID, change)
+	st, err := svc.store(ctx, user.ID, change)
 	if err != nil {
 		return nil, err
 	}
 	keys := slices.Sorted(maps.Keys(change))
 	// Keys and the user id only: no values, no names.
-	s.logger.InfoContext(ctx, "settings changed", "settings_version", st.snap.Version(), "keys", keys, "user_id", u.ID)
+	svc.logger.InfoContext(ctx, "settings changed", "settings_version", st.snap.Version(), "keys", keys, "user_id", user.ID)
 	return configapi.UpdateSettings200JSONResponse(st.body()), nil
 }
 
@@ -134,32 +134,32 @@ func check(change map[string]*string) []api.FieldError {
 		return []api.FieldError{{Field: "settings", Detail: "must name at least one setting"}}
 	}
 	var fe []api.FieldError
-	for k, v := range change {
+	for key, val := range change {
 		var err error
-		if v == nil {
-			err = settings.Known(k)
+		if val == nil {
+			err = settings.Known(key)
 		} else {
-			err = settings.Check(k, *v)
+			err = settings.Check(key, *val)
 		}
 		if err != nil {
-			fe = append(fe, api.FieldError{Field: "settings." + k, Detail: err.Error()})
+			fe = append(fe, api.FieldError{Field: "settings." + key, Detail: err.Error()})
 		}
 	}
-	slices.SortFunc(fe, func(a, b api.FieldError) int { return strings.Compare(a.Field, b.Field) })
+	slices.SortFunc(fe, func(left, right api.FieldError) int { return strings.Compare(left.Field, right.Field) })
 	return fe
 }
 
 // store writes the change, the new current values and the ConfigChanged
 // event in one transaction, one change at a time. The change log keeps an
 // unset key as null.
-func (s *Service) store(ctx context.Context, userID string, change map[string]*string) (state, error) {
+func (svc *Service) store(ctx context.Context, userID string, change map[string]*string) (state, error) {
 	var st state
-	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		q := configdb.New(tx)
-		if err := q.LockChanges(ctx); err != nil {
+	err := pgx.BeginFunc(ctx, svc.pool, func(tx pgx.Tx) error {
+		queries := configdb.New(tx)
+		if err := queries.LockChanges(ctx); err != nil {
 			return fmt.Errorf("lock changes: %w", err)
 		}
-		version, err := q.CurrentVersion(ctx)
+		version, err := queries.CurrentVersion(ctx)
 		if err != nil {
 			return fmt.Errorf("read version: %w", err)
 		}
@@ -168,21 +168,21 @@ func (s *Service) store(ctx context.Context, userID string, change map[string]*s
 		if err != nil {
 			return err
 		}
-		if err := q.InsertChange(ctx, configdb.InsertChangeParams{Version: version, ChangedBy: userID, Settings: changed}); err != nil {
+		if err := queries.InsertChange(ctx, configdb.InsertChangeParams{Version: version, ChangedBy: userID, Settings: changed}); err != nil {
 			return fmt.Errorf("insert change: %w", err)
 		}
-		for k, v := range change {
-			if v == nil {
-				if err := q.DeleteSetting(ctx, k); err != nil {
+		for key, val := range change {
+			if val == nil {
+				if err := queries.DeleteSetting(ctx, key); err != nil {
 					return fmt.Errorf("unset setting: %w", err)
 				}
 				continue
 			}
-			if err := q.UpsertSetting(ctx, configdb.UpsertSettingParams{Key: k, Value: *v, Version: version}); err != nil {
+			if err := queries.UpsertSetting(ctx, configdb.UpsertSettingParams{Key: key, Value: *val, Version: version}); err != nil {
 				return fmt.Errorf("store setting: %w", err)
 			}
 		}
-		if st, err = current(ctx, q); err != nil {
+		if st, err = current(ctx, queries); err != nil {
 			return err
 		}
 		ev := events.ConfigChanged{Version: st.snap.Version(), Settings: st.snap.Values()}
@@ -190,7 +190,7 @@ func (s *Service) store(ctx context.Context, userID string, change map[string]*s
 		if err != nil {
 			return err
 		}
-		if err := q.InsertOutbox(ctx, configdb.InsertOutboxParams{ID: uuid.NewV7(), Type: ev.EventType(), Payload: payload}); err != nil {
+		if err := queries.InsertOutbox(ctx, configdb.InsertOutboxParams{ID: uuid.NewV7(), Type: ev.EventType(), Payload: payload}); err != nil {
 			return fmt.Errorf("store event: %w", err)
 		}
 		return nil
@@ -202,16 +202,16 @@ func (s *Service) store(ctx context.Context, userID string, change map[string]*s
 }
 
 // GetHealthz answers as long as the process serves HTTP.
-func (s *Service) GetHealthz(context.Context, configapi.GetHealthzRequestObject) (configapi.GetHealthzResponseObject, error) {
+func (svc *Service) GetHealthz(context.Context, configapi.GetHealthzRequestObject) (configapi.GetHealthzResponseObject, error) {
 	return configapi.GetHealthz200JSONResponse{Status: "ok"}, nil
 }
 
 // GetReadyz answers 200 when the database answers within two seconds, otherwise 503.
-func (s *Service) GetReadyz(ctx context.Context, _ configapi.GetReadyzRequestObject) (configapi.GetReadyzResponseObject, error) {
+func (svc *Service) GetReadyz(ctx context.Context, _ configapi.GetReadyzRequestObject) (configapi.GetReadyzResponseObject, error) {
 	pctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	if err := s.pool.Ping(pctx); err != nil {
-		s.logger.WarnContext(ctx, "not ready: database does not answer", logging.KeyError, err.Error())
+	if err := svc.pool.Ping(pctx); err != nil {
+		svc.logger.WarnContext(ctx, "not ready: database does not answer", logging.KeyError, err.Error())
 		return configapi.GetReadyz503ApplicationProblemPlusJSONResponse(
 			api.NewProblem(ctx, http.StatusServiceUnavailable, "the database does not answer")), nil
 	}

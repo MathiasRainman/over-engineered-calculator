@@ -21,13 +21,13 @@ const (
 
 // Relay publishes the outbox to pub every 500 ms until ctx is done.
 func Relay(ctx context.Context, pool *pgxpool.Pool, pub *pubsub.Publisher, logger *slog.Logger) {
-	t := time.NewTicker(pollInterval)
-	defer t.Stop()
+	ticker := time.NewTicker(pollInterval)
+	defer ticker.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-t.C:
+		case <-ticker.C:
 		}
 		if err := relayBatch(ctx, pool, pub); err != nil && ctx.Err() == nil {
 			logger.ErrorContext(ctx, "relay failed; retrying at the next poll", logging.KeyError, err.Error())
@@ -42,8 +42,8 @@ func relayBatch(ctx context.Context, pool *pgxpool.Pool, pub *pubsub.Publisher) 
 		return fmt.Errorf("begin: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	q := configdb.New(tx)
-	rows, err := q.LockOutboxBatch(ctx, batchSize)
+	queries := configdb.New(tx)
+	rows, err := queries.LockOutboxBatch(ctx, batchSize)
 	if err != nil {
 		return fmt.Errorf("lock outbox: %w", err)
 	}
@@ -53,7 +53,7 @@ func relayBatch(ctx context.Context, pool *pgxpool.Pool, pub *pubsub.Publisher) 
 			pubErr = fmt.Errorf("publish event %s: %w", row.ID, err)
 			break
 		}
-		if err := q.DeleteOutbox(ctx, row.ID); err != nil {
+		if err := queries.DeleteOutbox(ctx, row.ID); err != nil {
 			return fmt.Errorf("delete outbox row: %w", err)
 		}
 	}

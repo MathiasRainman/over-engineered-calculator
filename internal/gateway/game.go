@@ -11,11 +11,11 @@ import (
 // The game's operations forward to the game service (ADR 0008).
 
 // GetGame forwards to game.
-func (g *Gateway) GetGame(ctx context.Context, _ api.GetGameRequestObject) (api.GetGameResponseObject, error) {
-	resp, err := g.game.GetGameWithResponse(ctx)
+func (gate *Gateway) GetGame(ctx context.Context, _ api.GetGameRequestObject) (api.GetGameResponseObject, error) {
+	resp, err := gate.game.GetGameWithResponse(ctx)
 	if err != nil {
-		p, err := g.unavailable(ctx, "game", err)
-		return api.GetGame503ApplicationProblemPlusJSONResponse{UnavailableApplicationProblemPlusJSONResponse: p}, err
+		problem, err := gate.unavailable(ctx, "game", err)
+		return api.GetGame503ApplicationProblemPlusJSONResponse{UnavailableApplicationProblemPlusJSONResponse: problem}, err
 	}
 	switch {
 	case resp.JSON200 != nil:
@@ -29,11 +29,11 @@ func (g *Gateway) GetGame(ctx context.Context, _ api.GetGameRequestObject) (api.
 }
 
 // PressEquals forwards to game.
-func (g *Gateway) PressEquals(ctx context.Context, req api.PressEqualsRequestObject) (api.PressEqualsResponseObject, error) {
-	resp, err := g.game.PressEqualsWithResponse(ctx, *req.Body)
+func (gate *Gateway) PressEquals(ctx context.Context, req api.PressEqualsRequestObject) (api.PressEqualsResponseObject, error) {
+	resp, err := gate.game.PressEqualsWithResponse(ctx, *req.Body)
 	if err != nil {
-		p, err := g.unavailable(ctx, "game", err)
-		return api.PressEquals503ApplicationProblemPlusJSONResponse{UnavailableApplicationProblemPlusJSONResponse: p}, err
+		problem, err := gate.unavailable(ctx, "game", err)
+		return api.PressEquals503ApplicationProblemPlusJSONResponse{UnavailableApplicationProblemPlusJSONResponse: problem}, err
 	}
 	switch {
 	case resp.JSON200 != nil:
@@ -51,11 +51,11 @@ func (g *Gateway) PressEquals(ctx context.Context, req api.PressEqualsRequestObj
 }
 
 // BuyItem forwards to game.
-func (g *Gateway) BuyItem(ctx context.Context, req api.BuyItemRequestObject) (api.BuyItemResponseObject, error) {
-	resp, err := g.game.BuyItemWithResponse(ctx, *req.Body)
+func (gate *Gateway) BuyItem(ctx context.Context, req api.BuyItemRequestObject) (api.BuyItemResponseObject, error) {
+	resp, err := gate.game.BuyItemWithResponse(ctx, *req.Body)
 	if err != nil {
-		p, err := g.unavailable(ctx, "game", err)
-		return api.BuyItem503ApplicationProblemPlusJSONResponse{UnavailableApplicationProblemPlusJSONResponse: p}, err
+		problem, err := gate.unavailable(ctx, "game", err)
+		return api.BuyItem503ApplicationProblemPlusJSONResponse{UnavailableApplicationProblemPlusJSONResponse: problem}, err
 	}
 	switch {
 	case resp.JSON200 != nil:
@@ -75,11 +75,11 @@ func (g *Gateway) BuyItem(ctx context.Context, req api.BuyItemRequestObject) (ap
 }
 
 // RefactorGame forwards to game.
-func (g *Gateway) RefactorGame(ctx context.Context, _ api.RefactorGameRequestObject) (api.RefactorGameResponseObject, error) {
-	resp, err := g.game.RefactorGameWithResponse(ctx)
+func (gate *Gateway) RefactorGame(ctx context.Context, _ api.RefactorGameRequestObject) (api.RefactorGameResponseObject, error) {
+	resp, err := gate.game.RefactorGameWithResponse(ctx)
 	if err != nil {
-		p, err := g.unavailable(ctx, "game", err)
-		return api.RefactorGame503ApplicationProblemPlusJSONResponse{UnavailableApplicationProblemPlusJSONResponse: p}, err
+		problem, err := gate.unavailable(ctx, "game", err)
+		return api.RefactorGame503ApplicationProblemPlusJSONResponse{UnavailableApplicationProblemPlusJSONResponse: problem}, err
 	}
 	switch {
 	case resp.JSON200 != nil:
@@ -95,11 +95,11 @@ func (g *Gateway) RefactorGame(ctx context.Context, _ api.RefactorGameRequestObj
 }
 
 // GetLeaderboard forwards to game.
-func (g *Gateway) GetLeaderboard(ctx context.Context, req api.GetLeaderboardRequestObject) (api.GetLeaderboardResponseObject, error) {
-	resp, err := g.game.GetLeaderboardWithResponse(ctx, &gameapi.GetLeaderboardParams{Limit: req.Params.Limit})
+func (gate *Gateway) GetLeaderboard(ctx context.Context, req api.GetLeaderboardRequestObject) (api.GetLeaderboardResponseObject, error) {
+	resp, err := gate.game.GetLeaderboardWithResponse(ctx, &gameapi.GetLeaderboardParams{Limit: req.Params.Limit})
 	if err != nil {
-		p, err := g.unavailable(ctx, "game", err)
-		return api.GetLeaderboard503ApplicationProblemPlusJSONResponse{UnavailableApplicationProblemPlusJSONResponse: p}, err
+		problem, err := gate.unavailable(ctx, "game", err)
+		return api.GetLeaderboard503ApplicationProblemPlusJSONResponse{UnavailableApplicationProblemPlusJSONResponse: problem}, err
 	}
 	switch {
 	case resp.JSON200 != nil:

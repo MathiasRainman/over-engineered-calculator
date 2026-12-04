@@ -23,123 +23,123 @@ func lookupFunction(name string) (string, bool) {
 	return name, ok
 }
 
-func (ev *evaluator) call(n *callNode, args []value) (value, error) {
-	x := args[0]
+func (ev *evaluator) call(invocation *callNode, args []value) (value, error) {
+	arg := args[0]
 	one := apd.New(1, 0)
-	var op func(d, x *apd.Decimal) (apd.Condition, error)
-	switch n.fn {
+	var op func(dec, arg *apd.Decimal) (apd.Condition, error)
+	switch invocation.fn {
 	case "abs":
-		return value{d: new(apd.Decimal).Abs(x.d), exact: x.exact}, nil
+		return value{dec: new(apd.Decimal).Abs(arg.dec), exact: arg.exact}, nil
 	case "pow":
-		return ev.power(n.sp, x, args[1])
+		return ev.power(invocation.sp, arg, args[1])
 	case "root":
-		return ev.root(n, x, args[1])
+		return ev.root(invocation, arg, args[1])
 	case "sin", "cos", "tan":
-		return ev.trig(n, x)
+		return ev.trig(invocation, arg)
 	case "asin", "acos", "atan":
-		return ev.inverseTrig(n, x)
+		return ev.inverseTrig(invocation, arg)
 	case "sqrt":
-		if x.d.Sign() < 0 {
-			return value{}, newError(KindDomain, n.sp, "sqrt is undefined for negative numbers")
+		if arg.dec.Sign() < 0 {
+			return value{}, newError(KindDomain, invocation.sp, "sqrt is undefined for negative numbers")
 		}
-		d := new(apd.Decimal)
-		if cond, err := ev.ctx.Sqrt(d, x.d); err != nil {
-			return value{}, ev.arithError(n.sp, cond)
+		dec := new(apd.Decimal)
+		if cond, err := ev.ctx.Sqrt(dec, arg.dec); err != nil {
+			return value{}, ev.arithError(invocation.sp, cond)
 		}
 		// apd may round a perfect square's root through ...999; squaring back decides.
-		return value{d: d, exact: x.exact && isExactRoot(d, x.d, 2)}, nil
+		return value{dec: dec, exact: arg.exact && isExactRoot(dec, arg.dec, 2)}, nil
 	case "exp":
-		if x.d.IsZero() {
-			return value{d: one, exact: x.exact}, nil
+		if arg.dec.IsZero() {
+			return value{dec: one, exact: arg.exact}, nil
 		}
 		// apd's cost grows with the argument, so refuse results out of range
-		// first: |x| > (MaxExponent+2) * 2.31 > (MaxExponent+2) * ln(10).
+		// first: |arg| > (MaxExponent+2) * 2.31 > (MaxExponent+2) * ln(10).
 		bound := apd.New(int64(ev.opts.MaxExponent)+2, 0)
 		if _, err := ev.ctx.Mul(bound, bound, apd.New(231, -2)); err != nil {
-			return value{}, ev.arithError(n.sp, 0)
+			return value{}, ev.arithError(invocation.sp, 0)
 		}
-		if new(apd.Decimal).Abs(x.d).Cmp(bound) > 0 {
-			return value{}, ev.rangeError(n.sp, x.d.Sign() > 0)
+		if new(apd.Decimal).Abs(arg.dec).Cmp(bound) > 0 {
+			return value{}, ev.rangeError(invocation.sp, arg.dec.Sign() > 0)
 		}
 		op = ev.ctx.Exp
 	case "ln", "log10":
-		if x.d.Sign() <= 0 {
-			return value{}, newError(KindDomain, n.sp, "%s is defined only for positive numbers", n.fn)
+		if arg.dec.Sign() <= 0 {
+			return value{}, newError(KindDomain, invocation.sp, "%s is defined only for positive numbers", invocation.fn)
 		}
-		if x.d.Cmp(one) == 0 {
-			return value{d: new(apd.Decimal), exact: x.exact}, nil
+		if arg.dec.Cmp(one) == 0 {
+			return value{dec: new(apd.Decimal), exact: arg.exact}, nil
 		}
 		op = ev.ctx.Ln
-		if n.fn == "log10" {
-			if r, _ := new(apd.Decimal).Reduce(x.d); r.Coeff.Cmp(apd.NewBigInt(1)) == 0 {
-				return value{d: apd.New(int64(r.Exponent), 0), exact: x.exact}, nil
+		if invocation.fn == "log10" {
+			if reduced, _ := new(apd.Decimal).Reduce(arg.dec); reduced.Coeff.Cmp(apd.NewBigInt(1)) == 0 {
+				return value{dec: apd.New(int64(reduced.Exponent), 0), exact: arg.exact}, nil
 			}
 			op = ev.ctx.Log10
 		}
 	default:
-		return value{}, newError(KindUnknownName, n.sp, "unknown function %s", n.fn)
+		return value{}, newError(KindUnknownName, invocation.sp, "unknown function %s", invocation.fn)
 	}
-	d := new(apd.Decimal)
-	if cond, err := op(d, x.d); err != nil {
-		return value{}, ev.arithError(n.sp, cond)
+	dec := new(apd.Decimal)
+	if cond, err := op(dec, arg.dec); err != nil {
+		return value{}, ev.arithError(invocation.sp, cond)
 	}
-	return value{d: d}, nil
+	return value{dec: dec}, nil
 }
 
-// root computes the k-th root for a nonzero integer k.
-func (ev *evaluator) root(n *callNode, x, deg value) (value, error) {
-	k, ok := smallInteger(deg.d)
-	if !ok || k == 0 {
-		return value{}, newError(KindDomain, n.args[1].nodeSpan(), "root degree must be a nonzero integer")
+// root computes the degree-th root for a nonzero integer degree.
+func (ev *evaluator) root(call *callNode, arg, deg value) (value, error) {
+	degree, ok := smallInteger(deg.dec)
+	if !ok || degree == 0 {
+		return value{}, newError(KindDomain, call.args[1].nodeSpan(), "root degree must be a nonzero integer")
 	}
-	if x.d.Sign() < 0 && k%2 == 0 {
-		return value{}, newError(KindDomain, n.sp, "even root of a negative number")
+	if arg.dec.Sign() < 0 && degree%2 == 0 {
+		return value{}, newError(KindDomain, call.sp, "even root of a negative number")
 	}
-	if x.d.IsZero() {
-		if k < 0 {
-			return value{}, newError(KindDivisionByZero, n.sp, "negative root of zero")
+	if arg.dec.IsZero() {
+		if degree < 0 {
+			return value{}, newError(KindDivisionByZero, call.sp, "negative root of zero")
 		}
-		return value{d: new(apd.Decimal), exact: x.exact}, nil
+		return value{dec: new(apd.Decimal), exact: arg.exact}, nil
 	}
 
-	// |x|^(1/k) = exp(ln|x| / k), with guard digits, then rounded once.
-	d := new(apd.Decimal).Abs(x.d)
+	// |arg|^(1/degree) = exp(ln|arg| / degree), with guard digits, then rounded once.
+	dec := new(apd.Decimal).Abs(arg.dec)
 	ed := apd.MakeErrDecimal(ev.guardCtx())
-	ed.Ln(d, d)
-	ed.Quo(d, d, apd.New(k, 0))
-	ed.Exp(d, d)
+	ed.Ln(dec, dec)
+	ed.Quo(dec, dec, apd.New(degree, 0))
+	ed.Exp(dec, dec)
 	if err := ed.Err(); err != nil {
-		return value{}, ev.arithError(n.sp, ed.Flags)
+		return value{}, ev.arithError(call.sp, ed.Flags)
 	}
-	if _, err := ev.ctx.Round(d, d); err != nil {
-		return value{}, ev.arithError(n.sp, 0)
+	if _, err := ev.ctx.Round(dec, dec); err != nil {
+		return value{}, ev.arithError(call.sp, 0)
 	}
-	d.Negative = x.d.Negative
-	return value{d: d, exact: x.exact && deg.exact && isExactRoot(d, x.d, k)}, nil
+	dec.Negative = arg.dec.Negative
+	return value{dec: dec, exact: arg.exact && deg.exact && isExactRoot(dec, arg.dec, degree)}, nil
 }
 
-// isExactRoot reports whether r^k == x exactly, trying only |k| <= 64, where it is cheap.
-func isExactRoot(r, x *apd.Decimal, k int64) bool {
-	if k < -64 || k > 64 || k == 0 {
+// isExactRoot reports whether root^degree == power exactly, trying only |degree| <= 64, where it is cheap.
+func isExactRoot(root, power *apd.Decimal, degree int64) bool {
+	if degree < -64 || degree > 64 || degree == 0 {
 		return false
 	}
-	neg := k < 0
-	k = max(k, -k)
-	reduced, _ := new(apd.Decimal).Reduce(r)
+	neg := degree < 0
+	degree = max(degree, -degree)
+	reduced, _ := new(apd.Decimal).Reduce(root)
 	// Enough digits for every product below to be exact.
-	c := apd.BaseContext.WithPrecision(toPrecision(reduced.NumDigits()*k + x.NumDigits() + 2))
-	p := apd.New(1, 0)
-	for range k {
-		if _, err := c.Mul(p, p, reduced); err != nil {
+	decCtx := apd.BaseContext.WithPrecision(toPrecision(reduced.NumDigits()*degree + power.NumDigits() + 2))
+	product := apd.New(1, 0)
+	for range degree {
+		if _, err := decCtx.Mul(product, product, reduced); err != nil {
 			return false
 		}
 	}
 	if !neg {
-		return p.Cmp(x) == 0
+		return product.Cmp(power) == 0
 	}
-	// r^-k == x  <=>  r^k * x == 1
-	if _, err := c.Mul(p, p, x); err != nil {
+	// root^-degree == power  <=>  root^degree * power == 1
+	if _, err := decCtx.Mul(product, product, power); err != nil {
 		return false
 	}
-	return p.Cmp(apd.New(1, 0)) == 0
+	return product.Cmp(apd.New(1, 0)) == 0
 }
