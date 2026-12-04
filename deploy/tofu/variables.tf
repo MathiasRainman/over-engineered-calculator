@@ -32,3 +32,9 @@ variable "database_tier" {
   # db-f1-micro allows 25 connections; five pools and Keycloak can use more.
   default = "db-g1-small"
 }
+
+variable "demo_password" {
+  description = "Password of the demo user. Known on purpose, as in compose.yaml, so that anyone with the link can log in."
+  type        = string
+  default     = "demo"
+}
