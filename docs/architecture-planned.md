@@ -55,8 +55,12 @@ Still to come from
 - **decided**: Grafana dashboards and alert rules as files in
   `deploy/observability/`, and the gate's checks that they parse and use only
   registered metrics.
-- **decided**: a collector in the cluster sending to Cloud Trace and Cloud
-  Monitoring, with traces sampled at 10 %.
+- **decided**: tail sampling in the cloud collector, so a trace with an error
+  is always kept. The collector, Cloud Trace, Managed Service for Prometheus
+  and 10 % head sampling are built, see
+  [observability](handbook/observability.md#in-the-cloud); head and tail
+  sampling do not combine, so this replaces the SDK ratio.
+- **decided**: the alert rules applied by OpenTofu in the cloud.
 - **decided**: container logs into the local Loki through the collector.
 
 ## Other

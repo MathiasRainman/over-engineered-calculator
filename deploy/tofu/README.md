@@ -16,6 +16,7 @@ in [`deploy/k8s`](../k8s/README.md).
 | `db_setup.tf`, `db_setup.sql` | A Kubernetes Job that creates the databases, roles and schemas (see below). |
 | `pubsub.tf` | Topics `calculations` and `config-changed`; one subscription per dead-letter source (`history-calculations`, `game-calculations`) with its dead-letter topic `<subscription>-dead` and the subscription `deadletter-<subscription>-dead`; and `config-changed-<service>` for each service that reads settings. |
 | `identities.tf` | One Google service account per service, bound to the Kubernetes service account of the same name through Workload Identity Federation for GKE, and the Pub/Sub roles each needs, also for the Pub/Sub service agent that forwards dead letters. |
+| `telemetry.tf` | The collector's Google service account `calc-collector` with `roles/cloudtrace.agent` and `roles/monitoring.metricWriter`, and the Kubernetes service account `collector` it is bound to (ADR 0012). The collector itself is in `deploy/k8s`. |
 | `secrets.tf` | Generated secrets in Secret Manager, copied into Kubernetes Secrets in namespace `calculator`. |
 | `registry.tf` | An Artifact Registry Docker repository. |
 | `ingress.tf` | One global static address and a Certificate Manager map with a Google-managed certificate for `calc.<domain>` and `auth.<domain>`. |
@@ -164,6 +165,8 @@ for a while:
 - The load balancer's forwarding rule, once the Gateway exists, and its
   traffic.
 - The static address, if it is reserved but not in use.
+- Cloud Trace and Managed Service for Prometheus bill by volume: 10 % of
+  traces and a few metrics with fixed labels. The cost has not been measured.
 - Small amounts: Artifact Registry storage, Secret Manager versions, Pub/Sub
   messages, Cloud Logging above the free quota.
 
