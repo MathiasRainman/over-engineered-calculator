@@ -68,7 +68,11 @@ state anywhere else.
 
 ## Before you start
 
-- A Google Cloud project with billing.
+- A Google Cloud project with billing. Its id and its name are both
+  `over-engineered-calculator`, the name of the repository:
+  `gcloud projects create over-engineered-calculator --name=over-engineered-calculator`.
+  Project ids are unique across Google Cloud; this one has not been checked
+  for being free.
 - A domain whose DNS you can change.
 - `gcloud` and `tofu` (see `required_version` in `versions.tf`).
 - You are an owner of the project. The first apply creates the deploy
@@ -83,7 +87,7 @@ keeps it.
 gcloud auth login
 gcloud auth application-default login
 
-PROJECT=my-calculator-project
+PROJECT=over-engineered-calculator
 BUCKET=$PROJECT-tofu-state
 
 gcloud storage buckets create gs://$BUCKET --project=$PROJECT \
