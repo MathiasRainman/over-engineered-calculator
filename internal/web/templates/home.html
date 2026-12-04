@@ -1,0 +1,215 @@
+{{template "top" .}}
+  <section class="hero" aria-labelledby="hero-title">
+    <div class="wrap">
+      <div class="hero-head">
+        <div>
+          <p class="eyebrow">Five services <span aria-hidden="true">·</span> one outbox <span aria-hidden="true">·</span> zero floats</p>
+          <h1 id="hero-title">The calculator that takes the long way&nbsp;round.</h1>
+        </div>
+        <div class="hero-lede">
+          <p>Exact decimal arithmetic, scientific functions and a history, served by three Go services that talk through an <button type="button" class="term" popovertarget="term-outbox">outbox</button> and <button type="button" class="term" popovertarget="term-pubsub">Pub/Sub</button>. Far more machinery than a sum needs, and every piece of it tested.</p>
+          <p class="hero-cta">
+            <a href="#calculator" role="button">Try a sum</a>
+            <a href="#route" role="button" class="secondary outline">Follow it through</a>
+          </p>
+        </div>
+      </div>
+
+      <div class="bench">
+        {{template "calculator" .}}
+
+        <section class="tape" id="history-section" aria-labelledby="history-title">
+          <header class="tape-head">
+            <h2 id="history-title">History</h2>
+            {{- if .User}}
+            <button type="button" class="tape-clear secondary outline"
+                    hx-post="/web/history/clear" hx-target="#history"
+                    hx-confirm="Clear the whole history?">Clear</button>
+            {{- end}}
+          </header>
+          <p class="tape-note">Newest first. A new line shows at once; the stored copy lands a moment later, through Pub/Sub.</p>
+          <div id="history">
+            {{template "history.html" .}}
+          </div>
+        </section>
+      </div>
+
+      <dl class="stats">
+        <div><dt>default precision</dt><dd>34<span> digits</span></dd></div>
+        <div><dt>largest factorial</dt><dd>1000!</dd></div>
+        <div><dt>services to add 2 + 2</dt><dd>3</dd></div>
+        <div><dt><button type="button" class="term" popovertarget="term-floats">binary floats</button> used</dt><dd>0</dd></div>
+      </dl>
+    </div>
+  </section>
+
+  <section class="section route-section" id="route" aria-labelledby="route-title">
+    <div class="wrap">
+      <header class="section-head">
+        <p class="eyebrow"><span class="num">01</span> The route</p>
+        <h2 id="route-title">How one sum travels</h2>
+        <p>Press <kbd>=</kbd> and your expression crosses three services and a message bus. You get the answer after the second stop. The rest happens while you read it.</p>
+      </header>
+
+      <div class="route" data-step="1">
+        <div class="route-controls">
+          <button type="button" class="secondary outline route-play" data-route="play" aria-pressed="false">Play</button>
+          <button type="button" class="secondary outline" data-route="next">Next stop</button>
+          <span class="route-clock" aria-live="polite" data-route="clock">t = 0 ms</span>
+        </div>
+        <p class="route-live" data-route="live" hidden></p>
+
+        <div class="route-track" aria-hidden="true">
+          <span class="route-line"></span>
+          <span class="packet"><span>2 + 2</span></span>
+        </div>
+
+        <ol class="route-stops">
+          <li class="stop" data-stop="1" aria-current="step">
+            <button type="button" class="stop-node" data-route-go="1">
+              <span class="stop-index">1</span>
+              <span class="stop-name">gateway</span>
+            </button>
+            <p class="stop-when">0 ms</p>
+            <p>Checks your request against the public contract. Holds no data of its own.</p>
+            <code class="stop-code">POST /v1/calculations</code>
+          </li>
+          <li class="stop" data-stop="2">
+            <button type="button" class="stop-node" data-route-go="2">
+              <span class="stop-index">2</span>
+              <span class="stop-name">calculate</span>
+            </button>
+            <p class="stop-when">~2 ms</p>
+            <p>Evaluates in exact decimal, then writes an outbox row in one transaction. <strong>Your answer leaves here.</strong></p>
+            <code class="stop-code">201 Created</code>
+          </li>
+          <li class="stop" data-stop="3">
+            <button type="button" class="stop-node" data-route-go="3">
+              <span class="stop-index">3</span>
+              <span class="stop-name">outbox relay</span>
+            </button>
+            <p class="stop-when">≤ 500 ms</p>
+            <p>Polls the <button type="button" class="term" popovertarget="term-outbox">outbox</button>, locks a batch, publishes each row and deletes it once accepted.</p>
+            <code class="stop-code">FOR UPDATE SKIP LOCKED</code>
+          </li>
+          <li class="stop" data-stop="4">
+            <button type="button" class="stop-node" data-route-go="4">
+              <span class="stop-index">4</span>
+              <span class="stop-name">Pub/Sub</span>
+            </button>
+            <p class="stop-when">a few ms</p>
+            <p>Carries the event on the topic. Delivers <button type="button" class="term" popovertarget="term-atleastonce">at least once</button> and again until acked.</p>
+            <code class="stop-code">calculations</code>
+          </li>
+          <li class="stop" data-stop="5">
+            <button type="button" class="stop-node" data-route-go="5">
+              <span class="stop-index">5</span>
+              <span class="stop-name">history</span>
+            </button>
+            <p class="stop-when">usually &lt; 1 s</p>
+            <p>Stores the entry and the event id in one transaction. A repeat is acked and ignored: an <button type="button" class="term" popovertarget="term-idempotent">idempotent consumer</button>.</p>
+            <code class="stop-code">processed_events</code>
+          </li>
+        </ol>
+
+        <div class="route-phases" aria-hidden="true">
+          <span class="phase phase-sync">you wait for this</span>
+          <span class="phase phase-async">you don't</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="features" aria-labelledby="features-title">
+    <div class="wrap">
+      <header class="section-head">
+        <p class="eyebrow"><span class="num">02</span> The parts</p>
+        <h2 id="features-title">Serious about small sums</h2>
+      </header>
+
+      <div class="cards">
+        <article class="card">
+          <h3>Exact decimals, not floats</h3>
+          <p>A hand-written parser and decimal arithmetic. No binary rounding sneaks in, and every result says whether any step <button type="button" class="term" popovertarget="term-exact">rounded</button>.</p>
+          <div class="mini-display" aria-label="Example: 0.1 + 0.2 is exactly 0.3">
+            <span class="mini-expr">0.1 + 0.2</span>
+            <span class="mini-value">= 0.3</span>
+            <span class="mini-strike">not 0.30000000000000004</span>
+          </div>
+        </article>
+
+        <article class="card">
+          <h3>Scientific, on one engine</h3>
+          <p>Functions, constants, factorial and percent share one grammar. Degrees are exact at the angles you expect.</p>
+          <ul class="keys" aria-label="Functions and operators">
+            <li>sqrt</li><li>ln</li><li>log</li><li>exp</li><li>sin</li><li>cos</li><li>tan</li>
+            <li>pow</li><li>root</li><li>abs</li><li>pi</li><li>e</li><li>!</li><li>%</li>
+          </ul>
+        </article>
+
+        <article class="card">
+          <h3>Errors that point</h3>
+          <p>A sum that cannot be evaluated comes back as a problem with a position and a length, so the page can put a caret under the character.</p>
+          <div class="mini-display mini-problem" aria-label="Example: 2 * (3 + fails at the end of the input">
+            <span class="mini-expr">unexpected end of input</span>
+            <code class="caret-line">2 * (3 +<mark></mark></code>
+          </div>
+        </article>
+
+        <article class="card">
+          <h3>History, eventually</h3>
+          <p>The answer comes at once. The history entry follows through an outbox and Pub/Sub, usually within a second, and survives any one service being down. That is <button type="button" class="term" popovertarget="term-eventual">eventual consistency</button>.</p>
+          <ul class="ladder" aria-label="What happens when a part is down">
+            <li><span>history down</span><span>events wait in the subscription</span></li>
+            <li><span>Pub/Sub down</span><span>events wait in the outbox</span></li>
+          </ul>
+        </article>
+      </div>
+
+      <article class="card card-api" aria-labelledby="api-title">
+        <div class="api-copy">
+          <h3 id="api-title"><button type="button" class="term" popovertarget="term-contract">Contract first</button></h3>
+          <p>Every route, status and field is written in OpenAPI before any Go. Servers and clients are generated from it. Results are decimal strings, never JSON numbers, and errors are RFC&nbsp;9457 problems.</p>
+          <p class="api-links">
+            <a href="/docs/" role="button">Open the API docs</a>
+            <a href="/openapi.yaml" role="button" class="secondary outline">openapi.yaml</a>
+          </p>
+        </div>
+        <div class="api-code">
+          <p class="code-label">request</p>
+<pre><code>curl -X POST localhost:8080/v1/calculations \
+  -H 'Content-Type: application/json' \
+  -d '{"expression": "0.1 + 0.2"}'</code></pre>
+          <p class="code-label">201 Created</p>
+<pre><code>{
+  "expression": "0.1 + 0.2",
+  "canonical": "0.1 + 0.2",
+  "result": "0.3",
+  "exact": true,
+  "angle_unit": "radians",
+  "precision": 34
+}</code></pre>
+        </div>
+      </article>
+    </div>
+  </section>
+
+  {{template "floats"}}
+
+  <section class="section idle-section" id="idle" aria-labelledby="idle-title">
+    <div class="wrap teaser">
+      <header class="section-head">
+        <p class="eyebrow"><span class="num">04</span> The break room</p>
+        <h2 id="idle-title">Carry the One</h2>
+        <p>An idle game about digits. Press <kbd>=</kbd>, hire operators, and let them count while you read. Every real calculation you make above pays a bonus, and the badge at the top keeps the score.</p>
+        <p class="teaser-cta"><a href="/game" role="button">Play Carry the One</a></p>
+      </header>
+      <div class="game-display teaser-display" data-theme="dark">
+        <p class="game-label">digits banked</p>
+        <p class="game-count"><output data-game="digits" aria-live="off">0</output></p>
+        <p class="game-rate"><span data-game="rate">0</span> per second</p>
+      </div>
+    </div>
+  </section>
+  {{template "glossary"}}
+{{template "bottom" .}}

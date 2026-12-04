@@ -1,0 +1,17 @@
+{{with .Calculation -}}
+<div class="readout" data-outcome="ok" data-exact="{{.Exact}}" data-id="{{.Id}}">
+  <p class="readout-expr">{{.Expression}}</p>
+  <output class="readout-value{{if gt (len .Result) 18}} is-long{{end}}" id="result-value">{{.Result}}</output>
+  <p class="readout-meta">{{if .Exact}}<span class="tag tag-exact">exact</span>{{else}}<span class="tag tag-rounded">rounded</span>{{end}}<span>{{.AngleUnit}} · {{.Precision}} digits</span><button type="button" class="copy" data-copy="result-value">Copy</button></p>
+  {{- template "how" .}}
+</div>
+{{if $.User}}<ol hx-swap-oob="afterbegin:#history-list">{{template "row" (row . "in-flight")}}</ol>{{end}}
+{{- else -}}
+<div class="readout readout-problem" data-outcome="problem">
+  <p class="problem">{{.Problem}}</p>
+  {{- with .Mark}}
+  <code class="caret-line">{{.Before}}<mark>{{.Marked}}</mark>{{.After}}</code>
+  <p class="readout-meta readout-where">at character {{.Position}}</p>
+  {{- end}}
+</div>
+{{- end}}

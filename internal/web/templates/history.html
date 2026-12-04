@@ -1,0 +1,9 @@
+{{define "row"}}<li class="tape-row{{if .State}} is-fresh{{end}}"{{if .State}} data-state="{{.State}}" data-id="{{.C.Id}}"{{end}}{{if eq .State "in-flight"}} hx-get="/web/history/{{.C.Id}}?created={{.C.CreatedAt.UTC.Format "2006-01-02T15:04:05.000Z07:00"}}" hx-trigger="load delay:1s, every 1s" hx-swap="outerHTML"{{end}}><code class="tape-expr">{{.C.Expression}}</code><span class="tape-value"><span class="tape-eq" aria-hidden="true">=</span> {{.C.Result}}</span>{{if or (not .C.Exact) .State}}<span class="tape-tags">{{if not .C.Exact}}<span class="tag tag-rounded">rounded</span>{{end}}{{if eq .State "in-flight"}}<span class="tag tape-status">in flight</span>{{else if eq .State "stored"}}<span class="tag tape-status">recorded</span>{{end}}</span>{{end}}{{if ne .State "in-flight"}}{{template "how" .C}}{{end}}</li>{{end -}}
+{{if .User -}}
+{{if .Problem}}<p class="tape-problem problem">{{.Problem}}</p>{{end}}
+<ol id="history-list" class="tape-list">{{range .Items}}{{template "row" (row . "")}}{{end}}</ol>
+<p class="tape-empty">No calculations yet. The tape is waiting.</p>
+{{- else -}}
+<ol id="history-list" class="tape-list"></ol>
+<p class="tape-empty"><a href="/auth/login">Log in</a> to keep a history.</p>
+{{- end}}

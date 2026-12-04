@@ -1,0 +1,77 @@
+{{template "top" .}}
+  <section class="section idle-section game-page" id="game" aria-labelledby="idle-title">
+    <div class="wrap">
+      <header class="section-head">
+        <p class="eyebrow">The break room</p>
+        <h1 id="idle-title">Carry the One</h1>
+        <p>An idle game about digits. Press <kbd>=</kbd>, hire operators, and let them count. Every real calculation you make on the <a href="/#calculator">calculator</a> pays a bonus.</p>
+      </header>
+
+      <div class="game" data-game="root">
+        <div class="game-main">
+          <div class="game-display" data-theme="dark">
+            <p class="game-label">digits banked</p>
+            <p class="game-count"><output data-game="digits" aria-live="off">0</output></p>
+            <p class="game-rate"><span data-game="rate">0</span> per second<span data-game="rate-note"></span></p>
+          </div>
+          <div class="game-press-wrap">
+            <button type="button" class="game-press" data-game="press" aria-describedby="press-help">
+              <span aria-hidden="true">=</span>
+              <span class="visually-hidden">Press equals</span>
+            </button>
+            <p id="press-help" class="game-press-help">Press for <span data-game="press-yield">1</span></p>
+          </div>
+          <dl class="game-stats">
+            <div><dt>produced</dt><dd data-game="total">0</dd></div>
+            <div><dt>calculations fed</dt><dd data-game="calcs">0</dd></div>
+            <div><dt>presses</dt><dd data-game="presses">0</dd></div>
+          </dl>
+          <p class="game-log" data-game="log" role="status" aria-live="polite">Operators produce digits even while you read.</p>
+        </div>
+
+        <div class="game-shop">
+          <h2 class="shop-title">Operators</h2>
+          <ul class="shop-list" data-game="generators"></ul>
+          <h2 class="shop-title">Upgrades</h2>
+          <ul class="upgrade-list" data-game="upgrades"></ul>
+          {{- if .User}}
+          <h2 class="shop-title">Refactor</h2>
+          <div class="game-refactor">
+            <p class="game-foot">Start the run again with a doubled multiplier once the run has produced <span data-game="refactor-threshold">1.000M</span> digits. Your operators and upgrades go; achievements and the leaderboard stay. Multiplier now ×<span data-game="multiplier">1.000</span>.</p>
+            <button type="button" class="secondary" data-game="refactor" disabled>Refactor</button>
+          </div>
+          <h2 class="shop-title">Achievements</h2>
+          <ul class="achievement-list" data-game="achievements"><li class="upgrade-none">Make a real calculation on the calculator.</li></ul>
+          <h2 class="shop-title">Leaderboard</h2>
+          <ol class="leaderboard" data-game="leaderboard"><li class="upgrade-none">Loading.</li></ol>
+          <p class="game-foot">Kept on the server for {{.User.Name}}, and settled there: the server counts your presses, prices and time away.</p>
+          {{- else}}
+          <p class="game-foot">
+            Saved in this browser. <a href="/auth/login">Log in</a> to keep it on the server and join the leaderboard.
+            <button type="button" class="link-button" data-game="reset">Reset the game</button>
+          </p>
+          {{- end}}
+        </div>
+      </div>
+
+      <div class="charts" data-charts>
+        <figure class="chart">
+          <figcaption class="shop-title">Digits banked, this visit</figcaption>
+          <svg class="chart-svg" data-chart="digits" viewBox="0 0 320 120" preserveAspectRatio="none" role="img" aria-label="Digits banked over this visit"></svg>
+          <p class="chart-note" data-chart-note="digits">Gathering a few seconds of data.</p>
+        </figure>
+        <figure class="chart">
+          <figcaption class="shop-title">Digits per second, this visit</figcaption>
+          <svg class="chart-svg" data-chart="rate" viewBox="0 0 320 120" preserveAspectRatio="none" role="img" aria-label="Digits per second over this visit"></svg>
+          <p class="chart-note" data-chart-note="rate">Gathering a few seconds of data.</p>
+        </figure>
+        <figure class="chart">
+          <figcaption class="shop-title">Production per operator</figcaption>
+          <ul class="bars" data-chart="operators"></ul>
+          <p class="chart-note" data-chart-note="operators">Hire an operator to see where your digits come from.</p>
+        </figure>
+      </div>
+      <noscript><p class="game-noscript">The idle game needs JavaScript. The calculator does not.</p></noscript>
+    </div>
+  </section>
+{{template "bottom" .}}

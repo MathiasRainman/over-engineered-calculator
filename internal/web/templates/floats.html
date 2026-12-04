@@ -1,0 +1,48 @@
+{{define "floats"}}<section class="section floats-section" id="floats" aria-labelledby="floats-title">
+    <div class="wrap">
+      <header class="section-head">
+        <p class="eyebrow"><span class="num">03</span> The difference</p>
+        <h2 id="floats-title">Floats against exact decimals</h2>
+        <p>Most software sums with <button type="button" class="term" popovertarget="term-floats">binary floats</button>. Pick a sum: your browser works it out with JavaScript numbers, and the calculate service works it out in decimal. The service's answer is a real calculation, so it lands in your history too.</p>
+      </header>
+
+      <div class="floats" data-floats>
+        <form class="floats-form">
+          <div class="floats-line">
+            <label class="floats-num"><span>First number</span>
+              <input name="a" type="text" inputmode="decimal" value="0.1" autocomplete="off" required></label>
+            <label class="floats-op"><span>Operator</span>
+              <select name="op">
+                <option value="+" selected>+</option>
+                <option value="-">−</option>
+                <option value="*">×</option>
+                <option value="/">÷</option>
+              </select></label>
+            <label class="floats-num"><span>Second number</span>
+              <input name="b" type="text" inputmode="decimal" value="0.2" autocomplete="off" required></label>
+            <button type="submit">Compare</button>
+          </div>
+          <ul class="floats-presets" aria-label="Sums to compare">
+            <li><button type="button" class="chip" data-floats-sum="0.1 + 0.2">0.1 + 0.2</button></li>
+            <li><button type="button" class="chip" data-floats-sum="0.3 - 0.1">0.3 − 0.1</button></li>
+            <li><button type="button" class="chip" data-floats-sum="1.1 * 1.1">1.1 × 1.1</button></li>
+            <li><button type="button" class="chip" data-floats-sum="0.7 + 0.1">0.7 + 0.1</button></li>
+            <li><button type="button" class="chip" data-floats-sum="4.35 * 100">4.35 × 100</button></li>
+          </ul>
+        </form>
+
+        <div class="floats-out" data-theme="dark" aria-live="polite">
+          <div class="floats-side">
+            <p class="floats-label">Binary double, in your browser</p>
+            <output class="floats-value" data-floats="float">–</output>
+          </div>
+          <div class="floats-side">
+            <p class="floats-label">Exact decimal, from the calculate service</p>
+            <output class="floats-value" data-floats="exact">–</output>
+          </div>
+          <p class="floats-verdict" data-floats="verdict">Press Compare to ask the service.</p>
+        </div>
+        <noscript><p class="game-noscript">This comparison needs JavaScript. The calculator does not.</p></noscript>
+      </div>
+    </div>
+  </section>{{end}}

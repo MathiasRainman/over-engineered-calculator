@@ -1,0 +1,38 @@
+{{define "glossary"}}<div class="glossary">
+  <div id="term-outbox" class="term-pop" popover>
+    <p><strong>Outbox</strong> A table the calculate service writes each event into, in the same database transaction as the calculation. A relay publishes it afterwards, so no event is lost and none is sent for a calculation that was not stored.</p>
+    <button type="button" class="link-button" popovertarget="term-outbox" popovertargetaction="hide">Close</button>
+  </div>
+  <div id="term-pubsub" class="term-pop" popover>
+    <p><strong>Pub/Sub</strong> A message service. The relay publishes an event to a topic and the history service reads it from a subscription, so neither has to be running when the other is.</p>
+    <button type="button" class="link-button" popovertarget="term-pubsub" popovertargetaction="hide">Close</button>
+  </div>
+  <div id="term-eventual" class="term-pop" popover>
+    <p><strong>Eventual consistency</strong> The history catches up a moment after the answer instead of in the same step. For that short while a read of the history may not show the newest calculation yet.</p>
+    <button type="button" class="link-button" popovertarget="term-eventual" popovertargetaction="hide">Close</button>
+  </div>
+  <div id="term-floats" class="term-pop" popover>
+    <p><strong>Binary floats</strong> The usual way computers store fractions: in base 2, in 64 bits (IEEE 754 doubles). Most decimal fractions, such as 0.1, have no exact base-2 form, so the nearest value is stored and small errors appear.</p>
+    <button type="button" class="link-button" popovertarget="term-floats" popovertargetaction="hide">Close</button>
+  </div>
+  <div id="term-exact" class="term-pop" popover>
+    <p><strong>Exact or rounded</strong> Exact means no step of the calculation lost a digit. Rounded means at least one step, such as 1/3 or sqrt(2), had more digits than the precision allows and was rounded half to even.</p>
+    <button type="button" class="link-button" popovertarget="term-exact" popovertargetaction="hide">Close</button>
+  </div>
+  <div id="term-contract" class="term-pop" popover>
+    <p><strong>Contract first</strong> The API is written down first, as an OpenAPI file, and the Go server and client code is generated from it. The code and the documentation describe the same API.</p>
+    <button type="button" class="link-button" popovertarget="term-contract" popovertargetaction="hide">Close</button>
+  </div>
+  <div id="term-idempotent" class="term-pop" popover>
+    <p><strong>Idempotent consumer</strong> A consumer that ends in the same state when it gets the same message twice. The history service stores each event id and ignores an id it has already seen.</p>
+    <button type="button" class="link-button" popovertarget="term-idempotent" popovertargetaction="hide">Close</button>
+  </div>
+  <div id="term-atleastonce" class="term-pop" popover>
+    <p><strong>At least once</strong> A delivery promise: every message arrives, but some may arrive more than once, for example when an acknowledgement is lost. That is why the consumer must be idempotent.</p>
+    <button type="button" class="link-button" popovertarget="term-atleastonce" popovertargetaction="hide">Close</button>
+  </div>
+  <div id="term-digits" class="term-pop" popover>
+    <p><strong>Significant digits</strong> The digits of a number counted from its first non-zero digit. To 5 significant digits, 1/3 is 0.33333 and 2/3 is 0.66667.</p>
+    <button type="button" class="link-button" popovertarget="term-digits" popovertargetaction="hide">Close</button>
+  </div>
+</div>{{end}}

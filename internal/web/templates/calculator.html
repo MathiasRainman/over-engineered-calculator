@@ -1,0 +1,116 @@
+{{define "calculator"}}<article class="device {{if .User}}is-member{{else}}is-guest{{end}}" id="calculator" data-theme="dark" aria-labelledby="calc-title">
+  <header class="device-top">
+    <h2 id="calc-title" class="device-title">Calculator</h2>
+    <span class="device-leds" aria-hidden="true"><i></i><i></i><i></i></span>
+  </header>
+
+  <div id="result" class="display" role="status" aria-live="polite">
+    <div class="readout readout-idle">
+      <p class="readout-expr">Ready when you are</p>
+      <output class="readout-value">0</output>
+      <p class="readout-meta"><span>Type an expression below, or pick an example.</span></p>
+    </div>
+  </div>
+
+  {{- if .User}}
+  <p class="greeting">Welcome back, {{.User.Name}}. Your square roots are now officially sanctioned.</p>
+  {{- else}}
+  <div class="upsell" role="status" data-upsell></div>
+  {{- end}}
+
+  <form class="calc" hx-post="/web/calculate" hx-target="#result" hx-disabled-elt="button[type=submit]">
+    <label for="expression" class="calc-label">Expression</label>
+    <div class="calc-line">
+      <input id="expression" name="expression" type="text" required
+             autocomplete="off" autocapitalize="off" spellcheck="false"
+             placeholder="2 * (3 + 4)^2" aria-describedby="expression-help">
+      <button type="submit" class="equals" aria-label="Calculate">=</button>
+    </div>
+    <p id="expression-help" class="calc-help">Functions: sqrt, exp, ln, log, abs, sin, cos, tan, asin, acos, atan, pow(x, y), root(x, n). Constants pi and e. Postfix ! and %.</p>
+
+    <div class="keypad" data-keypad hidden>
+      <div class="keys-fn" role="group" aria-label="Functions and constants">
+        <button type="button" data-key="sin("{{if not .User}} data-lock="sin" title="Members only"{{end}} aria-label="sin{{if not .User}}, members only (works anyway){{end}}">sin</button>
+        <button type="button" data-key="cos(">cos</button>
+        <button type="button" data-key="tan(">tan</button>
+        <button type="button" data-key="sqrt("{{if not .User}} data-lock="sqrt" title="Members only"{{end}} aria-label="square root{{if not .User}}, members only (works anyway){{end}}">√</button>
+        <button type="button" data-key="root("{{if not .User}} data-lock="root" title="Members only"{{end}} aria-label="n-th root, root(x, n){{if not .User}}, members only (works anyway){{end}}">root</button>
+        <button type="button" data-key="asin(">asin</button>
+        <button type="button" data-key="acos(">acos</button>
+        <button type="button" data-key="atan(">atan</button>
+        <button type="button" data-key="pow(" aria-label="power, pow(x, y)">pow</button>
+        <button type="button" data-key="abs(">abs</button>
+        <button type="button" data-key="ln(">ln</button>
+        <button type="button" data-key="log(" aria-label="log, base 10">log</button>
+        <button type="button" data-key="exp(">exp</button>
+        <button type="button" data-key="^" aria-label="to the power of">x<sup>y</sup></button>
+        <button type="button" data-key="!"{{if not .User}} data-lock="!" title="Members only"{{end}} aria-label="factorial{{if not .User}}, members only (works anyway){{end}}">!</button>
+        <button type="button" data-key="pi"{{if not .User}} data-lock="pi" title="Members only"{{end}} aria-label="pi{{if not .User}}, members only (works anyway){{end}}">π</button>
+        <button type="button" data-key="e">e</button>
+        <button type="button" data-key="%" aria-label="percent">%</button>
+        <button type="button" data-key="(">(</button>
+        <button type="button" data-key=")">)</button>
+      </div>
+      <div class="keys-num" role="group" aria-label="Digits and operators">
+        <button type="button" data-key="7">7</button>
+        <button type="button" data-key="8">8</button>
+        <button type="button" data-key="9">9</button>
+        <button type="button" class="key-op" data-key=" / " aria-label="divided by">÷</button>
+        <button type="button" class="key-edit" data-key="back" aria-label="delete">⌫</button>
+        <button type="button" data-key="4">4</button>
+        <button type="button" data-key="5">5</button>
+        <button type="button" data-key="6">6</button>
+        <button type="button" class="key-op" data-key=" * " aria-label="times">×</button>
+        <button type="button" class="key-edit" data-key="clear" aria-label="clear">AC</button>
+        <button type="button" data-key="1">1</button>
+        <button type="button" data-key="2">2</button>
+        <button type="button" data-key="3">3</button>
+        <button type="button" class="key-op" data-key=" - " aria-label="minus">−</button>
+        <button type="button" data-key=", " aria-label="comma">,</button>
+        <button type="button" data-key="0">0</button>
+        <button type="button" data-key=".">.</button>
+        <button type="submit" class="key-eq" aria-label="Calculate">=</button>
+        <button type="button" class="key-op" data-key=" + " aria-label="plus">+</button>
+      </div>
+    </div>
+
+    <div class="calc-options">
+      <fieldset class="segmented">
+        <legend>Angles</legend>
+        <div class="segmented-keys">
+          <input type="radio" id="angle-rad" name="angle_unit" value="radians" checked>
+          <label for="angle-rad">rad</label>
+          <input type="radio" id="angle-deg" name="angle_unit" value="degrees">
+          <label for="angle-deg">deg</label>
+        </div>
+      </fieldset>
+      <div class="precision">
+        <label for="precision">Digits</label>
+        <input id="precision" name="precision" type="number" inputmode="numeric"
+               min="1" max="100" step="1" placeholder="34" autocomplete="off"
+               aria-describedby="precision-help">
+        <small id="precision-help">1 to 100 <button type="button" class="term" popovertarget="term-digits">significant digits</button></small>
+      </div>
+    </div>
+  </form>
+
+  <div class="examples">
+    <span class="examples-label" id="examples-label">Try</span>
+    <ul aria-labelledby="examples-label">
+      <li><button type="button" class="chip" data-example="0.1 + 0.2">0.1 + 0.2</button></li>
+      <li><button type="button" class="chip" data-example="sin(30)" data-angle="degrees">sin(30) in deg</button></li>
+      <li><button type="button" class="chip" data-example="sqrt(2)" data-precision="100"{{if not .User}} data-lock="digits"{{end}}>sqrt(2) to 100 digits {{if not .User}}<small class="lock-label">members only<span class="visually-hidden"> (works anyway)</span></small>{{end}}</button></li>
+      <li><button type="button" class="chip" data-example="100!"{{if not .User}} data-lock="!"{{end}}>100! {{if not .User}}<small class="lock-label">members only<span class="visually-hidden"> (works anyway)</span></small>{{end}}</button></li>
+      <li><button type="button" class="chip" data-example="2 * pi">2 * pi</button></li>
+    </ul>
+  </div>
+  <div class="examples examples-fail">
+    <span class="examples-label" id="fail-label">And some that fail <span class="examples-why">on purpose, to show the errors</span></span>
+    <ul aria-labelledby="fail-label">
+      <li><button type="button" class="chip chip-fail" data-example="2pi">2pi</button></li>
+      <li><button type="button" class="chip chip-fail" data-example="1/0">1/0</button></li>
+      <li><button type="button" class="chip chip-fail" data-example="sqrt(-1)">sqrt(-1)</button></li>
+      <li><button type="button" class="chip chip-fail" data-example="(1 + 2">(1 + 2</button></li>
+    </ul>
+  </div>
+</article>{{end}}

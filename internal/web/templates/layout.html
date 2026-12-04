@@ -1,0 +1,93 @@
+{{define "brand"}}<svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+          <rect x="1" y="1" width="30" height="30" rx="8"/>
+          <path d="M9 12.5h14M9 19.5h14"/>
+        </svg>
+        <span>over-engineered<span class="brand-dim"> calculator</span></span>{{end}}
+
+{{define "top"}}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false,"responseHandling":[{"code":"204","swap":false},{"code":"...","swap":true}]}'>
+<meta name="description" content="A calculator with history, written in Go as five services. Exact decimals, scientific functions, an outbox and Pub/Sub, and far more care than a sum needs.">
+<title>{{if eq .Page "game"}}Carry the One · {{else if eq .Page "settings"}}Settings · {{end}}Over-engineered calculator</title>
+<link rel="stylesheet" href="/web/static/pico.min.css">
+<link rel="stylesheet" href="/web/static/site.css">
+<link rel="stylesheet" href="/web/static/home.css">
+<link rel="stylesheet" href="/web/static/game.css">
+<script src="/web/static/htmx.min.js" defer></script>
+<script src="/web/static/app.js" defer></script>
+<script src="/web/static/keypad.js" defer></script>
+<script src="/web/static/floats.js" defer></script>
+<script src="/web/static/game-kit.js" defer></script>
+<script src="/web/static/game.js" defer></script>
+<script src="/web/static/game-server.js" defer></script>
+<script src="/web/static/charts.js" defer></script>
+</head>
+<body{{if .User}} data-game-mode="server"{{end}}>
+{{if eq .Page "settings"}}<a class="skip" href="#settings-page">Skip to the settings</a>{{else}}<a class="skip" href="{{if eq .Page "game"}}#game{{else}}#calculator{{end}}">Skip to the {{if eq .Page "game"}}game{{else}}calculator{{end}}</a>{{end}}
+
+<header class="site-nav">
+  <nav class="wrap" aria-label="Main">
+    <ul>
+      <li>
+        <a class="brand" href="/" aria-label="Over-engineered calculator, home">
+        {{template "brand"}}
+        </a>
+      </li>
+    </ul>
+    <ul class="nav-links">
+      <li><a href="/#calculator">Calculator</a></li>
+      <li><a href="/#route">How it works</a></li>
+      <li><a href="/#features">Features</a></li>
+      <li><a href="/#floats">Floats</a></li>
+      <li><a href="/docs/">API</a></li>
+      {{- if .Writer}}
+      <li><a href="/settings"{{if eq .Page "settings"}} aria-current="page"{{end}}>Settings</a></li>
+      {{- end}}
+      {{- if .User}}
+      <li class="nav-account"><span class="nav-user">{{.User.Name}}</span> <span class="nav-member">Member</span> <button type="button" class="tape-clear secondary outline" hx-post="/auth/logout">Log out</button></li>
+      {{- else}}
+      <li class="nav-account"><a href="/auth/login">Log in<span class="nav-or"> or sign up</span></a></li>
+      {{- end}}
+      <li>
+        <a class="nav-digits" href="/game"{{if eq .Page "game"}} aria-current="page"{{end}}>
+          <span class="nav-digits-dot" aria-hidden="true"></span>
+          <span class="visually-hidden">Idle game, </span><span data-game="nav-digits">0</span><span class="nav-digits-unit"> digits</span>
+          <span class="nav-play">Play</span>
+        </a>
+      </li>
+    </ul>
+  </nav>
+</header>
+
+<main id="top">
+{{end}}
+
+{{define "bottom"}}
+</main>
+
+<footer class="site-foot">
+  <div class="wrap foot-grid">
+    <div>
+      <p class="brand brand-foot">
+        {{template "brand"}}
+      </p>
+      <p class="foot-note">Written in Go, five services wide. No binary floats were used in the making of this sum.</p>
+    </div>
+    <nav aria-label="Footer">
+      <ul class="foot-links">
+        <li><a href="/docs/">API docs</a></li>
+        <li><a href="/openapi.yaml">OpenAPI contract</a></li>
+        <li><a href="/healthz">Health</a></li>
+        <li><a href="/readyz">Readiness</a></li>
+        <li><a href="https://github.com/MathiasRainman/over-engineered-calculator">Source</a></li>
+      </ul>
+    </nav>
+  </div>
+</footer>
+</body>
+</html>
+{{end}}

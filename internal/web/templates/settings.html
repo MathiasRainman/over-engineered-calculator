@@ -1,0 +1,48 @@
+{{define "settings-list" -}}
+<div id="settings" class="settings">
+  {{- if .Problem}}
+  <p class="settings-problem problem" role="alert">{{.Problem}}</p>
+  {{- end}}
+  {{- with .Settings}}
+  <p class="settings-version">Version <strong data-settings="version">{{.Version}}</strong>{{if eq .Version 0}}: nothing changed yet, every setting at its default{{end}}.</p>
+  {{- if .Notice}}
+  <p class="settings-notice" role="status">{{.Notice}}</p>
+  {{- end}}
+  <ul class="settings-list">
+    {{- range .Rows}}
+    <li class="setting" data-key="{{.Key}}">
+      <form method="post" action="/web/settings" hx-post="/web/settings" hx-target="#settings" hx-swap="outerHTML">
+        <input type="hidden" name="key" value="{{.Key}}">
+        <div class="setting-head">
+          <label for="setting-{{.Key}}"><code>{{.Key}}</code></label>
+          {{if .Stored}}<span class="tag setting-stored">stored</span>{{else}}<span class="tag setting-default">default</span>{{end}}
+        </div>
+        <p class="setting-doc">{{.Doc}}</p>
+        <p class="setting-meta">Read by {{range $i, $s := .Services}}{{if $i}}, {{end}}<span>{{$s}}</span>{{end}}. Current <code>{{.Value}}</code>; default <code>{{.Default}}</code>.</p>
+        <div class="setting-edit" role="group">
+          <input id="setting-{{.Key}}" name="value" value="{{.Input}}" autocomplete="off" spellcheck="false"{{if .Error}} aria-invalid="true" aria-describedby="setting-{{.Key}}-error"{{end}}>
+          <button type="submit" name="action" value="set">Save</button>
+          <button type="submit" name="action" value="reset" class="secondary outline"{{if not .Stored}} disabled{{end}}>Reset to default</button>
+        </div>
+        {{- if .Error}}
+        <small id="setting-{{.Key}}-error" class="setting-error problem">{{.Error}}</small>
+        {{- end}}
+      </form>
+    </li>
+    {{- end}}
+  </ul>
+  {{- end}}
+</div>
+{{- end}}
+{{template "top" .}}
+  <section class="section settings-page" id="settings-page" aria-labelledby="settings-title">
+    <div class="wrap">
+      <header class="section-head">
+        <p class="eyebrow">Operators only</p>
+        <h1 id="settings-title">Runtime settings</h1>
+        <p>Every setting of the catalogue, as the config service holds it. A change is a new version that reaches every service within seconds, without a restart. Reset removes the stored value, so the setting follows its default again.</p>
+      </header>
+      {{template "settings-list" .}}
+    </div>
+  </section>
+{{template "bottom" .}}
