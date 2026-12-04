@@ -7,9 +7,10 @@
 # also plays the demo user's game a little (presses, a refused purchase, a
 # calculation bonus); that game is kept, as a player's would be.
 #
-# It also changes a runtime setting on the config service (CONFIG_URL, not
-# behind the gateway) as the demo user, who has the role config-writer, waits
-# until calculate applies it and puts the old value back, also on failure:
+# It also changes two runtime settings on the config service (CONFIG_URL, not
+# behind the gateway) as the demo user, who has the role config-writer, one
+# at a time: calculate.max_length and game.mantissa_places. It waits until
+# the service applies each and puts the old value back, also on failure:
 # when the key held no stored value before, it is unset again (null), so it
 # goes on following the catalogue's default.
 #
@@ -236,6 +237,25 @@ restore=
 # Anonymous, so the history stays empty.
 TARGET=$BASE_URL TOKEN=
 eventually_send POST /v1/calculations "$long" 201 '.result == "6"'
+
+# The same for the game: one decimal place in every amount it shows.
+TARGET=$CONFIG_URL TOKEN=$writer
+expect GET /v1/settings -- 200 '.settings["game.mantissa_places"] | test("^[0-9]+$")'
+old=$(jq -r '.settings["game.mantissa_places"]' "$tmp")
+was_stored=$(jq -r '.stored | index("game.mantissa_places") != null' "$tmp")
+if [ "$was_stored" = true ]; then
+	restore="{\"settings\":{\"game.mantissa_places\":\"$old\"}}"
+else
+	restore='{"settings":{"game.mantissa_places":null}}'
+fi
+expect PATCH /v1/settings '{"settings":{"game.mantissa_places":"1"}}' -- 200 '.settings["game.mantissa_places"] == "1"'
+TARGET=$BASE_URL TOKEN=$demo
+eventually /v1/game 200 '.multiplier.display | test("^[0-9]+\\.[0-9]([^0-9].*)?$")'
+TARGET=$CONFIG_URL TOKEN=$writer
+expect PATCH /v1/settings "$restore" -- 200 \
+	".settings[\"game.mantissa_places\"] == \"$old\" and (.stored | index(\"game.mantissa_places\") | if $was_stored then . != null else . == null end)"
+restore=
+TARGET=$BASE_URL
 
 # Dead letters (ADR 0011): a message that cannot be decoded is nacked by
 # history and game five times each, reaches both dead-letter topics, and is

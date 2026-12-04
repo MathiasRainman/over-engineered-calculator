@@ -88,8 +88,10 @@ values and secrets stay in the environment.
 
 - The catalogue is `internal/platform/settings`: each key with its type, range,
   default and the services that read it. `log_level` (gateway, calculate,
-  history, game, deadletter) and `calculate.max_length`, `max_depth`, `max_exponent`,
-  `max_factorial` (the limits under [Expressions](../README.md#expressions)).
+  history, game, deadletter), `calculate.max_length`, `max_depth`, `max_exponent`,
+  `max_factorial` (the limits under [Expressions](../README.md#expressions)),
+  and the game's `game.mantissa_places` (gateway, game), `full_rate_seconds`,
+  `away_cap_hours`, `bonus_every_seconds`, `bonus_burst` (see [Game](#game)).
 - `GET /v1/settings` (`api/configapi/openapi.yaml`) answers the snapshot,
   `{"version": n, "settings": {...}, "stored": [...]}` with every key,
   defaults filled in; `stored` names the keys that hold a stored value.
@@ -173,7 +175,8 @@ the page only shows and sends.
 - Every read and write locks the player's row, settles production since the
   last settle, then acts, in one transaction. Production runs from the last
   press, purchase or refactor (`active_at`): full rate for 60 s, half rate
-  beyond, nothing from 8 hours on. Reads and calculation events settle but do
+  beyond, nothing from 8 hours on (the defaults of `game.full_rate_seconds`
+  and `game.away_cap_hours`). Reads and calculation events settle but do
   not move `active_at`, so a polling tab goes to half rate like a closed one.
   Settling pays whole milliseconds, so often or rarely pays the same. A clock
   that goes back pays nothing.
@@ -184,12 +187,13 @@ the page only shows and sends.
   times `settle` pays by. The page shows `rate_now` and a note when it is
   halved or stopped.
 - Prices: first price × 1.15^owned, unrounded, in the browser game too
-  (three places below 1000, as `magnitude` prints). Refactor needs the run to have
+  (three places below 1000, as `magnitude` prints, by default). Refactor needs the run to have
   produced 1e6 × 10^refactors; it doubles the multiplier and clears the
   balance, operators and upgrades.
 - Calculation bonus: 30 s of production plus 10 per digit of the result, at
   least 25, ×2 when exact, ×3 with the upgrade "contract". An allowance of
-  one paid bonus every 5 s, saved up to 12, on the consumer's clock
+  one paid bonus every 5 s, saved up to 12 (`game.bonus_every_seconds`,
+  `game.bonus_burst`), on the consumer's clock
   (`bonus_at`); a calculation beyond it pays nothing but still counts. Achievements come
   only from events and are stored once per player. "Show your work" needs an event with 10 or more
   steps; a calculation with more than 32 steps carries none (ADR 0001), so it
@@ -201,6 +205,20 @@ the page only shows and sends.
   `wazero`, one instance behind a mutex; `scripts/wasm.sh` builds it into
   `internal/game/magwasm/magnitude.wasm` (not tracked, embedded), and the
   image builds its own in a Rust stage.
+- Runtime settings: `game` reads its snapshot once per request or event, so
+  a change applies from the next one, without a restart. `game.mantissa_places`
+  (0 to 20, default 3) is the decimal places of every `display`, in the
+  state, the prices and the leaderboard alike; display texts are made on
+  each answer, never stored or parsed back, and every check (a price
+  affordable, a refactor reached) compares the exact amounts. Few places show
+  a price rounded, possibly below what it costs. The timings
+  (`full_rate_seconds` 10 to 600, `away_cap_hours` 1 to 24, so the window
+  always ends before the cap; `bonus_every_seconds` 1 to 60, `bonus_burst`
+  1 to 60) apply to the time a player has not been paid for yet: the next
+  settle pays everything since the last one by the current values, and time
+  already paid is never paid again or taken back. The press allowance, the
+  half rate, the bonus sizes, prices, operators, upgrades and the refactor
+  threshold are fixed: they are the game's economy.
 - The leaderboard ranks lifetime digits produced, non-zero first, then exponent,
   then mantissa, and shows the username from the token. A player the
   consumer created before they opened the game has no username yet and is
@@ -280,7 +298,11 @@ as where exactness was lost.
   (`data-game-mode="server"`): `static/game-server.js` polls `/web/game` every
   2 s, sends presses in batches, and the `/web/game` routes relay to `game`
   with the session's token; the page never computes an amount. Both modes draw
-  through `static/game-kit.js`. Nothing is uploaded at login.
+  through `static/game-kit.js`. Nothing is uploaded at login. The page
+  passes `game.mantissa_places`, from the gateway's own snapshot, as
+  `data-game-places`, so the browser game prints the same places; its
+  timings are its own copies of the defaults and do not follow the game
+  settings, which apply to the server game only.
 - The settings page `/settings` is for users whose token has the realm role
   `config-writer`: the navigation links to it only for them, and anyone else,
   anonymous included, gets 403 on both its routes. The session's user carries

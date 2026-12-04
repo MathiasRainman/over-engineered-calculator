@@ -35,6 +35,7 @@ type harness struct {
 	ps   *pstest.Server
 	logs *syncBuffer
 	iss  *authtest.Issuer
+	cfg  *settingstest.Server
 }
 
 type syncBuffer struct {
@@ -58,7 +59,7 @@ func (b *syncBuffer) String() string {
 // subscription; the deployment does, so the test does too.
 func startGame(t *testing.T) *harness {
 	t.Helper()
-	h := &harness{t: t, ps: pubsubtest.Start(t), logs: &syncBuffer{}, iss: authtest.Start(t)}
+	h := &harness{t: t, ps: pubsubtest.Start(t), logs: &syncBuffer{}, iss: authtest.Start(t), cfg: settingstest.Start(t)}
 	if _, err := h.ps.GServer.CreateSubscription(t.Context(), pubsubtest.ConsumerSubscription(events.GameSubscription, events.DeadLetterTopic(events.GameSubscription))); err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +69,7 @@ func startGame(t *testing.T) *harness {
 	addrc := make(chan net.Addr, 1)
 	done := make(chan error, 1)
 	cfg := config{Addr: "127.0.0.1:0", DatabaseURL: pgtest.NewDatabase(t), PubSubProjectID: pubsubtest.ProjectID,
-		Auth: h.iss.Config(), ConfigURL: settingstest.Start(t).URL, level: level}
+		Auth: h.iss.Config(), ConfigURL: h.cfg.URL, level: level}
 	go func() { done <- run(ctx, cfg, logger, func(a net.Addr) { addrc <- a }) }()
 	stop := sync.OnceValue(func() error { cancel(); return <-done })
 	t.Cleanup(func() {
@@ -224,6 +225,21 @@ func TestAcceptanceEventsAreIdempotentAndUnordered(t *testing.T) {
 	if n := len(st["achievements"].([]any)); n != 3 {
 		t.Errorf("achievements %v", st["achievements"])
 	}
+}
+
+// The places of the display texts, changed in the config service, apply to
+// the next request of the running service, without a restart.
+func TestAcceptanceRuntimePlaces(t *testing.T) {
+	h := startGame(t)
+	tok := h.iss.Token(t, "user-1", "demo")
+	if code, st := h.do(tok, "GET", "/v1/game", ""); code != 200 || amount(st, "multiplier")["display"] != "1.000" {
+		t.Fatalf("before: %d %v", code, st)
+	}
+	h.cfg.Set(t, map[string]string{"game.mantissa_places": "1"})
+	settingstest.Eventually(t, "the places apply", func() bool {
+		code, st := h.do(tok, "GET", "/v1/game", "")
+		return code == 200 && amount(st, "multiplier")["display"] == "1.0"
+	})
 }
 
 // A message the game cannot consume is nacked on each of its five deliveries

@@ -47,6 +47,17 @@ func TestCheck(t *testing.T) {
 		{"calculate.max_factorial", "0", true},
 		{"calculate.max_exponent", "9001", false},
 		{"calculate.max_depth", "1000", true},
+		{"game.mantissa_places", "0", true},
+		{"game.mantissa_places", "20", true},
+		{"game.mantissa_places", "21", false},
+		{"game.full_rate_seconds", "10", true},
+		{"game.full_rate_seconds", "601", false},
+		{"game.away_cap_hours", "24", true},
+		{"game.away_cap_hours", "0", false},
+		{"game.bonus_every_seconds", "60", true},
+		{"game.bonus_every_seconds", "0", false},
+		{"game.bonus_burst", "1", true},
+		{"game.bonus_burst", "0", false},
 		{"nope", "1", false},
 	} {
 		if err := settings.Check(c.key, c.value); (err == nil) != c.ok {

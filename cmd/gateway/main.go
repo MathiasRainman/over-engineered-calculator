@@ -110,7 +110,7 @@ func run(ctx context.Context, cfg config, logger *slog.Logger, ready func(net.Ad
 
 	mux := http.NewServeMux()
 	api.Register(mux, gateway.New(calc, hist, game, pool, logger), logger)
-	web.NewHandler(calc, hist, game, sessions, logger).WithSettings(cfgClient).Register(mux)
+	web.NewHandler(calc, hist, game, sessions, logger).WithSettings(cfgClient).WithRuntime(runtime).Register(mux)
 	mux.Handle("/", httpserver.Fallback(mux))
 	handler := httpserver.Chain(mux,
 		httpserver.RequestID(),

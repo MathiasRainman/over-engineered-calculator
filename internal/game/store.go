@@ -13,9 +13,10 @@ import (
 
 // change locks the player's row, creating it first, runs fn on the player
 // and stores the result, all in one transaction. A username that is not ""
-// replaces the stored one. fn gets a calc; its error, or the calc's, rolls
-// back. The player and their achievements are returned as stored.
-func (s *Service) change(ctx context.Context, userID, username string, now time.Time,
+// replaces the stored one. fn gets a calc with the rules r; its error, or the
+// calc's, rolls back. The player and their achievements are returned as
+// stored.
+func (s *Service) change(ctx context.Context, r rules, userID, username string, now time.Time,
 	fn func(q *gamedb.Queries, c *calc, p *Player) error) (*Player, []gamedb.ListAchievementsRow, error) {
 	var (
 		p    *Player
@@ -27,7 +28,7 @@ func (s *Service) change(ctx context.Context, userID, username string, now time.
 		if p, err = lockPlayer(ctx, q, userID, username, now); err != nil {
 			return err
 		}
-		c := &calc{ar: s.ar}
+		c := &calc{ar: s.ar, rules: r}
 		if err := fn(q, c, p); err != nil {
 			return err
 		}

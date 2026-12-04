@@ -21,7 +21,8 @@ into it), or
 Calculating needs no login; the history does. Log in on the page as `demo` /
 `demo`, or sign up (sign-ups are kept across restarts). `demo` also has the
 realm role `config-writer`, so it sees the runtime settings page at
-`/settings`; a user who signs up does not. Keycloak runs on <http://localhost:8180/>. The ports are
+`/settings` (the calculator's limits, the game's decimal places and its
+timings, the log level); a user who signs up does not. Keycloak runs on <http://localhost:8180/>. The ports are
 bound to loopback, and the credentials in `compose.yaml` are for this local
 demo only.
 
@@ -117,6 +118,8 @@ curl -H "Authorization: Bearer $TOKEN" -X DELETE localhost:8080/v1/calculations
 
 Every route, status and field is in `api/openapi.yaml`.
 
+A Postman collection with every route is in [`postman/`](postman/).
+
 ## Tests
 
 ```sh
@@ -138,6 +141,12 @@ The gate runs gofmt, `go vet`, golangci-lint, govulncheck, the tests with
 `-race` and never from cache, a drift check on generated code, a build of
 `magnitude` as WebAssembly for `game`, a lint of every OpenAPI contract, the Invariants check, actionlint, and `cargo fmt`, `clippy`
 and `test` for `magnitude/`. In CI, a skipped test fails the gate.
+
+CI (`.github/workflows/check.yml`) keeps three things between runs: the Go
+modules and build output, which include the linters built from `tools/`;
+golangci-lint's results; and the Rust crates with their build output. It pulls the two test images in the background while the
+linters run. The caches only save time: a run with empty caches does the same
+checks.
 
 Prerequisites and every command: [getting started](docs/handbook/getting-started.md).
 

@@ -81,7 +81,7 @@ func (s *Service) credit(ctx context.Context, attrs map[string]string, data []by
 	}
 	outcome := outcomeCredited
 	now := s.clock()
-	_, _, err = s.change(ctx, c.UserID, "", now, func(q *gamedb.Queries, k *calc, p *Player) error {
+	_, _, err = s.change(ctx, s.rules(), c.UserID, "", now, func(q *gamedb.Queries, k *calc, p *Player) error {
 		n, err := q.InsertProcessedEvent(ctx, eventID)
 		if err != nil {
 			return err
@@ -91,7 +91,7 @@ func (s *Service) credit(ctx context.Context, attrs map[string]string, data []by
 			return nil
 		}
 		k.settle(p, now)
-		if bonusAllowed(p, now) {
+		if k.bonusAllowed(p, now) {
 			k.earn(p, k.bonus(p, c))
 		}
 		p.Calculations++
