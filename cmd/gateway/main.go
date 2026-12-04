@@ -114,8 +114,8 @@ func run(ctx context.Context, cfg config, logger *slog.Logger, ready func(net.Ad
 	mux.Handle("/", httpserver.Fallback(mux))
 	handler := httpserver.Chain(mux,
 		httpserver.RequestID(),
-		httpserver.AccessLog(logger, func(r *http.Request) string {
-			_, pattern := mux.Handler(r)
+		httpserver.AccessLog(logger, func(req *http.Request) string {
+			_, pattern := mux.Handler(req)
 			return pattern
 		}),
 		httpserver.Recover(logger),

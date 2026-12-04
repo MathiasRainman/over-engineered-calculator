@@ -69,10 +69,10 @@ func Catalogue() []Setting {
 	return append([]Setting(nil), catalogue...)
 }
 
-func lookup(k Key) (Setting, bool) {
-	for _, s := range catalogue {
-		if s.Key == k {
-			return s, true
+func lookup(key Key) (Setting, bool) {
+	for _, setting := range catalogue {
+		if setting.Key == key {
+			return setting, true
 		}
 	}
 	return Setting{}, false
@@ -91,29 +91,29 @@ func Known(key string) error {
 
 // Check validates one value against the catalogue.
 func Check(key, value string) error {
-	s, ok := lookup(Key(key))
+	setting, ok := lookup(Key(key))
 	if !ok {
 		return ErrUnknownKey
 	}
-	_, err := s.parse(value)
+	_, err := setting.parse(value)
 	return err
 }
 
-func parseLevel(v string) (any, error) {
-	switch v {
+func parseLevel(val string) (any, error) {
+	switch val {
 	case "debug", "info", "warn", "error":
-		return logging.ParseLevel(v)
+		return logging.ParseLevel(val)
 	}
 	return nil, errors.New("must be debug, info, warn or error")
 }
 
 func intIn(lo, hi int) func(string) (any, error) {
-	return func(v string) (any, error) {
-		n, err := strconv.Atoi(v)
-		if err != nil || n < lo || n > hi || strings.TrimSpace(v) != v {
+	return func(val string) (any, error) {
+		count, err := strconv.Atoi(val)
+		if err != nil || count < lo || count > hi || strings.TrimSpace(val) != val {
 			return nil, fmt.Errorf("must be an integer from %d to %d", lo, hi)
 		}
-		return n, nil
+		return count, nil
 	}
 }
 
@@ -130,50 +130,50 @@ type Snapshot struct {
 // while the config service already knows a newer catalogue. The error names
 // every bad key, never a value.
 func NewSnapshot(version int64, values map[string]string) (*Snapshot, error) {
-	s := &Snapshot{version: version, raw: map[string]string{}, values: map[Key]any{}}
+	snap := &Snapshot{version: version, raw: map[string]string{}, values: map[Key]any{}}
 	var errs []error
 	for _, st := range catalogue {
-		v, ok := values[string(st.Key)]
+		val, ok := values[string(st.Key)]
 		if !ok {
-			v = st.Default
+			val = st.Default
 		}
-		parsed, err := st.parse(v)
+		parsed, err := st.parse(val)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("setting %s %w", st.Key, err))
 			continue
 		}
-		s.raw[string(st.Key)], s.values[st.Key] = v, parsed
+		snap.raw[string(st.Key)], snap.values[st.Key] = val, parsed
 	}
 	if err := errors.Join(errs...); err != nil {
 		return nil, fmt.Errorf("snapshot version %d: %w", version, err)
 	}
-	return s, nil
+	return snap, nil
 }
 
 // Defaults is version 0: every setting at its default.
 func Defaults() *Snapshot {
-	s, err := NewSnapshot(0, nil)
+	snap, err := NewSnapshot(0, nil)
 	if err != nil {
 		panic(err) // the catalogue's defaults are checked by its tests
 	}
-	return s
+	return snap
 }
 
 // Version is the snapshot's version; 0 before the first change.
-func (s *Snapshot) Version() int64 { return s.version }
+func (snap *Snapshot) Version() int64 { return snap.version }
 
 // Values returns every key and its value as a string.
-func (s *Snapshot) Values() map[string]string {
-	out := make(map[string]string, len(s.raw))
-	for k, v := range s.raw {
-		out[k] = v
+func (snap *Snapshot) Values() map[string]string {
+	out := make(map[string]string, len(snap.raw))
+	for key, val := range snap.raw {
+		out[key] = val
 	}
 	return out
 }
 
 // Int returns an integer setting; it panics on a key that is not one, which
 // is a programming error.
-func (s *Snapshot) Int(k Key) int { return s.values[k].(int) }
+func (snap *Snapshot) Int(key Key) int { return snap.values[key].(int) }
 
 // Level returns the log_level setting.
-func (s *Snapshot) Level() slog.Level { return s.values[LogLevel].(slog.Level) }
+func (snap *Snapshot) Level() slog.Level { return snap.values[LogLevel].(slog.Level) }

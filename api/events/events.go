@@ -70,19 +70,19 @@ type Step struct {
 // EventType implements Event.
 func (CalculationPerformed) EventType() string { return TypeCalculationPerformed }
 
-func (e CalculationPerformed) validate() error {
+func (event CalculationPerformed) validate() error {
 	switch {
-	case e.ID == uuid.Nil():
+	case event.ID == uuid.Nil():
 		return errors.New("id is missing")
-	case e.UserID == "":
+	case event.UserID == "":
 		return errors.New("user_id is missing")
-	case e.Result == "":
+	case event.Result == "":
 		return errors.New("result is missing")
-	case e.AngleUnit != "radians" && e.AngleUnit != "degrees":
-		return fmt.Errorf("angle_unit %q is neither radians nor degrees", e.AngleUnit)
-	case e.Precision < 1 || e.Precision > 100:
-		return fmt.Errorf("precision %d is outside 1 to 100", e.Precision)
-	case e.CreatedAt.IsZero():
+	case event.AngleUnit != "radians" && event.AngleUnit != "degrees":
+		return fmt.Errorf("angle_unit %q is neither radians nor degrees", event.AngleUnit)
+	case event.Precision < 1 || event.Precision > 100:
+		return fmt.Errorf("precision %d is outside 1 to 100", event.Precision)
+	case event.CreatedAt.IsZero():
 		return errors.New("created_at is missing")
 	}
 	return nil
@@ -100,11 +100,11 @@ type ConfigChanged struct {
 // EventType implements Event.
 func (ConfigChanged) EventType() string { return TypeConfigChanged }
 
-func (e ConfigChanged) validate() error {
+func (event ConfigChanged) validate() error {
 	switch {
-	case e.Version < 1:
-		return fmt.Errorf("version %d is not positive", e.Version)
-	case e.Settings == nil:
+	case event.Version < 1:
+		return fmt.Errorf("version %d is not positive", event.Version)
+	case event.Settings == nil:
 		return errors.New("settings is missing")
 	}
 	return nil
@@ -117,12 +117,12 @@ var (
 )
 
 // Encode returns the message data of e.
-func Encode(e Event) ([]byte, error) {
-	b, err := json.Marshal(e)
+func Encode(event Event) ([]byte, error) {
+	data, err := json.Marshal(event)
 	if err != nil {
-		return nil, fmt.Errorf("encode %s: %w", e.EventType(), err)
+		return nil, fmt.Errorf("encode %s: %w", event.EventType(), err)
 	}
-	return b, nil
+	return data, nil
 }
 
 // Attributes returns the message attributes of an event.
@@ -136,34 +136,34 @@ func Decode(attrs map[string]string, data []byte) (uuid.UUID, Event, error) {
 	if err != nil || id == uuid.Nil() {
 		return uuid.Nil(), nil, fmt.Errorf("%w: attribute %s is not a UUID", ErrMalformed, AttrEventID)
 	}
-	switch t := attrs[AttrType]; t {
+	switch eventType := attrs[AttrType]; eventType {
 	case TypeCalculationPerformed:
-		var e CalculationPerformed
-		if err := decodeJSON(data, &e); err != nil {
-			return id, nil, fmt.Errorf("%w: %s: %w", ErrMalformed, t, err)
+		var event CalculationPerformed
+		if err := decodeJSON(data, &event); err != nil {
+			return id, nil, fmt.Errorf("%w: %s: %w", ErrMalformed, eventType, err)
 		}
-		if err := e.validate(); err != nil {
-			return id, nil, fmt.Errorf("%w: %s: %w", ErrMalformed, t, err)
+		if err := event.validate(); err != nil {
+			return id, nil, fmt.Errorf("%w: %s: %w", ErrMalformed, eventType, err)
 		}
-		return id, e, nil
+		return id, event, nil
 	case TypeConfigChanged:
-		var e ConfigChanged
-		if err := decodeJSON(data, &e); err != nil {
-			return id, nil, fmt.Errorf("%w: %s: %w", ErrMalformed, t, err)
+		var event ConfigChanged
+		if err := decodeJSON(data, &event); err != nil {
+			return id, nil, fmt.Errorf("%w: %s: %w", ErrMalformed, eventType, err)
 		}
-		if err := e.validate(); err != nil {
-			return id, nil, fmt.Errorf("%w: %s: %w", ErrMalformed, t, err)
+		if err := event.validate(); err != nil {
+			return id, nil, fmt.Errorf("%w: %s: %w", ErrMalformed, eventType, err)
 		}
-		return id, e, nil
+		return id, event, nil
 	default:
-		return id, nil, fmt.Errorf("%w: %q", ErrUnknownType, t)
+		return id, nil, fmt.Errorf("%w: %q", ErrUnknownType, eventType)
 	}
 }
 
 // decodeJSON ignores unknown members, since fields are added to events over time.
-func decodeJSON(data []byte, v any) error {
+func decodeJSON(data []byte, val any) error {
 	dec := json.NewDecoder(bytes.NewReader(data))
-	if err := dec.Decode(v); err != nil {
+	if err := dec.Decode(val); err != nil {
 		return err
 	}
 	if dec.More() {

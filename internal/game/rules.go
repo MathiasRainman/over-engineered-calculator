@@ -38,19 +38,19 @@ var Operators = []Operator{
 type Upgrade struct {
 	ID    string
 	Cost  Amount
-	ready func(p *Player) bool
+	ready func(player *Player) bool
 }
 
 // Upgrades is every upgrade, in shop order.
 var Upgrades = []Upgrade{
-	{"carry", amt(50, 0), func(p *Player) bool { return p.Presses >= 5 }},           // presses ×3
-	{"exact", amt(300, 0), func(p *Player) bool { return p.Owned["add"] >= 5 }},     // adders ×2
-	{"contract", amt(2000, 0), func(p *Player) bool { return p.Calculations >= 2 }}, // calculation bonus ×3
-	{"prec", amt(2500, 0), func(p *Player) bool { return p.Owned["mul"] >= 5 }},
-	{"rassoc", amt(25000, 0), func(p *Player) bool { return p.Owned["pow"] >= 5 }},
-	{"bignum", amt(250000, 0), func(p *Player) bool { return p.Owned["fac"] >= 5 }},
-	{"skip", amt(25, 5), func(p *Player) bool { return p.Owned["relay"] >= 5 }},
-	{"idem", amt(1, 7), func(p *Player) bool { return p.Owned["topic"] >= 3 }}, // everything ×1.5
+	{"carry", amt(50, 0), func(player *Player) bool { return player.Presses >= 5 }},           // presses ×3
+	{"exact", amt(300, 0), func(player *Player) bool { return player.Owned["add"] >= 5 }},     // adders ×2
+	{"contract", amt(2000, 0), func(player *Player) bool { return player.Calculations >= 2 }}, // calculation bonus ×3
+	{"prec", amt(2500, 0), func(player *Player) bool { return player.Owned["mul"] >= 5 }},
+	{"rassoc", amt(25000, 0), func(player *Player) bool { return player.Owned["pow"] >= 5 }},
+	{"bignum", amt(250000, 0), func(player *Player) bool { return player.Owned["fac"] >= 5 }},
+	{"skip", amt(25, 5), func(player *Player) bool { return player.Owned["relay"] >= 5 }},
+	{"idem", amt(1, 7), func(player *Player) bool { return player.Owned["topic"] >= 3 }}, // everything ×1.5
 }
 
 var (
@@ -100,14 +100,14 @@ type rules struct {
 	bonusBurst  int
 }
 
-// rulesFrom reads the rules from s. The catalogue's ranges keep them valid.
-func rulesFrom(s *settings.Snapshot) rules {
+// rulesFrom reads the rules from snap. The catalogue's ranges keep them valid.
+func rulesFrom(snap *settings.Snapshot) rules {
 	return rules{
-		places:      uint32(s.Int(settings.GameMantissaPlaces)), //nolint:gosec // 0 to 20, the catalogue's range
-		fullRateFor: time.Duration(s.Int(settings.GameFullRateSeconds)) * time.Second,
-		awayCap:     time.Duration(s.Int(settings.GameAwayCapHours)) * time.Hour,
-		bonusEvery:  time.Duration(s.Int(settings.GameBonusEverySeconds)) * time.Second,
-		bonusBurst:  s.Int(settings.GameBonusBurst),
+		places:      uint32(snap.Int(settings.GameMantissaPlaces)), //nolint:gosec // 0 to 20, the catalogue's range
+		fullRateFor: time.Duration(snap.Int(settings.GameFullRateSeconds)) * time.Second,
+		awayCap:     time.Duration(snap.Int(settings.GameAwayCapHours)) * time.Hour,
+		bonusEvery:  time.Duration(snap.Int(settings.GameBonusEverySeconds)) * time.Second,
+		bonusBurst:  snap.Int(settings.GameBonusBurst),
 	}
 }
 
@@ -149,33 +149,37 @@ const (
 
 // fullUntil is when full rate ends; stopAt is when production ends. A changed
 // setting applies to time not yet settled.
-func (c *calc) fullUntil(p *Player) time.Time { return p.ActiveAt.Add(c.rules.fullRateFor) }
-func (c *calc) stopAt(p *Player) time.Time    { return p.ActiveAt.Add(c.rules.awayCap) }
+func (engine *calc) fullUntil(player *Player) time.Time {
+	return player.ActiveAt.Add(engine.rules.fullRateFor)
+}
+func (engine *calc) stopAt(player *Player) time.Time {
+	return player.ActiveAt.Add(engine.rules.awayCap)
+}
 
-// presence is the player's presence at t; settle pays by the same two times.
-func (c *calc) presence(p *Player, t time.Time) string {
+// presence is the player's presence at instant; settle pays by the same two times.
+func (engine *calc) presence(player *Player, instant time.Time) string {
 	switch {
-	case !t.Before(c.stopAt(p)):
+	case !instant.Before(engine.stopAt(player)):
 		return presenceAway
-	case !t.Before(c.fullUntil(p)):
+	case !instant.Before(engine.fullUntil(player)):
 		return presenceIdle
 	}
 	return presenceActive
 }
 
-// rateNow is the production a second that applies at t: the rate, halved
+// rateNow is the production a second that applies at instant: the rate, halved
 // when idle and nothing when away.
-func (c *calc) rateNow(p *Player, t time.Time) Amount {
-	switch c.presence(p, t) {
+func (engine *calc) rateNow(player *Player, instant time.Time) Amount {
+	switch engine.presence(player, instant) {
 	case presenceAway:
 		return zero
 	case presenceIdle:
-		return c.mul(c.rate(p), halfRate)
+		return engine.mul(engine.rate(player), halfRate)
 	}
-	return c.rate(p)
+	return engine.rate(player)
 }
 
-func (p *Player) has(upgrade string) bool { return slices.Contains(p.Upgrades, upgrade) }
+func (player *Player) has(upgrade string) bool { return slices.Contains(player.Upgrades, upgrade) }
 
 // ErrNotPossible is a purchase or refactor the game's state does not allow;
 // the service answers 409.
@@ -187,72 +191,72 @@ func notPossible(format string, args ...any) error {
 
 // operator returns the catalogue entry and its index.
 func operator(id string) (Operator, int, bool) {
-	for i, op := range Operators {
+	for idx, op := range Operators {
 		if op.ID == id {
-			return op, i, true
+			return op, idx, true
 		}
 	}
 	return Operator{}, 0, false
 }
 
 func upgrade(id string) (Upgrade, bool) {
-	for _, u := range Upgrades {
-		if u.ID == id {
-			return u, true
+	for _, upg := range Upgrades {
+		if upg.ID == id {
+			return upg, true
 		}
 	}
 	return Upgrade{}, false
 }
 
 // rateEach is one operator's production a second with every multiplier.
-func (c *calc) rateEach(p *Player, op Operator) Amount {
-	r := c.mul(op.Rate, p.Multiplier)
-	if op.Upgrade != "" && p.has(op.Upgrade) {
-		r = c.mul(r, upgradeFactor)
+func (engine *calc) rateEach(player *Player, op Operator) Amount {
+	result := engine.mul(op.Rate, player.Multiplier)
+	if op.Upgrade != "" && player.has(op.Upgrade) {
+		result = engine.mul(result, upgradeFactor)
 	}
-	if p.has("idem") {
-		r = c.mul(r, idemFactor)
+	if player.has("idem") {
+		result = engine.mul(result, idemFactor)
 	}
-	return r
+	return result
 }
 
-func (c *calc) operatorRate(p *Player, op Operator) Amount {
-	return c.times(c.rateEach(p, op), int64(p.Owned[op.ID]))
+func (engine *calc) operatorRate(player *Player, op Operator) Amount {
+	return engine.times(engine.rateEach(player, op), int64(player.Owned[op.ID]))
 }
 
 // rate is the production a second.
-func (c *calc) rate(p *Player) Amount {
+func (engine *calc) rate(player *Player) Amount {
 	sum := zero
 	for _, op := range Operators {
-		sum = c.add(sum, c.operatorRate(p, op))
+		sum = engine.add(sum, engine.operatorRate(player, op))
 	}
 	return sum
 }
 
 // pressYield is what one press of "=" pays.
-func (c *calc) pressYield(p *Player) Amount {
-	y := c.add(one, c.mul(c.rate(p), pressRateShare))
-	if p.has("carry") {
-		y = c.mul(y, carryFactor)
+func (engine *calc) pressYield(player *Player) Amount {
+	yield := engine.add(one, engine.mul(engine.rate(player), pressRateShare))
+	if player.has("carry") {
+		yield = engine.mul(yield, carryFactor)
 	}
-	return y
+	return yield
 }
 
-func (c *calc) price(p *Player, op Operator) Amount {
-	return c.mul(op.Cost, c.pow(growth, int64(p.Owned[op.ID])))
+func (engine *calc) price(player *Player, op Operator) Amount {
+	return engine.mul(op.Cost, engine.pow(growth, int64(player.Owned[op.ID])))
 }
 
-func (c *calc) discoverAt(op Operator) Amount { return c.mul(op.Cost, discoverShare) }
+func (engine *calc) discoverAt(op Operator) Amount { return engine.mul(op.Cost, discoverShare) }
 
 // discovered: the first operator, any owned one, the one after an owned
 // one, and any whose discovery point the player's lifetime production
 // reached.
-func (c *calc) discovered(p *Player, i int) bool {
-	op := Operators[i]
-	if i == 0 || p.Owned[op.ID] > 0 || p.Owned[Operators[i-1].ID] > 0 {
+func (engine *calc) discovered(player *Player, idx int) bool {
+	op := Operators[idx]
+	if idx == 0 || player.Owned[op.ID] > 0 || player.Owned[Operators[idx-1].ID] > 0 {
 		return true
 	}
-	return !c.less(p.Total, c.discoverAt(op))
+	return !engine.less(player.Total, engine.discoverAt(op))
 }
 
 // The states of an upgrade.
@@ -262,21 +266,21 @@ const (
 	upgradeOwned     = "owned"
 )
 
-func upgradeState(p *Player, u Upgrade) string {
+func upgradeState(player *Player, upg Upgrade) string {
 	switch {
-	case p.has(u.ID):
+	case player.has(upg.ID):
 		return upgradeOwned
-	case u.ready(p):
+	case upg.ready(player):
 		return upgradeAvailable
 	}
 	return upgradeLocked
 }
 
 // earn credits digits to the balance and to both production counters.
-func (c *calc) earn(p *Player, n Amount) {
-	p.Balance = c.add(p.Balance, n)
-	p.Produced = c.add(p.Produced, n)
-	p.Total = c.add(p.Total, n)
+func (engine *calc) earn(player *Player, amount Amount) {
+	player.Balance = engine.add(player.Balance, amount)
+	player.Produced = engine.add(player.Produced, amount)
+	player.Total = engine.add(player.Total, amount)
 }
 
 // settle pays the production since SettledAt. The rate depends on the time
@@ -288,55 +292,55 @@ func (c *calc) earn(p *Player, n Amount) {
 // same. Once now reaches the cap it moves to now: there is nothing more to
 // pay until the player acts. A clock that went back pays nothing and keeps
 // SettledAt.
-func (c *calc) settle(p *Player, now time.Time) {
-	if !now.After(p.SettledAt) {
+func (engine *calc) settle(player *Player, now time.Time) {
+	if !now.After(player.SettledAt) {
 		return
 	}
-	stop := c.stopAt(p)
+	stop := engine.stopAt(player)
 	var elapsed time.Duration
-	if end := minTime(now, stop); end.After(p.SettledAt) {
-		elapsed = end.Sub(p.SettledAt).Truncate(time.Millisecond)
+	if end := minTime(now, stop); end.After(player.SettledAt) {
+		elapsed = end.Sub(player.SettledAt).Truncate(time.Millisecond)
 	}
 	if elapsed > 0 {
-		from, to := p.SettledAt, p.SettledAt.Add(elapsed)
+		from, to := player.SettledAt, player.SettledAt.Add(elapsed)
 		var full time.Duration
-		if fullUntil := c.fullUntil(p); fullUntil.After(from) {
+		if fullUntil := engine.fullUntil(player); fullUntil.After(from) {
 			full = minTime(to, fullUntil).Sub(from)
 		}
 		half := elapsed - full
 		// In half-rate microseconds: a full-rate one counts twice.
 		units := 2*full.Microseconds() + half.Microseconds()
-		c.earn(p, c.mul(c.times(c.rate(p), units), halfPerMicro))
+		engine.earn(player, engine.mul(engine.times(engine.rate(player), units), halfPerMicro))
 	}
 	if now.Before(stop) {
-		p.SettledAt = p.SettledAt.Add(elapsed)
+		player.SettledAt = player.SettledAt.Add(elapsed)
 	} else {
-		p.SettledAt = now
+		player.SettledAt = now
 	}
 }
 
-func minTime(a, b time.Time) time.Time {
-	if b.Before(a) {
-		return b
+func minTime(left, right time.Time) time.Time {
+	if right.Before(left) {
+		return right
 	}
-	return a
+	return left
 }
 
 // act settles and marks the player present: a press, purchase or refactor
 // restarts the full-rate window and the 8-hour cap. Reads and calculation
 // events settle without it.
-func (c *calc) act(p *Player, now time.Time) {
-	c.settle(p, now)
-	if now.After(p.ActiveAt) {
-		p.ActiveAt = now
+func (engine *calc) act(player *Player, now time.Time) {
+	engine.settle(player, now)
+	if now.After(player.ActiveAt) {
+		player.ActiveAt = now
 	}
 }
 
 // press accepts up to 20 presses a second. The allowance is the time since
 // PressAt, counted from at most 10 s back; each accepted press uses 50 ms
 // of it, so presses spread over batches are never lost to rounding.
-func (c *calc) press(p *Player, count int32, now time.Time) int32 {
-	from := p.PressAt
+func (engine *calc) press(player *Player, count int32, now time.Time) int32 {
+	from := player.PressAt
 	if earliest := now.Add(-pressBurst); from.Before(earliest) {
 		from = earliest
 	}
@@ -345,110 +349,110 @@ func (c *calc) press(p *Player, count int32, now time.Time) int32 {
 		allowance = int64(now.Sub(from) / pressEvery)
 	}
 	accepted := min(int64(count), allowance)
-	p.PressAt = from.Add(time.Duration(accepted) * pressEvery)
+	player.PressAt = from.Add(time.Duration(accepted) * pressEvery)
 	if accepted > 0 {
-		c.earn(p, c.times(c.pressYield(p), accepted))
-		p.Presses += accepted
+		engine.earn(player, engine.times(engine.pressYield(player), accepted))
+		player.Presses += accepted
 	}
 	return int32(accepted) //nolint:gosec // at most count, an int32
 }
 
 // buyOperator buys one; the player must have discovered it and afford it.
-func (c *calc) buyOperator(p *Player, id string) error {
-	op, i, _ := operator(id)
-	if !c.discovered(p, i) {
+func (engine *calc) buyOperator(player *Player, id string) error {
+	op, idx, _ := operator(id)
+	if !engine.discovered(player, idx) {
 		return notPossible("operator %s is not discovered yet", id)
 	}
-	return c.pay(p, c.price(p, op), func() {
-		if p.Owned == nil {
-			p.Owned = map[string]int32{}
+	return engine.pay(player, engine.price(player, op), func() {
+		if player.Owned == nil {
+			player.Owned = map[string]int32{}
 		}
-		p.Owned[id]++
+		player.Owned[id]++
 	})
 }
 
 // buyUpgrade buys an available upgrade the player can afford.
-func (c *calc) buyUpgrade(p *Player, id string) error {
-	u, _ := upgrade(id)
-	switch upgradeState(p, u) {
+func (engine *calc) buyUpgrade(player *Player, id string) error {
+	upg, _ := upgrade(id)
+	switch upgradeState(player, upg) {
 	case upgradeOwned:
 		return notPossible("upgrade %s is already bought", id)
 	case upgradeLocked:
 		return notPossible("upgrade %s is not unlocked yet", id)
 	}
-	return c.pay(p, u.Cost, func() { p.Upgrades = append(p.Upgrades, id) })
+	return engine.pay(player, upg.Cost, func() { player.Upgrades = append(player.Upgrades, id) })
 }
 
-func (c *calc) pay(p *Player, price Amount, take func()) error {
-	if c.less(p.Balance, price) {
-		if c.err != nil {
-			return c.err
+func (engine *calc) pay(player *Player, price Amount, take func()) error {
+	if engine.less(player.Balance, price) {
+		if engine.err != nil {
+			return engine.err
 		}
 		return notPossible("the balance is short of the price")
 	}
-	p.Balance = c.sub(p.Balance, price)
-	if c.err != nil {
-		return c.err
+	player.Balance = engine.sub(player.Balance, price)
+	if engine.err != nil {
+		return engine.err
 	}
 	take()
 	return nil
 }
 
-func (c *calc) refactorReady(p *Player) bool {
-	return !c.less(p.Produced, refactorThreshold(p.Refactors))
+func (engine *calc) refactorReady(player *Player) bool {
+	return !engine.less(player.Produced, refactorThreshold(player.Refactors))
 }
 
 // refactor resets the run for a doubled multiplier: balance, run
 // production, operators and upgrades go; lifetime production, presses,
 // calculations and achievements stay.
-func (c *calc) refactor(p *Player) error {
-	if !c.refactorReady(p) {
-		if c.err != nil {
-			return c.err
+func (engine *calc) refactor(player *Player) error {
+	if !engine.refactorReady(player) {
+		if engine.err != nil {
+			return engine.err
 		}
 		return notPossible("the run has not produced enough digits to refactor")
 	}
-	p.Multiplier = c.mul(p.Multiplier, refactorFactor)
-	p.Balance, p.Produced = zero, zero
-	p.Owned, p.Upgrades = map[string]int32{}, nil
-	p.Refactors++
-	return c.err
+	player.Multiplier = engine.mul(player.Multiplier, refactorFactor)
+	player.Balance, player.Produced = zero, zero
+	player.Owned, player.Upgrades = map[string]int32{}, nil
+	player.Refactors++
+	return engine.err
 }
 
 // bonusAllowed takes one bonus from the allowance: one per bonusEvery since
 // BonusAt, saved up to bonusBurst. False when it is used up. It runs on the
 // consumer's clock, so the order of events does not matter.
-func (c *calc) bonusAllowed(p *Player, now time.Time) bool {
-	every := c.rules.bonusEvery
-	saved := time.Duration(c.rules.bonusBurst) * every // the allowance saved up at most
-	from := p.BonusAt
+func (engine *calc) bonusAllowed(player *Player, now time.Time) bool {
+	every := engine.rules.bonusEvery
+	saved := time.Duration(engine.rules.bonusBurst) * every // the allowance saved up at most
+	from := player.BonusAt
 	if earliest := now.Add(-saved); from.Before(earliest) {
 		from = earliest
 	}
 	if now.Sub(from) < every {
 		return false
 	}
-	p.BonusAt = from.Add(every)
+	player.BonusAt = from.Add(every)
 	return true
 }
 
 // bonus is what a real calculation pays: 30 s of production plus 10 per
 // digit of the result, at least 25; doubled when exact, tripled with the
 // "contract" upgrade.
-func (c *calc) bonus(p *Player, ev events.CalculationPerformed) Amount {
+func (engine *calc) bonus(player *Player, ev events.CalculationPerformed) Amount {
 	var digits int64
-	for _, r := range ev.Result {
-		if unicode.IsDigit(r) {
+	for _, char := range ev.Result {
+		if unicode.IsDigit(char) {
 			digits++
 		}
 	}
-	b := c.add(c.times(c.rate(p), bonusSeconds), c.times(bonusPerDigit, digits))
-	b = c.max(b, minBonus)
+	total := engine.add(engine.times(engine.rate(player), bonusSeconds), engine.times(bonusPerDigit, digits))
+	total = engine.max(total, minBonus)
 	if ev.Exact {
-		b = c.mul(b, exactFactor)
+		total = engine.mul(total, exactFactor)
 	}
-	if p.has("contract") {
-		b = c.mul(b, contractFactor)
+	if player.has("contract") {
+		total = engine.mul(total, contractFactor)
 	}
-	return b
+	return total
 }

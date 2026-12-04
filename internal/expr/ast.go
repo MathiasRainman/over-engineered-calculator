@@ -68,9 +68,9 @@ const (
 )
 
 func precedence(subtree node) int {
-	switch n := subtree.(type) {
+	switch typed := subtree.(type) {
 	case *binaryNode:
-		switch n.op {
+		switch typed.op {
 		case '+', '-':
 			return precAdd
 		case '*', '/':
@@ -88,33 +88,33 @@ func precedence(subtree node) int {
 // format writes the canonical text of subtree. It keeps parentheses that regroup
 // equal-precedence operators, because rounding makes (a+b)+c and a+(b+c) differ.
 func format(out *strings.Builder, subtree node) {
-	switch n := subtree.(type) {
+	switch typed := subtree.(type) {
 	case *numberNode:
-		out.WriteString(formatDecimal(n.value))
+		out.WriteString(formatDecimal(typed.value))
 	case *constNode:
-		out.WriteString(n.name)
+		out.WriteString(typed.name)
 	case *unaryNode:
 		// Signs nest without parentheses ("--5"), so the canonical form is
 		// never nested deeper than the input and always fits MaxDepth.
-		out.WriteByte(n.op)
-		formatOperand(out, n.operand, precUnary)
+		out.WriteByte(typed.op)
+		formatOperand(out, typed.operand, precUnary)
 	case *binaryNode:
-		if n.op == '^' {
-			formatOperand(out, n.left, precPostfix)
+		if typed.op == '^' {
+			formatOperand(out, typed.left, precPostfix)
 			out.WriteByte('^')
-			formatOperand(out, n.right, precUnary)
+			formatOperand(out, typed.right, precUnary)
 			return
 		}
-		prec := precedence(n)
-		formatOperand(out, n.left, prec)
-		out.WriteString(" " + string(n.op) + " ")
-		formatOperand(out, n.right, prec+1)
+		prec := precedence(typed)
+		formatOperand(out, typed.left, prec)
+		out.WriteString(" " + string(typed.op) + " ")
+		formatOperand(out, typed.right, prec+1)
 	case *postfixNode:
-		formatOperand(out, n.operand, precPostfix)
-		out.WriteByte(n.op)
+		formatOperand(out, typed.operand, precPostfix)
+		out.WriteByte(typed.op)
 	case *callNode:
-		out.WriteString(n.fn + "(")
-		for idx, arg := range n.args {
+		out.WriteString(typed.fn + "(")
+		for idx, arg := range typed.args {
 			if idx > 0 {
 				out.WriteString(", ")
 			}

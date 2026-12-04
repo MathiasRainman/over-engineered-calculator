@@ -26,41 +26,41 @@ const (
 
 // Consume pays the calculation bonuses from sub until ctx is done, then
 // waits for the message in flight.
-func (s *Service) Consume(ctx context.Context, sub *pubsub.Subscriber) error {
-	s.subscribed.Store(true)
-	defer s.subscribed.Store(false)
-	return sub.Receive(ctx, func(ctx context.Context, m *pubsub.Message) {
+func (svc *Service) Consume(ctx context.Context, sub *pubsub.Subscriber) error {
+	svc.subscribed.Store(true)
+	defer svc.subscribed.Store(false)
+	return sub.Receive(ctx, func(ctx context.Context, msg *pubsub.Message) {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), messageTimeout)
 		defer cancel()
-		outcome, err := s.credit(ctx, m.Attributes, m.Data)
+		outcome, err := svc.credit(ctx, msg.Attributes, msg.Data)
 		attrs := []slog.Attr{
-			slog.String(events.AttrEventID, m.Attributes[events.AttrEventID]),
-			slog.String(events.AttrType, m.Attributes[events.AttrType]),
+			slog.String(events.AttrEventID, msg.Attributes[events.AttrEventID]),
+			slog.String(events.AttrType, msg.Attributes[events.AttrType]),
 			slog.String("outcome", outcome),
 			// 0 when the subscription has no dead-letter policy, so Pub/Sub does not count.
-			slog.Int("delivery_attempt", deliveryAttempt(m)),
+			slog.Int("delivery_attempt", deliveryAttempt(msg)),
 		}
 		if err != nil {
-			s.logger.LogAttrs(ctx, slog.LevelError, "message consumed", append(attrs, slog.String(logging.KeyError, err.Error()))...)
+			svc.logger.LogAttrs(ctx, slog.LevelError, "message consumed", append(attrs, slog.String(logging.KeyError, err.Error()))...)
 		} else {
-			s.logger.LogAttrs(ctx, slog.LevelInfo, "message consumed", attrs...)
+			svc.logger.LogAttrs(ctx, slog.LevelInfo, "message consumed", attrs...)
 		}
 		// A rejected message is nacked too (ADR 0011): after the fifth
 		// delivery Pub/Sub forwards it to the dead-letter topic.
 		if outcome == outcomeFailed || outcome == outcomeRejected {
-			m.Nack()
+			msg.Nack()
 			return
 		}
-		m.Ack()
+		msg.Ack()
 	})
 }
 
-// deliveryAttempt is Pub/Sub's count of deliveries of m, or 0 when it has none.
-func deliveryAttempt(m *pubsub.Message) int {
-	if m.DeliveryAttempt == nil {
+// deliveryAttempt is Pub/Sub's count of deliveries of msg, or 0 when it has none.
+func deliveryAttempt(msg *pubsub.Message) int {
+	if msg.DeliveryAttempt == nil {
 		return 0
 	}
-	return *m.DeliveryAttempt
+	return *msg.DeliveryAttempt
 }
 
 // credit pays the event's bonus to its user, within the bonus allowance,
@@ -70,34 +70,34 @@ func deliveryAttempt(m *pubsub.Message) int {
 // and the allowance use the player's state and the consumer's clock when it
 // arrives, as ADR 0008 has it, and each achievement depends only on the
 // event and the calculation count. It settles but is not presence.
-func (s *Service) credit(ctx context.Context, attrs map[string]string, data []byte) (string, error) {
+func (svc *Service) credit(ctx context.Context, attrs map[string]string, data []byte) (string, error) {
 	eventID, ev, err := events.Decode(attrs, data)
 	if err != nil {
 		return outcomeRejected, err
 	}
-	c, ok := ev.(events.CalculationPerformed)
+	performed, ok := ev.(events.CalculationPerformed)
 	if !ok {
 		return outcomeRejected, events.ErrUnknownType
 	}
 	outcome := outcomeCredited
-	now := s.clock()
-	_, _, err = s.change(ctx, s.rules(), c.UserID, "", now, func(q *gamedb.Queries, k *calc, p *Player) error {
-		n, err := q.InsertProcessedEvent(ctx, eventID)
+	now := svc.clock()
+	_, _, err = svc.change(ctx, svc.rules(), performed.UserID, "", now, func(queries *gamedb.Queries, engine *calc, player *Player) error {
+		count, err := queries.InsertProcessedEvent(ctx, eventID)
 		if err != nil {
 			return err
 		}
-		if n == 0 {
+		if count == 0 {
 			outcome = outcomeDuplicate
 			return nil
 		}
-		k.settle(p, now)
-		if k.bonusAllowed(p, now) {
-			k.earn(p, k.bonus(p, c))
+		engine.settle(player, now)
+		if engine.bonusAllowed(player, now) {
+			engine.earn(player, engine.bonus(player, performed))
 		}
-		p.Calculations++
-		for _, id := range earnedBy(p, c) {
-			if err := q.InsertAchievement(ctx, gamedb.InsertAchievementParams{
-				UserID: p.UserID, Achievement: id, EventID: eventID, EarnedAt: now,
+		player.Calculations++
+		for _, id := range earnedBy(player, performed) {
+			if err := queries.InsertAchievement(ctx, gamedb.InsertAchievementParams{
+				UserID: player.UserID, Achievement: id, EventID: eventID, EarnedAt: now,
 			}); err != nil {
 				return fmt.Errorf("insert achievement: %w", err)
 			}
