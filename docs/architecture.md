@@ -116,15 +116,18 @@ values and secrets stay in the environment.
 - The gateway's page `/settings` lets a user with `config-writer` do the same
   in a browser (see [Web page](#web-page)); it calls `config` over its
   contract with the session's token, and `config` checks the role again.
-- Every other service uses the client in `internal/platform/settings`. At
-  start it creates its own subscription `config-changed-<service>-<random>`
-  with a 24 h expiry. It then fetches the snapshot, retrying for 30 s. If
-  there is no answer, or the catalogue refuses a value, the replica exits.
-  While running, it applies a newer version when an event brings one, and it
-  refetches every 5 min in case an event was lost. If `config` is down or
-  sends a bad value, it keeps the last good snapshot and logs the problem
-  once. On shutdown it deletes its subscription. Code reads `Snapshot()` on
-  each use.
+- Every other service uses the client in `internal/platform/settings`. Each
+  has one subscription `config-changed-<service>`, made by `pubsub-setup`
+  locally and by `deploy/tofu` in the cloud, never by a service. It does not
+  expire and keeps an unacknowledged event for 10 min. At start the client
+  opens it by name and fails if it is missing. It then fetches the snapshot,
+  retrying for 30 s. If there is no answer, or the catalogue refuses a value,
+  the replica exits. While running, it applies a newer version when an event
+  brings one, and it refetches every 5 min in case an event was lost. The
+  replicas of a service share the subscription: one gets each event, and
+  the others apply the change at their next refetch, at most 5 min later.
+  If `config` is down or sends a bad value, it keeps the last good snapshot
+  and logs the problem once. Code reads `Snapshot()` on each use.
 - `LOG_LEVEL` from the environment is the level until the first snapshot
   arrives; from then on `log_level` sets it. `config` itself logs at
   `LOG_LEVEL`.
@@ -351,9 +354,8 @@ One Postgres database, one schema per service
   and `type`.
 - `ConfigChanged` carries `version` and the whole `settings` snapshot.
 - Services never create topics or subscriptions. Locally `pubsub-setup` creates
-  them; a service fails at startup when its topic or subscription is missing.
-  The exception is the settings client's own per-replica subscription on
-  `config-changed`.
+  them, and `deploy/tofu` in the cloud; a service fails at startup when its
+  topic or subscription is missing.
 - `PUBSUB_EMULATOR_HOST` is the only local-versus-cloud switch for Pub/Sub.
 
 ## Configuration

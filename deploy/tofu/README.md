@@ -14,7 +14,7 @@ The Kubernetes Deployments, Services and the Gateway are not here; they go in
 | `cluster.tf` | A GKE Autopilot cluster with the Gateway API on, and its own node service account that may pull from the registry. |
 | `database.tf` | Cloud SQL for PostgreSQL 18, Enterprise edition, smallest shared-core tier that fits, one zone, no backups, private address only, TLS required. |
 | `db_setup.tf`, `db_setup.sql` | A Kubernetes Job that creates the databases, roles and schemas (see below). |
-| `pubsub.tf` | Topics `calculations` and `config-changed`; subscriptions `history-calculations` and `game-calculations`. |
+| `pubsub.tf` | Topics `calculations` and `config-changed`; subscriptions `history-calculations` and `game-calculations`, and `config-changed-<service>` for each service that reads settings. |
 | `identities.tf` | One Google service account per service, bound to the Kubernetes service account of the same name through Workload Identity Federation for GKE, and the Pub/Sub roles each needs. |
 | `secrets.tf` | Generated secrets in Secret Manager, copied into Kubernetes Secrets in namespace `calculator`. |
 | `registry.tf` | An Artifact Registry Docker repository. |
@@ -141,11 +141,8 @@ tofu destroy
 This removes everything except the state bucket. Some things stay behind
 for a while:
 
-- A config client subscription (`config-changed-<service>-<random>`) left by
-  a pod that did not stop cleanly is deleted by Pub/Sub after 24 hours unused.
-- Google keeps a deleted workload identity pool for 30 days and a deleted
-  custom role for some days. Applying again in that time can fail on the same
-  name.
+- Google keeps a deleted workload identity pool for 30 days. Applying again
+  in that time can fail on the same name.
 
 ## What costs money while it is up
 

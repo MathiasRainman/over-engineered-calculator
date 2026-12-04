@@ -178,7 +178,7 @@
   <text class="pt c" x="1065" y="286">relay publishes</text>
   <text class="code c" x="1065" y="306" style="font-size:13px">ConfigChanged</text>
   <text class="pt c" x="1065" y="328">read by every service,</text>
-  <text class="pt c" x="1065" y="346">each replica with its</text>
+  <text class="pt c" x="1065" y="346">each service with its</text>
   <text class="pt c" x="1065" y="364">own subscription</text>
   <path class="edge" d="M970,340 H955 V764 H942" marker-end="url(#a)"/>
   <rect class="lbg" x="944" y="440" width="22" height="196"/>
