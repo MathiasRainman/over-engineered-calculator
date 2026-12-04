@@ -22,6 +22,9 @@ import (
 
 const publicURL = "http://gateway.test"
 
+// jwtStart is how every signed token begins: the base64 of `{"alg":`.
+const jwtStart = "eyJhbGciOi"
+
 type sessionHarness struct {
 	t    *testing.T
 	s    *Sessions
@@ -137,7 +140,7 @@ func TestLoginAndLogout(t *testing.T) {
 	if err := h.pool.QueryRow(context.Background(), "SELECT id_hash, tokens FROM gateway.sessions").Scan(&id, &sealed); err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(id), c.Value) || strings.Contains(string(sealed), "ey") {
+	if strings.Contains(string(id), c.Value) || strings.Contains(string(sealed), jwtStart) {
 		t.Error("the row leaks the cookie or a token")
 	}
 

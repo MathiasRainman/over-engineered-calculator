@@ -90,6 +90,7 @@ type Handler struct {
 	history  History
 	game     Game
 	settings Settings // nil until WithSettings
+	runtime  Runtime  // nil until WithRuntime: the catalogue's defaults
 	sessions *Sessions
 	session  func(http.Handler) http.Handler // puts the session's user in the context
 	logger   *slog.Logger
@@ -169,6 +170,7 @@ type view struct {
 	Mark        *marked
 	User        *auth.User // nil when anonymous; set by render
 	Writer      bool       // the user may change settings; set by render
+	Places      int        // game.mantissa_places, for the browser game; set by render
 	Settings    *settingsView
 }
 
@@ -301,6 +303,11 @@ func (h *Handler) render(w http.ResponseWriter, r *http.Request, status int, nam
 			v.User = &u
 			v.Writer = u.HasRole(settings.WriterRole)
 		}
+		snap := settings.Defaults()
+		if h.runtime != nil {
+			snap = h.runtime.Snapshot()
+		}
+		v.Places = snap.Int(settings.GameMantissaPlaces)
 		data = v
 	}
 	var buf bytes.Buffer

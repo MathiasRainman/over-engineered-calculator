@@ -20,9 +20,18 @@ const (
 	// ConfigTopic carries ConfigChanged. Each replica of each service has its
 	// own subscription to it, which the config client creates with an expiry.
 	ConfigTopic = "config-changed"
+
 	AttrEventID = "event_id"
 	AttrType    = "type"
 )
+
+// DeadLetterTopic is the topic Pub/Sub forwards a message to after its fifth
+// failed delivery on the subscription sub (ADR 0011).
+func DeadLetterTopic(sub string) string { return sub + "-dead" }
+
+// DeadLetterSubscription is the subscription the deadletter service reads
+// DeadLetterTopic(sub) through; it has no dead-letter policy.
+func DeadLetterSubscription(sub string) string { return "deadletter-" + DeadLetterTopic(sub) }
 
 // Type attributes of the events.
 const (

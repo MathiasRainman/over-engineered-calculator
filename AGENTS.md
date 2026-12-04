@@ -1,8 +1,8 @@
 # Agent guide
 
-A calculator with history in Go, built as five services (`gateway`,
-`calculate`, `history`, `config` for runtime settings, and `game` for the idle
-game) joined by HTTP
+A calculator with history in Go, built as six services (`gateway`,
+`calculate`, `history`, `config` for runtime settings, `game` for the idle
+game, and `deadletter` for messages no consumer could handle) joined by HTTP
 contracts and Pub/Sub. Start with the
 [README](README.md) and [architecture](docs/architecture.md).
 

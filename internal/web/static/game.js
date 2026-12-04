@@ -12,8 +12,10 @@
 // - Each real calculation pays 30 s of production plus 10 per digit of the
 //   answer (at least 25), doubled when the answer is exact.
 // - Away time pays half rate, up to 8 hours.
-// - Numbers print like magnitude's to_suffix(3, Standard): 1.500K, 12.345M,
-//   then 1.000e27 once the suffixes run out.
+// - Numbers print like magnitude's to_suffix(PLACES, Standard): 1.500K,
+//   12.345M, then 1.000e27 once the suffixes run out. PLACES is the runtime
+//   setting game.mantissa_places, 3 by default, passed by the page. The
+//   timings are this file's own and do not follow the server's settings.
 (function () {
   "use strict";
 
@@ -24,6 +26,7 @@
   var GROWTH = 1.15;
   var OFFLINE_RATE = 0.5;
   var OFFLINE_CAP_S = 8 * 3600;
+  var PLACES = kit.places;
 
   // Costs and rates by id; names and blurbs are the kit's.
   var GENERATORS = [
@@ -54,23 +57,24 @@
 
   var SUFFIXES = ["", "K", "M", "B", "T", "Qa", "Qi", "Sx", "Sp"];
 
-  // Like magnitude's to_suffix(3, Standard). Below 1000 the game shows whole
-  // numbers (counters), one decimal (rates) or, for 3, three places (prices).
+  // Like magnitude's to_suffix(PLACES, Standard). Below 1000 the game shows
+  // whole numbers (counters), one decimal (rates) or, for 3, PLACES places
+  // (prices).
   function fmt(n, small) {
     if (!isFinite(n)) return n > 0 ? "inf" : "NaN";
     if (n < 0) return "-" + fmt(-n, small);
     if (n < 999.5) {
-      if (small === 3) return n.toFixed(3); // prices, like the server's
+      if (small === 3) return n.toFixed(PLACES); // prices, like the server's
       if (small) return (Math.round(n * 10) / 10).toString();
       return Math.floor(n).toString();
     }
     var e3 = Math.floor(Math.log10(n) / 3);
-    var text = (n / Math.pow(1000, e3)).toFixed(3);
-    if (parseFloat(text) >= 1000) { e3++; text = (n / Math.pow(1000, e3)).toFixed(3); }
+    var text = (n / Math.pow(1000, e3)).toFixed(PLACES);
+    if (parseFloat(text) >= 1000) { e3++; text = (n / Math.pow(1000, e3)).toFixed(PLACES); }
     if (e3 < SUFFIXES.length) return text + SUFFIXES[e3];
     var exp = Math.floor(Math.log10(n));
-    var mant = (n / Math.pow(10, exp)).toFixed(3);
-    if (parseFloat(mant) >= 10) { exp++; mant = (n / Math.pow(10, exp)).toFixed(3); }
+    var mant = (n / Math.pow(10, exp)).toFixed(PLACES);
+    if (parseFloat(mant) >= 10) { exp++; mant = (n / Math.pow(10, exp)).toFixed(PLACES); }
     return mant + "e" + exp;
   }
 

@@ -38,6 +38,18 @@ func (h *Handler) WithSettings(s Settings) *Handler {
 	return h
 }
 
+// Runtime is the gateway's own source of the current runtime settings, read
+// once per page. The page passes game.mantissa_places to the browser game.
+type Runtime interface {
+	Snapshot() *settings.Snapshot
+}
+
+// WithRuntime makes the pages read their runtime settings from rt.
+func (h *Handler) WithRuntime(rt Runtime) *Handler {
+	h.runtime = rt
+	return h
+}
+
 // settingsView is the settings page's list: every setting of the catalogue
 // with its current value, and the snapshot's version.
 type settingsView struct {

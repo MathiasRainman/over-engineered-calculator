@@ -85,7 +85,7 @@ func run(ctx context.Context, cfg config, logger *slog.Logger, ready func(net.Ad
 		return err
 	}
 	defer func() { _ = mag.Close(context.WithoutCancel(ctx)) }()
-	svc := game.New(pool, mag, logger)
+	svc := game.New(pool, mag, runtime, logger)
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
 	consumed := make(chan error, 1)

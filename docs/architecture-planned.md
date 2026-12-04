@@ -25,13 +25,16 @@ ask it to format a very large result with a suffix, for display only.
 
 ## Dead-letter service
 
-**planned.** Every subscription gets a dead-letter topic and a maximum number
-of delivery attempts. A message that can never succeed goes there at once
-instead of being acked and logged. A `deadletter` service stores each with its
-attributes, subscription, attempts and last error, lists them and replays
-them to the original topic; replay is safe because consumers are idempotent.
+Built, see [Dead letters](architecture.md#dead-letters). Still to come from
+[ADR 0011](adr/0011-a-dead-letter-service-for-messages-that-cannot-be-consumed.md):
 
-- **open**: whether the emulator forwards to dead-letter topics.
+- **decided**: metrics (messages received by source subscription and type,
+  the number stored `dead`, the age of the oldest) and their alert files; they
+  follow telemetry.
+- **decided**: the dead-letter topics, subscriptions and policies, and the
+  service's rights, in the cloud deploy.
+- **planned**: list and replay on the web page through the gateway; today
+  they are REST on `deadletter` only.
 
 ## Cloud deploy
 

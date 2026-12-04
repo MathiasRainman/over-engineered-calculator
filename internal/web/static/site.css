@@ -289,13 +289,6 @@ kbd {
 .nav-digits[aria-current=page] .nav-play { display: none; }
 .nav-digits.is-bumped .nav-digits-dot { animation: pulse 0.9s ease-out; }
 
-@media (max-width: 899px) {
-  .nav-links li:not(:last-child), .brand-dim { display: none; }
-  .site-nav .nav-links { margin-right: 0; }
-  .nav-digits { margin-left: 0; }
-  .nav-digits [data-game=nav-digits] { min-width: 0; }
-}
-
 .section { padding-block: clamp(3.5rem, 8vw, 6.5rem); }
 .section-head { max-width: 44rem; margin-bottom: clamp(2rem, 4vw, 3rem); }
 
@@ -424,11 +417,26 @@ body > .site-foot { padding-block: 3rem; border-top: 1px solid var(--line); }
 }
 
 .nav-member { padding: 0 0.45rem; border: 1px solid #d4a73a; border-radius: 999px; color: #d4a73a; font-size: 0.7rem; font-weight: 700; text-transform: uppercase; }
-@media (max-width: 899px) {
-  .nav-links li.nav-account { display: inline-block; }
-  .nav-or, .nav-member { display: none; }
-  .nav-user { display: inline-block; max-width: 5.5rem; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; white-space: nowrap; }
-  .nav-account { white-space: nowrap; }
+/* Header: no item ever wraps inside itself. As the window narrows the
+   muted "calculator", " or sign up" and the Member badge go first, then the
+   links move to their own row below the brand and scroll sideways. */
+.site-nav .brand, .site-nav li, .site-nav a, .nav-account { white-space: nowrap; }
+.site-nav .brand { flex: none; }
+.nav-user { display: inline-block; max-width: 6rem; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 1299px) {
+  .brand-dim, .nav-or, .nav-member { display: none; }
+}
+.site-nav:has(a[href="/settings"]) .brand-dim { display: none; }
+@media (max-width: 599px) { .nav-user { display: none; } }
+@media (max-width: 1099px) {
+  .site-nav nav { flex-wrap: wrap; justify-content: flex-start; }
+  .site-nav nav > ul:first-child { flex: 1 0 auto; }
+  .site-nav .nav-links { display: contents; }
+  .site-nav nav > ul:first-child li, .site-nav .nav-links li { padding-block: 0.2rem; }
+  .site-nav .nav-links li { order: 2; }
+  .site-nav .nav-links li:last-child { order: 1; }
+  .site-nav nav::after { content: ""; order: 1; flex-basis: 100%; }
+  .nav-digits { margin-left: 0; }
   .nav-account .tape-clear { padding-inline: 0.5rem; }
 }
 @media (max-width: 480px) { .site-nav .brand > span { display: none; } }

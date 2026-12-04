@@ -7,21 +7,32 @@
 # also plays the demo user's game a little (presses, a refused purchase, a
 # calculation bonus); that game is kept, as a player's would be.
 #
-# It also changes a runtime setting on the config service (CONFIG_URL, not
-# behind the gateway) as the demo user, who has the role config-writer, waits
-# until calculate applies it and puts the old value back, also on failure:
+# It also changes two runtime settings on the config service (CONFIG_URL, not
+# behind the gateway) as the demo user, who has the role config-writer, one
+# at a time: calculate.max_length and game.mantissa_places. It waits until
+# the service applies each and puts the old value back, also on failure:
 # when the key held no stored value before, it is unset again (null), so it
 # goes on following the catalogue's default.
 #
+# Last, it publishes a message no consumer can decode straight to the
+# emulator, through `docker compose exec` (the emulator has no published
+# port; COMPOSE_PROJECT_NAME and COMPOSE_FILE pick the stack), and waits until
+# both history and game have dead-lettered it after five deliveries and the
+# deadletter service (DEADLETTER_URL) lists it, for up to
+# DEAD_LETTER_WAIT_SECONDS (default 180): the backoff alone takes about 90 s.
+# It then replays one, which dead-letters again a minute later as a new row.
+#
 #   docker compose up --build -d && scripts/smoke.sh
-#   BASE_URL=http://127.0.0.1:9090 CONFIG_URL=http://127.0.0.1:9091 scripts/smoke.sh
+#   BASE_URL=http://127.0.0.1:9090 CONFIG_URL=http://127.0.0.1:9091 DEADLETTER_URL=http://127.0.0.1:9092 scripts/smoke.sh
 set -eu
 
 BASE_URL=${BASE_URL:-http://127.0.0.1:8080}
 CONFIG_URL=${CONFIG_URL:-http://127.0.0.1:8081}
+DEADLETTER_URL=${DEADLETTER_URL:-http://127.0.0.1:8082}
 WAIT_SECONDS=${WAIT_SECONDS:-15}
+DEAD_LETTER_WAIT_SECONDS=${DEAD_LETTER_WAIT_SECONDS:-180}
 
-for cmd in curl jq; do
+for cmd in curl jq docker base64; do
 	command -v "$cmd" >/dev/null 2>&1 || { echo "smoke: $cmd is required" >&2; exit 2; }
 done
 
@@ -48,7 +59,8 @@ fail() {
 
 # TOKEN, when set, is sent as the bearer token.
 TOKEN=
-# TARGET is the service requests go to: the gateway, or config for settings.
+# TARGET is the service requests go to: the gateway, config for settings or
+# deadletter for the dead letters.
 TARGET=$BASE_URL
 
 # request METHOD PATH [JSON]: prints the status code, leaves the body in $tmp.
@@ -225,5 +237,50 @@ restore=
 # Anonymous, so the history stays empty.
 TARGET=$BASE_URL TOKEN=
 eventually_send POST /v1/calculations "$long" 201 '.result == "6"'
+
+# The same for the game: one decimal place in every amount it shows.
+TARGET=$CONFIG_URL TOKEN=$writer
+expect GET /v1/settings -- 200 '.settings["game.mantissa_places"] | test("^[0-9]+$")'
+old=$(jq -r '.settings["game.mantissa_places"]' "$tmp")
+was_stored=$(jq -r '.stored | index("game.mantissa_places") != null' "$tmp")
+if [ "$was_stored" = true ]; then
+	restore="{\"settings\":{\"game.mantissa_places\":\"$old\"}}"
+else
+	restore='{"settings":{"game.mantissa_places":null}}'
+fi
+expect PATCH /v1/settings '{"settings":{"game.mantissa_places":"1"}}' -- 200 '.settings["game.mantissa_places"] == "1"'
+TARGET=$BASE_URL TOKEN=$demo
+eventually /v1/game 200 '.multiplier.display | test("^[0-9]+\\.[0-9]([^0-9].*)?$")'
+TARGET=$CONFIG_URL TOKEN=$writer
+expect PATCH /v1/settings "$restore" -- 200 \
+	".settings[\"game.mantissa_places\"] == \"$old\" and (.stored | index(\"game.mantissa_places\") | if $was_stored then . != null else . == null end)"
+restore=
+TARGET=$BASE_URL
+
+# Dead letters (ADR 0011): a message that cannot be decoded is nacked by
+# history and game five times each, reaches both dead-letter topics, and is
+# listed, without its payload, to the demo user, who has the role
+# deadletter-operator. The event id is not a UUID, so it is new on every run
+# and poison on its own.
+event="smoke-$(date +%s)-$$"
+data=$(printf 'smoke poison' | base64)
+published=$(cd "$(dirname "$0")/.." && docker compose exec -T pubsub curl -sS -X POST -H 'Content-Type: application/json' \
+	--data-binary "{\"messages\":[{\"data\":\"$data\",\"attributes\":{\"event_id\":\"$event\",\"type\":\"CalculationPerformed\"}}]}" \
+	http://127.0.0.1:8085/v1/projects/calculator-local/topics/calculations:publish) || fail "publish the poison message: docker compose exec failed"
+printf '%s' "$published" | jq -e '.messageIds | length == 1' >/dev/null || fail "publish the poison message: $published"
+printf 'ok   poison message %s published to calculations\n' "$event"
+TARGET=$DEADLETTER_URL TOKEN=
+expect GET /healthz -- 200 '.status == "ok"'
+expect GET /readyz -- 200 '.status == "ok"'
+expect GET /v1/dead-letters -- 401 '.status == 401'
+TOKEN=$("$(dirname "$0")/token.sh") || fail "scripts/token.sh: no token for the demo user"
+mine="[.items[] | select(.event_id == \"$event\")]"
+WAIT_SECONDS=$DEAD_LETTER_WAIT_SECONDS eventually '/v1/dead-letters?limit=100' 200 \
+	"($mine | map(.source_subscription) | sort) == [\"game-calculations\", \"history-calculations\"] and ($mine | all(.status == \"dead\" and .delivery_attempts == 5 and .type == \"CalculationPerformed\" and has(\"payload\") == false))"
+id=$(jq -r "$mine | map(select(.source_subscription == \"history-calculations\"))[0].id" "$tmp")
+expect GET '/v1/dead-letters?limit=0' -- 400 '.errors[0].field == "limit"'
+expect POST "/v1/dead-letters/$id/replay" -- 202 '.status == "replayed" and .replayed_by != null and has("payload") == false'
+expect POST "/v1/dead-letters/$id/replay" -- 409 '.status == 409'
+expect POST /v1/dead-letters/00000000-0000-0000-0000-000000000000/replay -- 404 '.status == 404'
 
 echo "smoke: all checks passed against $BASE_URL"

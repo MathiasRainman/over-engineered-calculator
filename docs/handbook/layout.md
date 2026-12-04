@@ -2,9 +2,9 @@
 
 | Path | Contents |
 | --- | --- |
-| `cmd/gateway/`, `cmd/calculate/`, `cmd/history/`, `cmd/game/`, `cmd/config/` | One binary per service. Each holds the service's configuration, its wiring and its acceptance tests. |
+| `cmd/gateway/`, `cmd/calculate/`, `cmd/history/`, `cmd/game/`, `cmd/config/`, `cmd/deadletter/` | One binary per service. Each holds the service's configuration, its wiring and its acceptance tests. |
 | `api/` | The public contract `openapi.yaml`, its generated server, problem helpers, Swagger UI. |
-| `api/calculateapi/`, `api/historyapi/`, `api/gameapi/`, `api/configapi/` | The services' contracts, with generated server and client. |
+| `api/calculateapi/`, `api/historyapi/`, `api/gameapi/`, `api/configapi/`, `api/deadletterapi/` | The services' contracts, with generated server and client. |
 | `api/events/` | Event types, encoded as JSON. |
 | `internal/gateway/` | The public API, forwarded to the services. |
 | `internal/web/` | The web page, served by the gateway; templates, vendored htmx, login and sessions in schema `gateway`. |
@@ -13,6 +13,7 @@
 | `internal/history/` | The consumer, list, get and clear; schema `history`. |
 | `internal/game/` | The idle game: rules, store, consumer; schema `game`. `magwasm/` runs the `magnitude` crate as WebAssembly under wazero; its `.wasm` is built by `scripts/wasm.sh`, not committed. `gamedb/` is generated. |
 | `internal/config/` | Runtime settings: the snapshot, changes by a `config-writer`, the outbox and its relay; schema `config`. |
+| `internal/deadletter/` | Dead letters: the consumer of the dead-letter subscriptions, list and replay for a `deadletter-operator`, the outbox and its relay, retention; schema `deadletter`. |
 | `internal/health/` | `/healthz` and `/readyz`. |
 | `internal/platform/` | HTTP server and middleware, Postgres and migrations, Pub/Sub, bearer-token checks (`auth`, with a test issuer in `authtest`), the runtime settings catalogue and client (`settings`, with a fake config service in `settingstest`), logging, problems, startup config, process start and signals, test databases. |
 | `scripts/` | `check.sh`, `generate.sh`, `smoke.sh`, `setup.sh`, `token.sh`, `wasm.sh`. POSIX sh, no Makefile. |
