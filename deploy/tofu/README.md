@@ -14,12 +14,22 @@ The Kubernetes Deployments, Services and the Gateway are not here; they go in
 | `cluster.tf` | A GKE Autopilot cluster with the Gateway API on, and its own node service account that may pull from the registry. |
 | `database.tf` | Cloud SQL for PostgreSQL 18, Enterprise edition, smallest shared-core tier that fits, one zone, no backups, private address only, TLS required. |
 | `db_setup.tf`, `db_setup.sql` | A Kubernetes Job that creates the databases, roles and schemas (see below). |
-| `pubsub.tf` | Topics `calculations` and `config-changed`; subscriptions `history-calculations` and `game-calculations`, and `config-changed-<service>` for each service that reads settings. |
-| `identities.tf` | One Google service account per service, bound to the Kubernetes service account of the same name through Workload Identity Federation for GKE, and the Pub/Sub roles each needs. |
+| `pubsub.tf` | Topics `calculations` and `config-changed`; one subscription per dead-letter source (`history-calculations`, `game-calculations`) with its dead-letter topic `<subscription>-dead` and the subscription `deadletter-<subscription>-dead`; and `config-changed-<service>` for each service that reads settings. |
+| `identities.tf` | One Google service account per service, bound to the Kubernetes service account of the same name through Workload Identity Federation for GKE, and the Pub/Sub roles each needs, also for the Pub/Sub service agent that forwards dead letters. |
 | `secrets.tf` | Generated secrets in Secret Manager, copied into Kubernetes Secrets in namespace `calculator`. |
 | `registry.tf` | An Artifact Registry Docker repository. |
 | `ingress.tf` | One global static address and a Certificate Manager map with a Google-managed certificate for `calc.<domain>` and `auth.<domain>`. |
 | `github.tf` | Workload Identity Federation for GitHub Actions: only the `main` branch of the repository may act as the deploy service account. |
+
+### Dead letters
+
+`dead_letter_sources` in `locals.tf` is the one list of `<subscription> =
+<topic>` (ADR 0011). Add or remove a consumer there and the topics,
+subscriptions, policies and rights follow. A source subscription forwards
+after 5 attempts, retried 10 s to 10 min apart. `deadletter` may read only
+its own subscriptions and publish to the source topics for a replay.
+`local.dead_letter_sources_env` is the same list as the `DEAD_LETTER_SOURCES`
+value; the pod's environment is set in `deploy/k8s`, not here.
 
 ### Databases, roles and schemas
 
@@ -32,7 +42,7 @@ changes; it is safe to run again.
 It creates:
 
 - database `calculator`, with one login role per service (`gateway`,
-  `calculate`, `history`, `game`, `config`). Each role owns the schema of its
+  `calculate`, `history`, `game`, `config`, `deadletter`). Each role owns the schema of its
   name and may only connect to the database: it cannot create another schema
   or read another service's tables. The services still run their migrations at
   start; `postgres.Migrate` finds the schema there and does not create it.
@@ -52,7 +62,7 @@ Limits:
 | Secret | Keys |
 | --- | --- |
 | `gateway` | `DATABASE_URL`, `OIDC_CLIENT_SECRET`, `SESSION_KEY` |
-| `calculate`, `history`, `game`, `config` | `DATABASE_URL` |
+| `calculate`, `history`, `game`, `config`, `deadletter` | `DATABASE_URL` |
 | `keycloak` | `KC_DB_URL`, `KC_DB_USERNAME`, `KC_DB_PASSWORD`, `KC_BOOTSTRAP_ADMIN_USERNAME`, `KC_BOOTSTRAP_ADMIN_PASSWORD` |
 | `keycloak-setup` | `KEYCLOAK_ADMIN_USERNAME`, `KEYCLOAK_ADMIN_PASSWORD`, `OIDC_CLIENT_SECRET`, `DEMO_PASSWORD` |
 
