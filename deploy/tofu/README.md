@@ -2,8 +2,8 @@
 
 OpenTofu code for every Google Cloud resource of the system, as decided in
 [ADR 0009](../../docs/adr/0009-deploy-to-gke-autopilot-with-opentofu.md).
-The Kubernetes Deployments, Services and the Gateway are not here; they go in
-`deploy/k8s`.
+The Kubernetes Deployments, Services and the Gateway are not here, and
+`deploy/k8s` is not written yet.
 
 ## What it creates
 
@@ -29,7 +29,8 @@ subscriptions, policies and rights follow. A source subscription forwards
 after 5 attempts, retried 10 s to 10 min apart. `deadletter` may read only
 its own subscriptions and publish to the source topics for a replay.
 `local.dead_letter_sources_env` is the same list as the `DEAD_LETTER_SOURCES`
-value; the pod's environment is set in `deploy/k8s`, not here.
+value; the pod's environment belongs in the Kubernetes manifests, which are not
+written yet.
 
 ### Databases, roles and schemas
 
@@ -133,7 +134,7 @@ tofu output ingress_address
 
 Create A records for `calc.<domain>` and `auth.<domain>` with that address.
 Google issues the certificate only after both names resolve to it and the
-Gateway from `deploy/k8s` serves them. That can take up to an hour.
+Gateway serves them (its manifest is not written yet). That can take up to an hour.
 
 Other outputs: `registry` (where to push images), `cluster_name` and
 `cluster_location` (for `gcloud container clusters get-credentials`),
@@ -143,7 +144,7 @@ Other outputs: `registry` (where to push images), `cluster_name` and
 ## Destroy
 
 ```sh
-kubectl delete -k deploy/k8s      # first, so the load balancer lets go of the address
+kubectl delete -k deploy/k8s      # once it exists; first, so the load balancer lets go of the address
 cd deploy/tofu
 tofu destroy
 ```
