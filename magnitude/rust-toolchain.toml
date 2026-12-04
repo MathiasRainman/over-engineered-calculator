@@ -1,0 +1,8 @@
+# Pins the toolchain for local builds and CI (rustup reads this file).
+# Bump it deliberately; it is the stable release the gate was last verified on.
+[toolchain]
+channel = "1.98.1"
+components = ["rustfmt", "clippy"]
+# The game service embeds the crate as wasm (ADR 0008); see crates/magnitude-wasm.
+targets = ["wasm32-unknown-unknown"]
+profile = "minimal"

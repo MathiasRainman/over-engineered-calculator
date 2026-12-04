@@ -1,0 +1,9 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 1b1200a001950aab2072b8b4195c2104782cc71200d297f8bda774c452d83302 # shrinks to a = Magnitude { mantissa: -1.0, exponent: 107 }, b = Magnitude { mantissa: 1.0, exponent: 0 }
+cc 2e248c24e53c84d3dea7255a1568a25c7451b1293a3aaffc6108f43be0f001a8 # shrinks to x = Magnitude { mantissa: 1.0, exponent: -4 }, places = 1, set = Standard
+cc 67c9b4d0b8c5a567b99d3e4becf4294f5dfda2c6d796dde279363699d2c179d3 # shrinks to a = Magnitude { mantissa: 9.5754977238835, exponent: 0 }, places = 12

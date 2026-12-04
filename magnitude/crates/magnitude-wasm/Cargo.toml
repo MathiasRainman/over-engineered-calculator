@@ -1,0 +1,20 @@
+[package]
+name = "magnitude-wasm"
+description = "A C-ABI surface over magnitude, built as WebAssembly for the Go game service to run with wazero."
+version.workspace = true
+edition.workspace = true
+# Above the workspace's 1.85: the test dependency wasmi needs 1.86.
+rust-version = "1.86"
+publish.workspace = true
+
+[lib]
+# cdylib is the .wasm module; rlib lets the native tests call the exports.
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+magnitude.workspace = true
+
+[dev-dependencies]
+# wasmi: a pure-Rust wasm interpreter, so one test can load the built .wasm
+# and call it the way the Go host will, without a C toolchain.
+wasmi.workspace = true

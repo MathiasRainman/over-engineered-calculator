@@ -1,0 +1,24 @@
+[workspace]
+resolver = "3"
+members = ["crates/magnitude", "crates/magnitude-wasm"]
+
+[workspace.package]
+edition = "2024"
+rust-version = "1.85"
+version = "0.1.0"
+publish = false
+
+[workspace.dependencies]
+magnitude = { path = "crates/magnitude" }
+proptest = "1"
+wasmi = { version = "1", default-features = false, features = ["std"] }
+
+# The .wasm the game service embeds:
+# cargo build --profile wasm --target wasm32-unknown-unknown -p magnitude-wasm
+[profile.wasm]
+inherits = "release"
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

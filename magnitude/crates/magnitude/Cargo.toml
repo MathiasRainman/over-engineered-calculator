@@ -1,0 +1,12 @@
+[package]
+name = "magnitude"
+description = "A number type with an f64 mantissa and an i32 exponent, with suffix formatting such as 1.5K."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[dev-dependencies]
+proptest.workspace = true
