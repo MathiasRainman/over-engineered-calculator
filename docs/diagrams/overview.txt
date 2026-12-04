@@ -20,7 +20,7 @@ Boxes (built)
     consumer: bonus and achievements per calculation, idempotent on event id
     magnitude as wasm, in-process (wazero); its writes go to schema game (no arrow drawn)
   config: runtime settings, versioned; GET PATCH /v1/settings; outbox relay publishes ConfigChanged;
-          every other service fetches the snapshot and subscribes per replica
+          every other service fetches the snapshot and reads its own subscription config-changed-<service>
   deadletter: keeps what history and game gave up on, lists and replays them;
               its writes go to schema deadletter (no arrow drawn)
   Pub/Sub: topics calculations, config-changed, *-dead, emulator locally; CalculationPerformed, ConfigChanged

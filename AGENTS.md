@@ -26,9 +26,7 @@ The Invariants below are a copy of those in `docs/handbook/rules.md`;
 - An event leaves a service only through its outbox. A consumer skips an event
   id it has already processed and does not assume events arrive in order.
 - Services never create Pub/Sub topics or subscriptions. They fail at startup
-  if one is missing. The one exception is the config client: it creates its
-  own subscription on `config-changed` for each replica, with an expiry, and
-  still fails at start if the topic is missing. Local and cloud differ only in
+  if one is missing. Local and cloud differ only in
   configuration. `PUBSUB_EMULATOR_HOST` selects the emulator.
   `OIDC_DISCOVERY_URL` is the address services use to reach the login server
   when it differs from the issuer's public address.

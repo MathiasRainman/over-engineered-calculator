@@ -8,6 +8,7 @@ import (
 
 	"cloud.google.com/go/pubsub/v2/apiv1/pubsubpb"
 	"cloud.google.com/go/pubsub/v2/pstest"
+	"google.golang.org/protobuf/types/known/durationpb"
 
 	"github.com/MathiasRainman/over-engineered-calculator/api/events"
 )
@@ -18,9 +19,13 @@ const ProjectID = "test"
 // MaxDeliveryAttempts is the dead-letter policy's limit (ADR 0011).
 const MaxDeliveryAttempts = 5
 
+// SettingsServices are the services that read settings; Start makes each one
+// its subscription to the config-changed topic, as pubsub-setup does.
+var SettingsServices = []string{"gateway", "calculate", "history", "game", "deadletter"}
+
 // Start runs a fake with the calculations topic, history's subscription with
-// its dead-letter policy, both dead-letter topics and the config-changed
-// topic, and points PUBSUB_EMULATOR_HOST at it for the rest of the test.
+// its dead-letter policy, both dead-letter topics, the config-changed topic
+// and a subscription to it for each of SettingsServices, and points PUBSUB_EMULATOR_HOST at it for the rest of the test.
 //
 // The fake ignores the retry policy, so it redelivers a nacked message at
 // once, and after the last attempt it forwards the message to the dead-letter
@@ -40,7 +45,24 @@ func Start(test *testing.T) *pstest.Server {
 	if _, err := srv.GServer.CreateSubscription(test.Context(), ConsumerSubscription(events.HistorySubscription, events.DeadLetterTopic(events.HistorySubscription))); err != nil {
 		test.Fatal(err)
 	}
+	for _, service := range SettingsServices {
+		AddSettingsSubscription(test, srv, service)
+	}
 	return srv
+}
+
+// AddSettingsSubscription makes the subscription of service to the
+// config-changed topic, as infrastructure does.
+func AddSettingsSubscription(test *testing.T, srv *pstest.Server, service string) {
+	test.Helper()
+	if _, err := srv.GServer.CreateSubscription(test.Context(), &pubsubpb.Subscription{
+		Name:                     SubscriptionName(events.SettingsSubscription(service)),
+		Topic:                    TopicName(events.ConfigTopic),
+		AckDeadlineSeconds:       10,
+		MessageRetentionDuration: durationpb.New(10 * time.Minute),
+	}); err != nil {
+		test.Fatal(err)
+	}
 }
 
 // DeadLetters watches a dead-letter topic through its own subscription.

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -101,6 +102,7 @@ type fixture struct {
 	level  *slog.LevelVar
 	logs   *syncBuffer
 	logger *slog.Logger
+	before []string // the subscriptions when the test began
 }
 
 type syncBuffer struct {
@@ -129,7 +131,7 @@ func setup(test *testing.T) *fixture {
 	}
 	test.Cleanup(func() { _ = ps.Close() })
 	logs := &syncBuffer{}
-	return &fixture{
+	fix := &fixture{
 		fake:   fake,
 		srv:    settingstest.Start(test),
 		ps:     ps,
@@ -137,6 +139,8 @@ func setup(test *testing.T) *fixture {
 		logs:   logs,
 		logger: slog.New(slog.NewJSONHandler(logs, nil)),
 	}
+	fix.before = fix.subscriptions(test)
+	return fix
 }
 
 func (fix *fixture) start(test *testing.T, opts settings.Options) (*settings.Client, error) {
@@ -144,11 +148,11 @@ func (fix *fixture) start(test *testing.T, opts settings.Options) (*settings.Cli
 	if opts.URL == "" {
 		opts.URL = fix.srv.URL
 	}
-	opts.Service, opts.Level = "test", fix.level
+	opts.Service, opts.Level = "history", fix.level
 	return settings.Start(test.Context(), opts, fix.ps, fix.logger)
 }
 
-// run starts the client's Run and stops it at the end of the test.
+// run starts the client'snap Run and stops it at the end of the test.
 func run(test *testing.T, client *settings.Client) {
 	test.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
@@ -164,10 +168,18 @@ func (fix *fixture) subscriptions(test *testing.T) []string {
 		test.Fatal(err)
 	}
 	var names []string
-	for _, sub := range resp.GetSubscriptions() {
-		names = append(names, sub.GetName())
+	for _, snap := range resp.GetSubscriptions() {
+		names = append(names, snap.GetName())
 	}
 	return names
+}
+
+// sameSubscriptions fails when the client made or deleted a subscription.
+func (fix *fixture) sameSubscriptions(test *testing.T) {
+	test.Helper()
+	if got := fix.subscriptions(test); !slices.Equal(slices.Sorted(slices.Values(got)), slices.Sorted(slices.Values(fix.before))) {
+		test.Fatalf("subscriptions changed from %v to %v", fix.before, got)
+	}
 }
 
 func TestEventsApplyNewerVersionsOnly(test *testing.T) {
@@ -211,8 +223,8 @@ func TestInvalidEventKeepsLastGood(test *testing.T) {
 	settingstest.Publish(test, bad)
 	settingstest.Publish(test, events.ConfigChanged{Version: 2, Settings: map[string]string{"calculate.max_length": "7"}})
 	settingstest.Eventually(test, "version 2", func() bool { return client.Snapshot().Version() == 2 })
-	if count := strings.Count(fix.logs.String(), "settings rejected"); count != 1 {
-		test.Fatalf("logged %d times: %s", count, fix.logs)
+	if n := strings.Count(fix.logs.String(), "settings rejected"); n != 1 {
+		test.Fatalf("logged %d times: %s", n, fix.logs)
 	}
 }
 
@@ -254,9 +266,7 @@ func TestStartGivesUp(test *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "no runtime settings") || time.Since(begin) < time.Second {
 		test.Fatalf("start with config down: %v after %s", err, time.Since(begin))
 	}
-	if subs := fix.subscriptions(test); len(subs) != 1 { // history's only
-		test.Fatalf("subscriptions left: %v", subs)
-	}
+	fix.sameSubscriptions(test)
 }
 
 func TestStartRefusesInvalidSnapshot(test *testing.T) {
@@ -265,25 +275,21 @@ func TestStartRefusesInvalidSnapshot(test *testing.T) {
 	if _, err := fix.start(test, settings.Options{StartTimeout: 5 * time.Second}); err == nil || !strings.Contains(err.Error(), "refusing to start") {
 		test.Fatalf("got %v", err)
 	}
-	if subs := fix.subscriptions(test); len(subs) != 1 { // history's only
-		test.Fatalf("subscriptions left: %v", subs)
-	}
+	fix.sameSubscriptions(test)
 }
 
 // A start stopped mid-retry, as by SIGTERM, still deletes its subscription
-// although the caller's context is done.
+// although the caller'snap context is done.
 func TestStartCancelledDeletesSubscription(test *testing.T) {
 	fix := setup(test)
 	fix.srv.SetDown(true)
 	ctx, cancel := context.WithTimeout(test.Context(), 1500*time.Millisecond)
 	defer cancel()
-	_, err := settings.Start(ctx, settings.Options{URL: fix.srv.URL, Service: "test", StartTimeout: 30 * time.Second}, fix.ps, fix.logger)
+	_, err := settings.Start(ctx, settings.Options{URL: fix.srv.URL, Service: "history", StartTimeout: 30 * time.Second}, fix.ps, fix.logger)
 	if err == nil || !strings.Contains(err.Error(), "start stopped") {
 		test.Fatalf("start cancelled: %v", err)
 	}
-	if subs := fix.subscriptions(test); len(subs) != 1 { // history's only
-		test.Fatalf("subscriptions left: %v\n%s", subs, fix.logs)
-	}
+	fix.sameSubscriptions(test)
 }
 
 // An invalid refetch is logged once per version, not once ever.
@@ -347,8 +353,8 @@ func TestRefetchAppliesLowerVersion(test *testing.T) {
 	fix.srv.Restore(1, map[string]string{"calculate.max_depth": "3"})
 	settingstest.Eventually(test, "the restored version", func() bool { return client.Snapshot().Version() == 1 })
 	time.Sleep(100 * time.Millisecond) // several refetches of the same version
-	if count := strings.Count(fix.logs.String(), "older settings version"); count != 1 || client.Snapshot().Int(settings.CalculateMaxDepth) != 3 {
-		test.Fatalf("warned %d times, %v", count, client.Snapshot().Values())
+	if n := strings.Count(fix.logs.String(), "older settings version"); n != 1 || client.Snapshot().Int(settings.CalculateMaxDepth) != 3 {
+		test.Fatalf("warned %d times, %v", n, client.Snapshot().Values())
 	}
 	fix.srv.Set(test, map[string]string{"calculate.max_depth": "5"})
 	settingstest.Eventually(test, "version 2 again", func() bool { return client.Snapshot().Int(settings.CalculateMaxDepth) == 5 })
@@ -372,8 +378,19 @@ func TestOlderEventIgnored(test *testing.T) {
 	}
 }
 
-// Each replica has its own subscription with the 24 h expiry; Run deletes it.
-func TestSubscriptionPerReplica(test *testing.T) {
+// A missing subscription stops the start, and the client creates none.
+func TestStartFailsWithoutSubscription(test *testing.T) {
+	fix := setup(test)
+	_, err := settings.Start(test.Context(), settings.Options{URL: fix.srv.URL, Service: "nobody"}, fix.ps, fix.logger)
+	if err == nil || !strings.Contains(err.Error(), "subscriptions/config-changed-nobody does not exist") {
+		test.Fatalf("got %v", err)
+	}
+	fix.sameSubscriptions(test)
+}
+
+// Run neither creates nor deletes a subscription, and two clients of one
+// service share it.
+func TestRunLeavesSubscriptionAlone(test *testing.T) {
 	fix := setup(test)
 	first, err := fix.start(test, settings.Options{})
 	if err != nil {
@@ -383,27 +400,10 @@ func TestSubscriptionPerReplica(test *testing.T) {
 	if err != nil {
 		test.Fatal(err)
 	}
-	subs := fix.subscriptions(test)
-	var mine []*pubsubpb.Subscription
-	for _, name := range subs {
-		if strings.Contains(name, "/subscriptions/config-changed-test-") {
-			sub, err := fix.fake.GServer.GetSubscription(test.Context(), &pubsubpb.GetSubscriptionRequest{Subscription: name})
-			if err != nil {
-				test.Fatal(err)
-			}
-			mine = append(mine, sub)
-		}
-	}
-	if len(mine) != 2 || mine[0].GetExpirationPolicy().GetTtl().AsDuration() != settings.SubscriptionExpiry {
-		test.Fatalf("subscriptions %v", subs)
-	}
-
 	ctx, cancel := context.WithCancel(test.Context())
 	done := make(chan struct{})
 	go func() { first.Run(ctx); second.Run(ctx); close(done) }()
 	cancel()
 	<-done
-	if subs := fix.subscriptions(test); len(subs) != 1 {
-		test.Fatalf("left after Run: %v", subs)
-	}
+	fix.sameSubscriptions(test)
 }
