@@ -23,7 +23,7 @@ credentials are inline.
 | `history` | Consumes the events. Lists, gets and clears entries. | Schema `history`: entries and processed event ids. |
 | `game` | Keeps each logged-in player's idle game ([ADR 0008](adr/0008-a-game-service-that-keeps-the-score.md)): settles production, takes presses, purchases and refactors, credits a bonus and achievements for each calculation from its own subscription, ranks a leaderboard. Amounts through `magnitude` as WebAssembly. | Schema `game`: players, owned operators, upgrades, achievements and processed event ids. |
 | `config` | Serves the runtime settings and stores changes; its relay publishes `ConfigChanged`. Not behind the gateway. | Schema `config`: current values, the change log and the outbox. |
-| `deadletter` | Stores the messages history and game gave up on, lists them to an operator and replays one ([ADR 0011](adr/0011-a-dead-letter-service-for-messages-that-cannot-be-consumed.md)); its relay publishes a replay to `calculations`. Not behind the gateway. | Schema `deadletter`: the dead letters and the outbox. |
+| `deadletter` | Stores the messages history and game gave up on, lists them to an operator and replays one ([ADR 0011](adr/0011-a-dead-letter-service-for-messages-that-cannot-be-consumed.md)); its relay publishes a replay to the topic the message came from. Not behind the gateway. | Schema `deadletter`: the dead letters and the outbox. |
 
 The gateway calls `calculate`, `history` and `game` over HTTP/JSON, each through its
 own contract and generated client ([ADR 0002](adr/0002-contract-first-http-apis-with-generated-code.md)).
@@ -127,20 +127,25 @@ values and secrets stay in the environment.
 A message a consumer cannot handle is not acked and lost; it ends up in
 `deadletter`, where an operator can see and replay it.
 
-- `history-calculations` and `game-calculations` carry a dead-letter policy:
+- The consumer subscriptions are listed once, as `<subscription>=<topic>`,
+  in `DEAD_LETTER_SOURCES`. In `compose.yaml` one value feeds `pubsub-setup`
+  and `deadletter`, so adding or removing a consumer is one edit there.
+- Each listed subscription (`history-calculations` and `game-calculations`)
+  carries a dead-letter policy:
   5 delivery attempts, a retry backoff of 10 s to 10 min, then the message
   goes to `<subscription>-dead`. Each consumer logs `delivery_attempt` on its
   line. The config subscriptions have no policy.
 - `deadletter` reads one subscription per dead-letter topic,
   `deadletter-<subscription>-dead`, which has no policy of its own. It stores
   each message once, keyed by the source subscription and message id, with
-  the event id, type, delivery count, publish time and payload, and acks; a
+  the source's topic, event id, type, delivery count, publish time and
+  payload, and acks; a
   failed write is nacked. A redelivery is a no-op.
 - `GET /v1/dead-letters` (`api/deadletterapi/openapi.yaml`) pages through
   them, newest first, without the payload. `POST /v1/dead-letters/{id}/replay`
   marks the row replayed and puts its event in the outbox in one transaction
   (202); a second replay is 409, since a message that fails again comes back
-  as a new row. The relay publishes the replay to `calculations` with the
+  as a new row. The relay publishes the replay to the stored topic with the
   original attributes and data, so a consumer that had handled the event
   counts it a duplicate. Both need the realm role `deadletter-operator` (401
   without a token, 403 without the role).
@@ -329,6 +334,7 @@ problem and exits with status 2 when any is wrong. Runtime settings are under
 | `ENVIRONMENT` | all | `local`; a log label only |
 | `CALCULATE_URL`, `HISTORY_URL`, `GAME_URL` | gateway | required |
 | `CONFIG_URL` | gateway, calculate, history, game, deadletter | required |
+| `DEAD_LETTER_SOURCES` | deadletter | required; `<subscription>=<topic>`, comma separated |
 | `PUBSUB_PROJECT_ID` | all | required |
 | `PUBSUB_EMULATOR_HOST` | all | unset in the cloud |
 | `OIDC_ISSUER_URL`, `OIDC_AUDIENCE` | all | required |

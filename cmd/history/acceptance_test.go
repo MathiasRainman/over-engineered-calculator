@@ -330,7 +330,7 @@ func TestAcceptanceMessages(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			h := startHistory(t)
-			dead := pubsubtest.WatchDeadLetters(t, h.ps, events.HistoryDeadLetterTopic)
+			dead := pubsubtest.WatchDeadLetters(t, h.ps, events.DeadLetterTopic(events.HistorySubscription))
 			// One at a time, so the outcomes are in order.
 			for _, m := range tt.msgs {
 				id := h.publish(m.attrs, m.data)
@@ -355,7 +355,7 @@ func TestAcceptanceMessages(t *testing.T) {
 // its attempt, and then forwarded to history's dead-letter topic.
 func TestAcceptanceRejectedReachesTheDeadLetterTopic(t *testing.T) {
 	h := startHistory(t)
-	dead := pubsubtest.WatchDeadLetters(t, h.ps, events.HistoryDeadLetterTopic)
+	dead := pubsubtest.WatchDeadLetters(t, h.ps, events.DeadLetterTopic(events.HistorySubscription))
 	eventID := uuid.NewV7().String()
 	h.publish(map[string]string{events.AttrEventID: eventID, events.AttrType: events.TypeCalculationPerformed}, []byte("not json"))
 	letter := dead.Wait(t, []byte("not json"))

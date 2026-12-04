@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -59,22 +60,69 @@ func TestLoadConfig(t *testing.T) {
 	const dsn = "postgres://user:s3cret@db:5432/x" //nolint:gosec // fake credentials; the test checks errors never echo them
 	const issuer = "http://keycloak/realms/calculator"
 
-	c, err := loadConfig(env(map[string]string{"DATABASE_URL": dsn, "PUBSUB_PROJECT_ID": "p", "OIDC_ISSUER_URL": issuer, "OIDC_AUDIENCE": "calculator-api", "CONFIG_URL": "http://config:8080"}))
-	if err != nil || c != (config{Addr: ":8080", DatabaseURL: dsn, PubSubProjectID: "p", LogLevel: slog.LevelInfo, Environment: "local", Auth: auth.Config{IssuerURL: issuer, DiscoveryURL: issuer, Audience: "calculator-api"}, ConfigURL: "http://config:8080"}) {
+	c, err := loadConfig(env(map[string]string{"DATABASE_URL": dsn, "PUBSUB_PROJECT_ID": "p", "OIDC_ISSUER_URL": issuer, "OIDC_AUDIENCE": "calculator-api", "CONFIG_URL": "http://config:8080", "DEAD_LETTER_SOURCES": "a=t"}))
+	if err != nil || !reflect.DeepEqual(c, config{Addr: ":8080", DatabaseURL: dsn, PubSubProjectID: "p", LogLevel: slog.LevelInfo, Environment: "local", Auth: auth.Config{IssuerURL: issuer, DiscoveryURL: issuer, Audience: "calculator-api"}, ConfigURL: "http://config:8080", Sources: []source{{"a", "t"}}}) {
 		t.Errorf("defaults: %+v, %v", c, err)
 	}
-	c, err = loadConfig(env(map[string]string{"DATABASE_URL": dsn, "PUBSUB_PROJECT_ID": "p", "OIDC_ISSUER_URL": issuer, "OIDC_AUDIENCE": "calculator-api", "CONFIG_URL": "http://config:8080", "HTTP_ADDR": "127.0.0.1:9000", "LOG_LEVEL": "debug", "ENVIRONMENT": "ci"}))
+	c, err = loadConfig(env(map[string]string{"DATABASE_URL": dsn, "PUBSUB_PROJECT_ID": "p", "OIDC_ISSUER_URL": issuer, "OIDC_AUDIENCE": "calculator-api", "CONFIG_URL": "http://config:8080", "DEAD_LETTER_SOURCES": "a=t", "HTTP_ADDR": "127.0.0.1:9000", "LOG_LEVEL": "debug", "ENVIRONMENT": "ci"}))
 	if err != nil || c.Addr != "127.0.0.1:9000" || c.LogLevel != slog.LevelDebug || c.Environment != "ci" {
 		t.Errorf("explicit: %+v, %v", c, err)
 	}
 	_, err = loadConfig(env(map[string]string{"LOG_LEVEL": "loud"}))
-	for _, want := range []string{"DATABASE_URL is required", "PUBSUB_PROJECT_ID is required", "OIDC_ISSUER_URL is required", "OIDC_AUDIENCE is required", "CONFIG_URL is required", "LOG_LEVEL"} {
+	for _, want := range []string{"DATABASE_URL is required", "PUBSUB_PROJECT_ID is required", "OIDC_ISSUER_URL is required", "OIDC_AUDIENCE is required", "CONFIG_URL is required", "DEAD_LETTER_SOURCES is required", "LOG_LEVEL"} {
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("got %v, want %q among the problems", err, want)
 		}
 	}
-	_, err = loadConfig(env(map[string]string{"DATABASE_URL": "postgres://user:s3cret@db:notaport/x", "PUBSUB_PROJECT_ID": "p", "OIDC_ISSUER_URL": issuer, "OIDC_AUDIENCE": "calculator-api", "CONFIG_URL": "http://config:8080"}))
+	_, err = loadConfig(env(map[string]string{"DATABASE_URL": "postgres://user:s3cret@db:notaport/x", "PUBSUB_PROJECT_ID": "p", "OIDC_ISSUER_URL": issuer, "OIDC_AUDIENCE": "calculator-api", "CONFIG_URL": "http://config:8080", "DEAD_LETTER_SOURCES": "a=t"}))
 	if err == nil || strings.Contains(err.Error(), "s3cret") {
 		t.Errorf("bad URL: got %v; want an error without the password", err)
+	}
+}
+
+func TestParseSources(t *testing.T) {
+	tests := []struct {
+		name, in string
+		want     []source
+		err      string // a part of the error; empty when the value is valid
+	}{
+		{name: "one", in: "history-calculations=calculations", want: []source{{"history-calculations", "calculations"}}},
+		{name: "two on one topic", in: "history-calculations=calculations,game-calculations=calculations",
+			want: []source{{"history-calculations", "calculations"}, {"game-calculations", "calculations"}}},
+		{name: "two topics", in: "a=t1,b=t2", want: []source{{"a", "t1"}, {"b", "t2"}}},
+		{name: "spaces", in: " a = t1 , b=t2 ", want: []source{{"a", "t1"}, {"b", "t2"}}},
+		{name: "empty", in: "", err: "entry 1 is not"},
+		{name: "no equals sign", in: "a", err: "entry 1 is not"},
+		{name: "second entry malformed", in: "a=t,b", err: "entry 2 is not"},
+		{name: "two equals signs", in: "a=t=u", err: "entry 1 is not"},
+		{name: "empty subscription", in: "=t", err: "entry 1 has an empty"},
+		{name: "empty topic", in: "a=", err: "entry 1 has an empty"},
+		{name: "trailing comma", in: "a=t,", err: "entry 2 is not"},
+		{name: "duplicate subscription", in: "a=t1,a=t2", err: "subscription a is listed twice"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := parseSources(tt.in)
+			if tt.err != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.err) {
+					t.Fatalf("parseSources(%q) error %v, want %q", tt.in, err, tt.err)
+				}
+				return
+			}
+			if err != nil || !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("parseSources(%q) = %v, %v; want %v", tt.in, got, err, tt.want)
+			}
+		})
+	}
+}
+
+func TestLoadConfigRejectsBadSources(t *testing.T) {
+	env := map[string]string{"DATABASE_URL": "postgres://u@db/x", "PUBSUB_PROJECT_ID": "p", "OIDC_ISSUER_URL": "http://keycloak/realms/calculator", "OIDC_AUDIENCE": "a", "CONFIG_URL": "http://config:8080"}
+	for _, v := range []string{"", "a", "a=t,a=u"} {
+		env["DEAD_LETTER_SOURCES"] = v
+		_, err := loadConfig(func(k string) (string, bool) { s, ok := env[k]; return s, ok })
+		if err == nil || !strings.Contains(err.Error(), "DEAD_LETTER_SOURCES") {
+			t.Errorf("%q: got %v, want an error naming DEAD_LETTER_SOURCES", v, err)
+		}
 	}
 }

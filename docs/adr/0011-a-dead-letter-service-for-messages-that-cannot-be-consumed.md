@@ -21,9 +21,10 @@ MUST, MUST NOT, SHOULD and MAY are used as in RFC 2119 and RFC 8174.
 
 ### Pub/Sub
 
-- Each consumer subscription (`history-calculations`, `game-calculations`)
-  MUST have its own dead-letter topic, `<subscription>-dead`, and a policy of
-  5 delivery attempts with exponential backoff from 10 s to 10 min.
+- Each consumer subscription (today `history-calculations` and
+  `game-calculations`) MUST have its own dead-letter topic,
+  `<subscription>-dead`, and a policy of 5 delivery attempts with exponential
+  backoff from 10 s to 10 min.
 - `deadletter` reads each dead-letter topic through one subscription,
   `deadletter-<subscription>-dead`. These subscriptions MUST NOT have a
   dead-letter policy: a dead letter is never dead-lettered.
@@ -33,6 +34,24 @@ MUST, MUST NOT, SHOULD and MAY are used as in RFC 2119 and RFC 8174.
 - The settings subscriptions on `config-changed` (ADR 0010) get no policy.
   Their client acks every message, drops an invalid value with one log line
   and refetches every 5 minutes, so a lost or bad message heals by itself.
+
+### Sources
+
+- A source is a consumer subscription and the topic it reads. `deadletter`
+  MUST take its sources from the environment variable `DEAD_LETTER_SOURCES`,
+  a list of `<subscription>=<topic>`, and MUST NOT name a source in code.
+- Every other name follows from the source: the dead-letter topic is
+  `<subscription>-dead` and the subscription `deadletter` reads is
+  `deadletter-<subscription>-dead`.
+- The value MUST come from the same list that creates the Pub/Sub resources:
+  one variable in `compose.yaml`, read by `pubsub-setup` and by `deadletter`,
+  and one map in OpenTofu. Adding or removing a consumer is one edit to that
+  list; `deadletter` is not rebuilt.
+- `deadletter` MUST NOT start with an empty or malformed list, or when one
+  of its subscriptions does not exist.
+- A stored dead letter keeps the topic of its source, so a replay goes to
+  the topic the message came from, also after the source is removed from
+  the list.
 
 ### Consumers
 
@@ -52,9 +71,9 @@ MUST, MUST NOT, SHOULD and MAY are used as in RFC 2119 and RFC 8174.
   on (source subscription, Pub/Sub message id), since a message id is unique
   only within its topic. A redelivery is acked without a second row.
 - A row holds: its own id (a UUID, RFC 9562), the message id, the source
-  subscription, the event id and type from the attributes, the delivery
-  attempts, the publish time, the received time, the payload as bytes, and a
-  status, `dead` or `replayed`, with when and by whom.
+  subscription and its topic, the event id and type from the attributes, the
+  delivery attempts, the publish time, the received time, the payload as
+  bytes, and a status, `dead` or `replayed`, with when and by whom.
 - Any message on a dead-letter topic MUST be stored, also one that is empty
   or has no attributes. Event id, type and delivery attempts MAY be absent.
 - A message that cannot be stored MUST be nacked, so Pub/Sub keeps it.
@@ -94,12 +113,12 @@ MUST, MUST NOT, SHOULD and MAY are used as in RFC 2119 and RFC 8174.
 
 - In one transaction the service marks the row `replayed`, with the user id
   of the caller, and inserts an outbox row with the original event id, type
-  and payload. Its relay publishes that row to `calculations`, the original
-  topic, so "an event leaves only through its outbox" holds.
+  and payload, and the topic of its source. Its relay publishes that row to
+  that topic, so "an event leaves only through its outbox" holds.
 - A replayed message MUST be the message as first published: the same
   payload and the same attributes, and no others.
-- Both consumers receive it. The one that handled it before acks a duplicate
-  without a write, since consumers are idempotent on the event id.
+- Every consumer of the topic receives it. One that handled it before acks a
+  duplicate without a write, since consumers are idempotent on the event id.
 - A message that still fails is dead-lettered again, as a new row.
 - More than one replica MAY run: relays skip rows another relay holds.
 
@@ -139,6 +158,10 @@ Planned, each in a later change:
   first failure, but bypasses the outbox and keeps no record on a crash.
 - A shared dead-letter topic: fewer topics, but the source subscription then
   comes only from an attribute and rights cannot be split.
+- The sources as constants in the code: adding a consumer then needs a
+  rebuild of `deadletter`, and a replay could only go to one topic.
+- `deadletter` finds its sources by listing the project's subscriptions: no
+  list at all, but it needs a project-wide read right (ADR 0009).
 - Replay straight to one subscription: not possible in Pub/Sub; the other
   consumer's duplicate ack is the price.
 
@@ -154,6 +177,8 @@ Planned, each in a later change:
 - Dead letters hold personal data for up to 90 days.
 - A replay goes to the whole topic, so every consumer sees the event again.
   A new consumer of `calculations` MUST be idempotent on the event id.
+- The relay publishes in order. A replay to a topic that no longer exists
+  holds back the replays behind it until the topic is back.
 - Until the metrics and alerts exist, a dead letter is seen only in the
   list and as a warning in the log of `deadletter`.
 - Not checked: Pub/Sub in the cloud, and a long database outage filling

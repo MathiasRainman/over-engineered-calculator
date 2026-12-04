@@ -81,10 +81,11 @@ paths:
       description: |
         Marks the dead letter `replayed`, with who and when, and puts its
         original event id, type and payload in the outbox in the same
-        transaction; the relay then publishes it to `calculations`. Every
-        consumer of that topic receives it, and one that handled the event
-        before acks it as a duplicate. A message that fails again arrives as
-        a new dead letter. A dead letter is replayed at most once.
+        transaction; the relay then publishes it to the dead letter's
+        `source_topic`. Every consumer of that topic receives it, and one
+        that handled the event before acks it as a duplicate. A message that
+        fails again arrives as a new dead letter. A dead letter is replayed
+        at most once.
       parameters:
         - name: id
           in: path
@@ -164,7 +165,7 @@ components:
       description: |
         One stored dead letter, metadata only. `event_id` and `type` are the
         message's attributes and are absent when the message had none.
-      required: [id, message_id, source_subscription, published_at, received_at, status]
+      required: [id, message_id, source_subscription, source_topic, published_at, received_at, status]
       properties:
         id:
           type: string
@@ -186,6 +187,12 @@ components:
           type: string
           description: The subscription whose consumer could not handle it.
           example: history-calculations
+        source_topic:
+          type: string
+          description: |
+            The topic the source subscription reads, and the one a replay is
+            published to.
+          example: calculations
         delivery_attempts:
           type: integer
           format: int32

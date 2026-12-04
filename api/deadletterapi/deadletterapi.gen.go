@@ -80,8 +80,15 @@ type DeadLetter struct {
 	// SourceSubscription The subscription whose consumer could not handle it.
 	//
 	// Example: history-calculations
-	SourceSubscription string           `json:"source_subscription"`
-	Status             DeadLetterStatus `json:"status"`
+	SourceSubscription string `json:"source_subscription"`
+
+	// SourceTopic The topic the source subscription reads, and the one a replay is
+	// published to.
+	//
+	//
+	// Example: calculations
+	SourceTopic string           `json:"source_topic"`
+	Status      DeadLetterStatus `json:"status"`
 
 	// Type The attribute `type`, as sent.
 	//
@@ -221,10 +228,11 @@ type ClientInterface interface {
 	//
 	// Marks the dead letter `replayed`, with who and when, and puts its
 	// original event id, type and payload in the outbox in the same
-	// transaction; the relay then publishes it to `calculations`. Every
-	// consumer of that topic receives it, and one that handled the event
-	// before acks it as a duplicate. A message that fails again arrives as
-	// a new dead letter. A dead letter is replayed at most once.
+	// transaction; the relay then publishes it to the dead letter's
+	// `source_topic`. Every consumer of that topic receives it, and one
+	// that handled the event before acks it as a duplicate. A message that
+	// fails again arrives as a new dead letter. A dead letter is replayed
+	// at most once.
 	//
 	// Corresponds with POST /v1/dead-letters/{id}/replay (the `ReplayDeadLetter` operationId).
 	ReplayDeadLetter(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -283,10 +291,11 @@ func (c *Client) ListDeadLetters(ctx context.Context, params *ListDeadLettersPar
 //
 // Marks the dead letter `replayed`, with who and when, and puts its
 // original event id, type and payload in the outbox in the same
-// transaction; the relay then publishes it to `calculations`. Every
-// consumer of that topic receives it, and one that handled the event
-// before acks it as a duplicate. A message that fails again arrives as
-// a new dead letter. A dead letter is replayed at most once.
+// transaction; the relay then publishes it to the dead letter's
+// `source_topic`. Every consumer of that topic receives it, and one
+// that handled the event before acks it as a duplicate. A message that
+// fails again arrives as a new dead letter. A dead letter is replayed
+// at most once.
 //
 // Corresponds with POST /v1/dead-letters/{id}/replay (the `ReplayDeadLetter` operationId).
 func (c *Client) ReplayDeadLetter(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -528,10 +537,11 @@ type ClientWithResponsesInterface interface {
 	//
 	// Marks the dead letter `replayed`, with who and when, and puts its
 	// original event id, type and payload in the outbox in the same
-	// transaction; the relay then publishes it to `calculations`. Every
-	// consumer of that topic receives it, and one that handled the event
-	// before acks it as a duplicate. A message that fails again arrives as
-	// a new dead letter. A dead letter is replayed at most once.
+	// transaction; the relay then publishes it to the dead letter's
+	// `source_topic`. Every consumer of that topic receives it, and one
+	// that handled the event before acks it as a duplicate. A message that
+	// fails again arrives as a new dead letter. A dead letter is replayed
+	// at most once.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -848,10 +858,11 @@ func (c *ClientWithResponses) ListDeadLettersWithResponse(ctx context.Context, p
 //
 // Marks the dead letter `replayed`, with who and when, and puts its
 // original event id, type and payload in the outbox in the same
-// transaction; the relay then publishes it to `calculations`. Every
-// consumer of that topic receives it, and one that handled the event
-// before acks it as a duplicate. A message that fails again arrives as
-// a new dead letter. A dead letter is replayed at most once.
+// transaction; the relay then publishes it to the dead letter's
+// `source_topic`. Every consumer of that topic receives it, and one
+// that handled the event before acks it as a duplicate. A message that
+// fails again arrives as a new dead letter. A dead letter is replayed
+// at most once.
 //
 // Returns a wrapper object for the known response body format(s).
 //

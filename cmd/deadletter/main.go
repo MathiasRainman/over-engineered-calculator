@@ -73,22 +73,13 @@ func run(ctx context.Context, cfg config, logger *slog.Logger, ready func(net.Ad
 	}
 	defer func() { _ = ps.Close() }()
 	var subs []deadletter.Subscription
-	for _, s := range []struct{ source, sub string }{
-		{events.HistorySubscription, events.HistoryDeadLetterSubscription},
-		{events.GameSubscription, events.GameDeadLetterSubscription},
-	} {
-		sub, err := ps.Subscriber(cctx, s.sub)
+	for _, src := range cfg.Sources {
+		sub, err := ps.Subscriber(cctx, events.DeadLetterSubscription(src.Subscription))
 		if err != nil {
 			return err
 		}
-		subs = append(subs, deadletter.Subscription{Source: s.source, Subscriber: sub})
+		subs = append(subs, deadletter.Subscription{Source: src.Subscription, Topic: src.Topic, Subscriber: sub})
 	}
-	// A replay goes back to the topic the dead letters came from.
-	pub, err := ps.Publisher(cctx, events.Topic)
-	if err != nil {
-		return err
-	}
-	defer pub.Stop()
 	runtime, err := settings.Start(ctx, settings.Options{URL: cfg.ConfigURL, Service: serviceName, Level: cfg.level, StartTimeout: cfg.settingsStart}, ps, logger)
 	if err != nil {
 		return err
@@ -99,7 +90,7 @@ func run(ctx context.Context, cfg config, logger *slog.Logger, ready func(net.Ad
 	relayDone := make(chan struct{})
 	go func() {
 		defer close(relayDone)
-		deadletter.Relay(relayCtx, pool, pub, logger)
+		deadletter.Relay(relayCtx, pool, ps.Publisher, logger)
 	}()
 	defer func() {
 		stopRelay()

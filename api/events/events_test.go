@@ -163,3 +163,12 @@ func TestConfigChanged(t *testing.T) {
 		}
 	}
 }
+
+func TestDeadLetterNames(t *testing.T) {
+	if got := DeadLetterTopic("a-sub"); got != "a-sub-dead" {
+		t.Errorf("DeadLetterTopic = %q", got)
+	}
+	if got := DeadLetterSubscription("a-sub"); got != "deadletter-a-sub-dead" {
+		t.Errorf("DeadLetterSubscription = %q", got)
+	}
+}

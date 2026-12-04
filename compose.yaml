@@ -28,6 +28,11 @@ x-settings-env: &settings-env
   <<: *store-env
   CONFIG_URL: http://config:8080
 
+# Every consumer subscription and the topic it reads (ADR 0011). pubsub-setup
+# creates the Pub/Sub resources from this list and deadletter reads the same
+# list, so adding or removing a consumer is one edit here.
+x-dead-letter-sources: &dead-letter-sources "history-calculations=calculations,game-calculations=calculations"
+
 x-store-depends: &store-depends
   postgres:
     condition: service_healthy
@@ -139,7 +144,9 @@ services:
         VERSION: ${VERSION:-devel}
     ports:
       - "127.0.0.1:8082:8080"
-    environment: *settings-env
+    environment:
+      <<: *settings-env
+      DEAD_LETTER_SOURCES: *dead-letter-sources
     healthcheck: *healthcheck
     depends_on: *settings-depends
 
@@ -187,6 +194,8 @@ services:
     depends_on:
       pubsub:
         condition: service_healthy
+    environment:
+      DEAD_LETTER_SOURCES: *dead-letter-sources
     entrypoint: ["/bin/sh", "-c"]
     command:
       - |
@@ -203,9 +212,13 @@ services:
         # ADR 0011: after the fifth delivery, 10 s to 10 min apart, a message
         # goes to the subscription's own dead-letter topic, which only the
         # deadletter service reads; its subscriptions have no policy.
-        for sub in history-calculations game-calculations; do
+        # DEAD_LETTER_SOURCES is a list of <subscription>=<topic>.
+        for entry in $$(echo "$$DEAD_LETTER_SOURCES" | tr ',' ' '); do
+          sub=$${entry%%=*}
+          topic=$${entry#*=}
+          put "$$api/topics/$$topic" '{}'
           put "$$api/topics/$$sub-dead" '{}'
-          put "$$api/subscriptions/$$sub" '{"topic":"projects/calculator-local/topics/calculations","ackDeadlineSeconds":30,"deadLetterPolicy":{"deadLetterTopic":"projects/calculator-local/topics/'"$$sub"'-dead","maxDeliveryAttempts":5},"retryPolicy":{"minimumBackoff":"10s","maximumBackoff":"600s"}}'
+          put "$$api/subscriptions/$$sub" '{"topic":"projects/calculator-local/topics/'"$$topic"'","ackDeadlineSeconds":30,"deadLetterPolicy":{"deadLetterTopic":"projects/calculator-local/topics/'"$$sub"'-dead","maxDeliveryAttempts":5},"retryPolicy":{"minimumBackoff":"10s","maximumBackoff":"600s"}}'
           put "$$api/subscriptions/deadletter-$$sub-dead" '{"topic":"projects/calculator-local/topics/'"$$sub"'-dead","ackDeadlineSeconds":30}'
         done
         # Each replica's config client creates its own subscription on it.

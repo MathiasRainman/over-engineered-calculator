@@ -59,7 +59,7 @@ func (b *syncBuffer) String() string {
 func startGame(t *testing.T) *harness {
 	t.Helper()
 	h := &harness{t: t, ps: pubsubtest.Start(t), logs: &syncBuffer{}, iss: authtest.Start(t)}
-	if _, err := h.ps.GServer.CreateSubscription(t.Context(), pubsubtest.ConsumerSubscription(events.GameSubscription, events.GameDeadLetterTopic)); err != nil {
+	if _, err := h.ps.GServer.CreateSubscription(t.Context(), pubsubtest.ConsumerSubscription(events.GameSubscription, events.DeadLetterTopic(events.GameSubscription))); err != nil {
 		t.Fatal(err)
 	}
 	level := new(slog.LevelVar)
@@ -230,7 +230,7 @@ func TestAcceptanceEventsAreIdempotentAndUnordered(t *testing.T) {
 // (ADR 0011), each logged with its attempt, so Pub/Sub dead-letters it.
 func TestAcceptanceRejectedIsNacked(t *testing.T) {
 	h := startGame(t)
-	dead := pubsubtest.WatchDeadLetters(t, h.ps, events.GameDeadLetterTopic)
+	dead := pubsubtest.WatchDeadLetters(t, h.ps, events.DeadLetterTopic(events.GameSubscription))
 	eventID := uuid.NewV7().String()
 	h.ps.Publish(pubsubtest.TopicName(events.Topic), []byte(`{"id":`), map[string]string{events.AttrEventID: eventID, events.AttrType: events.TypeCalculationPerformed})
 	if out := h.consumed(pubsubtest.MaxDeliveryAttempts); strings.Join(out, ",") != "rejected,rejected,rejected,rejected,rejected" {

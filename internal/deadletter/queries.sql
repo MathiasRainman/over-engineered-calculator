@@ -1,13 +1,13 @@
 -- name: InsertMessage :execrows
 -- Returns 0 when the message is stored already: a redelivery.
-INSERT INTO deadletter.messages (id, message_id, source_subscription, event_id, type, delivery_attempts, published_at, payload)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+INSERT INTO deadletter.messages (id, message_id, source_subscription, source_topic, event_id, type, delivery_attempts, published_at, payload)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 ON CONFLICT (source_subscription, message_id) DO NOTHING;
 
 -- name: ListMessages :many
 -- Metadata only: the payload is never listed. Without a cursor it starts at
 -- the newest; with one, after the row the cursor names.
-SELECT id, message_id, source_subscription, event_id, type, delivery_attempts, published_at, received_at, status, replayed_at, replayed_by
+SELECT id, message_id, source_subscription, source_topic, event_id, type, delivery_attempts, published_at, received_at, status, replayed_at, replayed_by
 FROM deadletter.messages
 WHERE sqlc.narg(after_received_at)::timestamptz IS NULL
    OR (received_at, id) < (sqlc.narg(after_received_at)::timestamptz, sqlc.narg(after_id)::uuid)
@@ -19,21 +19,21 @@ LIMIT sqlc.arg(row_limit);
 UPDATE deadletter.messages
 SET status = 'replayed', replayed_at = now(), replayed_by = sqlc.arg(replayed_by)::text
 WHERE id = sqlc.arg(id) AND status = 'dead'
-RETURNING id, message_id, source_subscription, event_id, type, delivery_attempts, published_at, received_at, status, replayed_at, replayed_by;
+RETURNING id, message_id, source_subscription, source_topic, event_id, type, delivery_attempts, published_at, received_at, status, replayed_at, replayed_by;
 
 -- name: MessageExists :one
 SELECT EXISTS (SELECT 1 FROM deadletter.messages WHERE id = $1);
 
 -- name: InsertReplay :exec
 -- The payload goes from the message to the outbox without leaving Postgres.
-INSERT INTO deadletter.outbox (id, event_id, type, payload)
-SELECT sqlc.arg(outbox_id)::uuid, m.event_id, m.type, m.payload
+INSERT INTO deadletter.outbox (id, topic, event_id, type, payload)
+SELECT sqlc.arg(outbox_id)::uuid, m.source_topic, m.event_id, m.type, m.payload
 FROM deadletter.messages m
 WHERE m.id = sqlc.arg(dead_letter_id)::uuid;
 
 -- name: LockOutboxBatch :many
 -- Run inside a transaction; other relays skip the locked rows.
-SELECT id, event_id, type, payload
+SELECT id, topic, event_id, type, payload
 FROM deadletter.outbox
 ORDER BY created_at, id
 LIMIT sqlc.arg(row_limit)

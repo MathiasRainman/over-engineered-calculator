@@ -14,6 +14,7 @@ type DeadletterMessage struct {
 	ID                 uuid.UUID
 	MessageID          string
 	SourceSubscription string
+	SourceTopic        string
 	EventID            *string
 	Type               *string
 	DeliveryAttempts   *int32
@@ -27,6 +28,7 @@ type DeadletterMessage struct {
 
 type DeadletterOutbox struct {
 	ID        uuid.UUID
+	Topic     string
 	EventID   *string
 	Type      *string
 	Payload   []byte

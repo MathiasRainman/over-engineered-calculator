@@ -108,7 +108,7 @@ var payload = []byte(`{"user_id":"secret-user","expression":"secret-expression"}
 
 func storeOne(t *testing.T, s *Service, source, messageID string, attrs map[string]string) {
 	t.Helper()
-	outcome, err := s.store(t.Context(), source, messageID, attrs, deliveryAttempts(attrs), time.Now(), payload)
+	outcome, err := s.store(t.Context(), source, events.Topic, messageID, attrs, deliveryAttempts(attrs), time.Now(), payload)
 	if err != nil || outcome != outcomeStored {
 		t.Fatalf("store %s/%s: %s %v", source, messageID, outcome, err)
 	}
@@ -125,7 +125,7 @@ func TestStoreOnce(t *testing.T) {
 	s := New(pool, slog.New(slog.DiscardHandler))
 	attrs := map[string]string{events.AttrEventID: uuid.NewV7().String(), events.AttrType: events.TypeCalculationPerformed, AttrDeliveryCount: "5"}
 	storeOne(t, s, events.HistorySubscription, "7", attrs)
-	outcome, err := s.store(t.Context(), events.HistorySubscription, "7", attrs, nil, time.Now(), payload)
+	outcome, err := s.store(t.Context(), events.HistorySubscription, events.Topic, "7", attrs, nil, time.Now(), payload)
 	if err != nil || outcome != outcomeDuplicate {
 		t.Fatalf("redelivery: %s %v", outcome, err)
 	}
@@ -136,7 +136,7 @@ func TestStoreOnce(t *testing.T) {
 		t.Fatalf("%d rows, %v; want 2", n, err)
 	}
 	// No attributes, no data: still a dead letter, with NULLs.
-	outcome, err = s.store(t.Context(), events.GameSubscription, "8", map[string]string{}, nil, time.Now(), nil)
+	outcome, err = s.store(t.Context(), events.GameSubscription, events.Topic, "8", map[string]string{}, nil, time.Now(), nil)
 	if err != nil || outcome != outcomeStored {
 		t.Fatalf("bare message: %s %v", outcome, err)
 	}
@@ -200,27 +200,31 @@ func onlyID(t *testing.T, s *Service) string {
 	return got.Items[0].Id
 }
 
-// A replay marks the row and puts the original event id, type and payload
-// in the outbox; a second replay and an unknown id change nothing.
+// A replay marks the row and puts the source topic and the original event
+// id, type and payload in the outbox; a second replay and an unknown id change nothing.
 func TestReplay(t *testing.T) {
 	pool := migratedPool(t)
 	s := New(pool, slog.New(slog.DiscardHandler))
 	eventID := uuid.NewV7().String()
-	storeOne(t, s, events.GameSubscription, "1", map[string]string{events.AttrEventID: eventID, events.AttrType: events.TypeCalculationPerformed})
+	const topic = "audit-events"
+	attrs := map[string]string{events.AttrEventID: eventID, events.AttrType: events.TypeCalculationPerformed}
+	if outcome, err := s.store(t.Context(), "audit-consumer", topic, "1", attrs, nil, time.Now(), payload); err != nil || outcome != outcomeStored {
+		t.Fatalf("store: %s %v", outcome, err)
+	}
 	id := onlyID(t, s)
 
 	resp, err := s.ReplayDeadLetter(asOperator(t), deadletterapi.ReplayDeadLetterRequestObject{Id: id})
 	got, ok := resp.(deadletterapi.ReplayDeadLetter202JSONResponse)
-	if err != nil || !ok || got.Status != deadletterapi.Replayed || *got.ReplayedBy != operatorUser.ID || got.ReplayedAt == nil {
+	if err != nil || !ok || got.Status != deadletterapi.Replayed || got.SourceTopic != topic || *got.ReplayedBy != operatorUser.ID || got.ReplayedAt == nil {
 		t.Fatalf("replay: %#v %v", resp, err)
 	}
 	rows, err := deadletterdb.New(pool).LockOutboxBatch(t.Context(), 10)
 	if err != nil || len(rows) != 1 {
 		t.Fatalf("outbox %v %v", rows, err)
 	}
-	attrs := replayAttributes(rows[0])
-	if attrs[events.AttrEventID] != eventID || attrs[events.AttrType] != events.TypeCalculationPerformed || len(attrs) != 2 || !bytes.Equal(rows[0].Payload, payload) {
-		t.Fatalf("outbox row %v %s", attrs, rows[0].Payload)
+	replayed := replayAttributes(rows[0])
+	if rows[0].Topic != topic || replayed[events.AttrEventID] != eventID || replayed[events.AttrType] != events.TypeCalculationPerformed || len(replayed) != 2 || !bytes.Equal(rows[0].Payload, payload) {
+		t.Fatalf("outbox row %s %v %s", rows[0].Topic, replayed, rows[0].Payload)
 	}
 
 	again, err := s.ReplayDeadLetter(asOperator(t), deadletterapi.ReplayDeadLetterRequestObject{Id: id})

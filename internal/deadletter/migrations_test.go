@@ -89,6 +89,15 @@ func TestMigrationsStayInSchema(t *testing.T) {
 		}
 	}
 
+	// A dead letter and its replay carry the topic of their source.
+	for _, table := range []string{"messages", "outbox"} {
+		col := map[string]string{"messages": "source_topic", "outbox": "topic"}[table]
+		var nullable string
+		if err := pool.QueryRow(ctx, `SELECT is_nullable FROM information_schema.columns WHERE table_schema = $1 AND table_name = $2 AND column_name = $3`, Schema, table, col).Scan(&nullable); err != nil || nullable != "NO" {
+			t.Errorf("%s.%s: nullable %q, %v; want a NOT NULL column", table, col, nullable, err)
+		}
+	}
+
 	var inPublic int
 	if err := pool.QueryRow(ctx, `
 		SELECT (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public')

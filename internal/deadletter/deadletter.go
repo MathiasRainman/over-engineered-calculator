@@ -129,12 +129,13 @@ func (s *Service) ReplayDeadLetter(ctx context.Context, req deadletterapi.Replay
 		"dead_letter_id", row.ID.String(),
 		events.AttrEventID, deref(row.EventID),
 		events.AttrType, deref(row.Type),
-		"source_subscription", row.SourceSubscription)
+		"source_subscription", row.SourceSubscription,
+		"source_topic", row.SourceTopic)
 	return deadletterapi.ReplayDeadLetter202JSONResponse(toAPI(row)), nil
 }
 
-// replay marks the row replayed by userID and copies its event id, type and
-// payload to the outbox, in one transaction.
+// replay marks the row replayed by userID and copies its source topic, event
+// id, type and payload to the outbox, in one transaction.
 func (s *Service) replay(ctx context.Context, id uuid.UUID, userID string) (deadletterdb.ListMessagesRow, error) {
 	var row deadletterdb.MarkReplayedRow
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
@@ -229,6 +230,7 @@ func toAPI(r deadletterdb.ListMessagesRow) deadletterapi.DeadLetter {
 		Id:                 r.ID.String(),
 		MessageId:          r.MessageID,
 		SourceSubscription: r.SourceSubscription,
+		SourceTopic:        r.SourceTopic,
 		EventId:            r.EventID,
 		Type:               r.Type,
 		DeliveryAttempts:   r.DeliveryAttempts,

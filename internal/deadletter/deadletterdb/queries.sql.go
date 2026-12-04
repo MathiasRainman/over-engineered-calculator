@@ -38,8 +38,8 @@ func (q *Queries) DeleteOutbox(ctx context.Context, id uuid.UUID) error {
 }
 
 const insertMessage = `-- name: InsertMessage :execrows
-INSERT INTO deadletter.messages (id, message_id, source_subscription, event_id, type, delivery_attempts, published_at, payload)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+INSERT INTO deadletter.messages (id, message_id, source_subscription, source_topic, event_id, type, delivery_attempts, published_at, payload)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 ON CONFLICT (source_subscription, message_id) DO NOTHING
 `
 
@@ -47,6 +47,7 @@ type InsertMessageParams struct {
 	ID                 uuid.UUID
 	MessageID          string
 	SourceSubscription string
+	SourceTopic        string
 	EventID            *string
 	Type               *string
 	DeliveryAttempts   *int32
@@ -60,6 +61,7 @@ func (q *Queries) InsertMessage(ctx context.Context, arg InsertMessageParams) (i
 		arg.ID,
 		arg.MessageID,
 		arg.SourceSubscription,
+		arg.SourceTopic,
 		arg.EventID,
 		arg.Type,
 		arg.DeliveryAttempts,
@@ -73,8 +75,8 @@ func (q *Queries) InsertMessage(ctx context.Context, arg InsertMessageParams) (i
 }
 
 const insertReplay = `-- name: InsertReplay :exec
-INSERT INTO deadletter.outbox (id, event_id, type, payload)
-SELECT $1::uuid, m.event_id, m.type, m.payload
+INSERT INTO deadletter.outbox (id, topic, event_id, type, payload)
+SELECT $1::uuid, m.source_topic, m.event_id, m.type, m.payload
 FROM deadletter.messages m
 WHERE m.id = $2::uuid
 `
@@ -91,7 +93,7 @@ func (q *Queries) InsertReplay(ctx context.Context, arg InsertReplayParams) erro
 }
 
 const listMessages = `-- name: ListMessages :many
-SELECT id, message_id, source_subscription, event_id, type, delivery_attempts, published_at, received_at, status, replayed_at, replayed_by
+SELECT id, message_id, source_subscription, source_topic, event_id, type, delivery_attempts, published_at, received_at, status, replayed_at, replayed_by
 FROM deadletter.messages
 WHERE $1::timestamptz IS NULL
    OR (received_at, id) < ($1::timestamptz, $2::uuid)
@@ -109,6 +111,7 @@ type ListMessagesRow struct {
 	ID                 uuid.UUID
 	MessageID          string
 	SourceSubscription string
+	SourceTopic        string
 	EventID            *string
 	Type               *string
 	DeliveryAttempts   *int32
@@ -134,6 +137,7 @@ func (q *Queries) ListMessages(ctx context.Context, arg ListMessagesParams) ([]L
 			&i.ID,
 			&i.MessageID,
 			&i.SourceSubscription,
+			&i.SourceTopic,
 			&i.EventID,
 			&i.Type,
 			&i.DeliveryAttempts,
@@ -154,7 +158,7 @@ func (q *Queries) ListMessages(ctx context.Context, arg ListMessagesParams) ([]L
 }
 
 const lockOutboxBatch = `-- name: LockOutboxBatch :many
-SELECT id, event_id, type, payload
+SELECT id, topic, event_id, type, payload
 FROM deadletter.outbox
 ORDER BY created_at, id
 LIMIT $1
@@ -163,6 +167,7 @@ FOR UPDATE SKIP LOCKED
 
 type LockOutboxBatchRow struct {
 	ID      uuid.UUID
+	Topic   string
 	EventID *string
 	Type    *string
 	Payload []byte
@@ -180,6 +185,7 @@ func (q *Queries) LockOutboxBatch(ctx context.Context, rowLimit int32) ([]LockOu
 		var i LockOutboxBatchRow
 		if err := rows.Scan(
 			&i.ID,
+			&i.Topic,
 			&i.EventID,
 			&i.Type,
 			&i.Payload,
@@ -198,7 +204,7 @@ const markReplayed = `-- name: MarkReplayed :one
 UPDATE deadletter.messages
 SET status = 'replayed', replayed_at = now(), replayed_by = $1::text
 WHERE id = $2 AND status = 'dead'
-RETURNING id, message_id, source_subscription, event_id, type, delivery_attempts, published_at, received_at, status, replayed_at, replayed_by
+RETURNING id, message_id, source_subscription, source_topic, event_id, type, delivery_attempts, published_at, received_at, status, replayed_at, replayed_by
 `
 
 type MarkReplayedParams struct {
@@ -210,6 +216,7 @@ type MarkReplayedRow struct {
 	ID                 uuid.UUID
 	MessageID          string
 	SourceSubscription string
+	SourceTopic        string
 	EventID            *string
 	Type               *string
 	DeliveryAttempts   *int32
@@ -228,6 +235,7 @@ func (q *Queries) MarkReplayed(ctx context.Context, arg MarkReplayedParams) (Mar
 		&i.ID,
 		&i.MessageID,
 		&i.SourceSubscription,
+		&i.SourceTopic,
 		&i.EventID,
 		&i.Type,
 		&i.DeliveryAttempts,

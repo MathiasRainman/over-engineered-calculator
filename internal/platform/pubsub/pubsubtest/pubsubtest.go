@@ -32,12 +32,12 @@ func Start(t *testing.T) *pstest.Server {
 	t.Cleanup(func() { _ = srv.Close() })
 	t.Setenv("PUBSUB_EMULATOR_HOST", srv.Addr)
 
-	for _, name := range []string{events.Topic, events.HistoryDeadLetterTopic, events.GameDeadLetterTopic, events.ConfigTopic} {
+	for _, name := range []string{events.Topic, events.DeadLetterTopic(events.HistorySubscription), events.DeadLetterTopic(events.GameSubscription), events.ConfigTopic} {
 		if _, err := srv.GServer.CreateTopic(t.Context(), &pubsubpb.Topic{Name: TopicName(name)}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := srv.GServer.CreateSubscription(t.Context(), ConsumerSubscription(events.HistorySubscription, events.HistoryDeadLetterTopic)); err != nil {
+	if _, err := srv.GServer.CreateSubscription(t.Context(), ConsumerSubscription(events.HistorySubscription, events.DeadLetterTopic(events.HistorySubscription))); err != nil {
 		t.Fatal(err)
 	}
 	return srv

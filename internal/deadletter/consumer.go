@@ -30,10 +30,11 @@ const (
 	outcomeFailed    = "failed"
 )
 
-// Subscription is one dead-letter subscription and the source subscription
-// whose messages reach it.
+// Subscription is one dead-letter subscription, the source subscription whose
+// messages reach it and the topic that source reads.
 type Subscription struct {
 	Source     string
+	Topic      string
 	Subscriber *pubsub.Subscriber
 }
 
@@ -52,7 +53,7 @@ func (s *Service) Consume(ctx context.Context, subs []Subscription) error {
 			errs[i] = sub.Subscriber.Receive(ctx, func(ctx context.Context, m *pubsub.Message) {
 				ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), messageTimeout)
 				defer cancel()
-				s.handle(ctx, sub.Source, m)
+				s.handle(ctx, sub.Source, sub.Topic, m)
 			})
 		})
 	}
@@ -62,15 +63,16 @@ func (s *Service) Consume(ctx context.Context, subs []Subscription) error {
 
 // handle stores m and acks it, or nacks it when Postgres fails. Dead letters
 // are never dead-lettered: the subscriptions have no policy.
-func (s *Service) handle(ctx context.Context, source string, m *pubsub.Message) {
+func (s *Service) handle(ctx context.Context, source, topic string, m *pubsub.Message) {
 	attempts := deliveryAttempts(m.Attributes)
-	outcome, err := s.store(ctx, source, m.ID, m.Attributes, attempts, m.PublishTime, m.Data)
+	outcome, err := s.store(ctx, source, topic, m.ID, m.Attributes, attempts, m.PublishTime, m.Data)
 	// Metadata only: never the payload, and so never the user id.
 	attrs := []slog.Attr{
 		slog.String("message_id", m.ID),
 		slog.String(events.AttrEventID, m.Attributes[events.AttrEventID]),
 		slog.String(events.AttrType, m.Attributes[events.AttrType]),
 		slog.String("source_subscription", source),
+		slog.String("source_topic", topic),
 		slog.String("outcome", outcome),
 	}
 	if attempts != nil {
@@ -90,8 +92,9 @@ func (s *Service) handle(ctx context.Context, source string, m *pubsub.Message) 
 	m.Ack()
 }
 
-// store inserts the message unless its source and message id are stored already.
-func (s *Service) store(ctx context.Context, source, messageID string, attrs map[string]string, attempts *int32, published time.Time, data []byte) (string, error) {
+// store inserts the message, with the topic of its source, unless its source
+// and message id are stored already.
+func (s *Service) store(ctx context.Context, source, topic, messageID string, attrs map[string]string, attempts *int32, published time.Time, data []byte) (string, error) {
 	if data == nil {
 		data = []byte{} // the column is NOT NULL; an empty message is still a dead letter
 	}
@@ -99,6 +102,7 @@ func (s *Service) store(ctx context.Context, source, messageID string, attrs map
 		ID:                 uuid.NewV7(),
 		MessageID:          messageID,
 		SourceSubscription: source,
+		SourceTopic:        topic,
 		EventID:            attr(attrs, events.AttrEventID),
 		Type:               attr(attrs, events.AttrType),
 		DeliveryAttempts:   attempts,

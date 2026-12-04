@@ -19,9 +19,39 @@ const (
 	batchSize    = 100
 )
 
-// Relay publishes the outbox to pub, the topic the dead letters came from,
-// every 500 ms until ctx is done.
-func Relay(ctx context.Context, pool *pgxpool.Pool, pub *pubsub.Publisher, logger *slog.Logger) {
+// OpenPublisher returns a publisher to a topic; it fails when the topic does not exist.
+type OpenPublisher func(ctx context.Context, topic string) (*pubsub.Publisher, error)
+
+// publishers holds one publisher per topic, opened on first use.
+type publishers struct {
+	open OpenPublisher
+	by   map[string]*pubsub.Publisher
+}
+
+func (p *publishers) get(ctx context.Context, topic string) (*pubsub.Publisher, error) {
+	if pub, ok := p.by[topic]; ok {
+		return pub, nil
+	}
+	pub, err := p.open(ctx, topic)
+	if err != nil {
+		return nil, err
+	}
+	p.by[topic] = pub
+	return pub, nil
+}
+
+func (p *publishers) stop() {
+	for _, pub := range p.by {
+		pub.Stop()
+	}
+}
+
+// Relay publishes each outbox row to the topic stored in it, the topic the
+// dead letter came from, every 500 ms until ctx is done. It opens a publisher
+// for a topic on first use and stops them all on return.
+func Relay(ctx context.Context, pool *pgxpool.Pool, open OpenPublisher, logger *slog.Logger) {
+	pubs := &publishers{open: open, by: map[string]*pubsub.Publisher{}}
+	defer pubs.stop()
 	t := time.NewTicker(pollInterval)
 	defer t.Stop()
 	for {
@@ -30,14 +60,14 @@ func Relay(ctx context.Context, pool *pgxpool.Pool, pub *pubsub.Publisher, logge
 			return
 		case <-t.C:
 		}
-		if err := relayBatch(ctx, pool, pub); err != nil && ctx.Err() == nil {
+		if err := relayBatch(ctx, pool, pubs); err != nil && ctx.Err() == nil {
 			logger.ErrorContext(ctx, "relay failed; retrying at the next poll", logging.KeyError, err.Error())
 		}
 	}
 }
 
 // relayBatch publishes up to batchSize rows and deletes those Pub/Sub accepted, stopping at the first failure.
-func relayBatch(ctx context.Context, pool *pgxpool.Pool, pub *pubsub.Publisher) error {
+func relayBatch(ctx context.Context, pool *pgxpool.Pool, pubs *publishers) error {
 	tx, err := pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("begin: %w", err)
@@ -50,8 +80,12 @@ func relayBatch(ctx context.Context, pool *pgxpool.Pool, pub *pubsub.Publisher) 
 	}
 	var pubErr error
 	for _, row := range rows {
-		if _, err := pub.Publish(ctx, row.Payload, replayAttributes(row)); err != nil {
-			pubErr = fmt.Errorf("publish replay %s: %w", row.ID, err)
+		pub, err := pubs.get(ctx, row.Topic)
+		if err == nil {
+			_, err = pub.Publish(ctx, row.Payload, replayAttributes(row))
+		}
+		if err != nil {
+			pubErr = fmt.Errorf("publish replay %s to %s: %w", row.ID, row.Topic, err)
 			break
 		}
 		if err := q.DeleteOutbox(ctx, row.ID); err != nil {

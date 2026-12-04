@@ -110,7 +110,8 @@ erDiagram
   DEAD_LETTER["deadletter.messages"] {
     uuid id PK "UUIDv7"
     text message_id "Pub/Sub's; unique with source_subscription"
-    text source_subscription "history-calculations or game-calculations"
+    text source_subscription "from DEAD_LETTER_SOURCES"
+    text source_topic "the topic that subscription reads"
     text event_id "attribute as sent; NULL when missing"
     text type "attribute as sent; NULL when missing"
     integer delivery_attempts "Pub/Sub's count"
@@ -125,6 +126,7 @@ erDiagram
     uuid id PK "UUIDv7"
     text event_id "the dead letter's"
     text type "the dead letter's"
+    text topic "the dead letter's source_topic"
     bytea payload "the dead letter's, as it arrived"
     timestamptz created_at "relay order, with id"
   }
