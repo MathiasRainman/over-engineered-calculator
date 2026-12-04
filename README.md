@@ -5,6 +5,14 @@ than the problem needs, to show clear service boundaries, contracts, events,
 tests and decision records. The arithmetic is exact decimal, and a calculation
 is kept in a history that fills in through events.
 
+## Hosted copy
+
+A copy runs on GKE at <https://calc.34-117-108-151.sslip.io> while the review
+lasts. The host name is the address itself, through sslip.io, so no domain is
+involved. The demo user's password there is random and is sent separately.
+How it is deployed: [deploy/tofu](deploy/tofu/README.md) and
+[deploy/k8s](deploy/k8s/README.md).
+
 ## Run
 
 You need Docker with Compose. From the repository root:
@@ -153,10 +161,8 @@ and every command: [getting started](docs/handbook/getting-started.md).
 
 ## Not done
 
-- Kubernetes manifests. `deploy/k8s` does not exist yet.
-- No `tofu apply` has been run. `deploy/tofu` holds the Google Cloud
-  resources ([ADR 0009](docs/adr/0009-deploy-to-gke-autopilot-with-opentofu.md));
-  its README says which timings are estimates.
+- A deploy from CI. `deploy/tofu` and `deploy/k8s` were applied by hand, once
+  ([ADR 0009](docs/adr/0009-deploy-to-gke-autopilot-with-opentofu.md)).
 - Telemetry ([ADR 0012](docs/adr/0012-opentelemetry-in-every-service-with-dashboards-from-the-repo.md)),
   and metrics and alerts for dead letters.
 - Dead letters on the web page, and bulk replay after a long outage: replay is
