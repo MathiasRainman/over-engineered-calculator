@@ -174,9 +174,6 @@ part is not decided until a person accepts it.
 
 ## Addition (accepted, 2026-12-04): settings subscriptions come from infrastructure
 
-Status of this section: Proposed. The rest of this record is accepted; this
-part is not decided until a person accepts it.
-
 - **Why.** Creating a subscription is a right on the whole Pub/Sub project.
   A service that may create and delete its own settings subscription may
   therefore also read and delete every other subscription, which breaks
