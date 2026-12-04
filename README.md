@@ -115,6 +115,8 @@ curl -H "Authorization: Bearer $TOKEN" -X DELETE localhost:8080/v1/calculations
 
 Every route, status and field is in `api/openapi.yaml`.
 
+A Postman collection with every route is in [`postman/`](postman/).
+
 ## Tests
 
 ```sh
