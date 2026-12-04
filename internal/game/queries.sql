@@ -1,0 +1,52 @@
+-- name: EnsurePlayer :exec
+-- Creates the player, or keeps the username current when one is given.
+INSERT INTO game.players (user_id, username, settled_at, press_at, active_at)
+VALUES (sqlc.arg(user_id), sqlc.arg(username), sqlc.arg(now), sqlc.arg(now), sqlc.arg(now))
+ON CONFLICT (user_id) DO UPDATE SET username = EXCLUDED.username
+WHERE EXCLUDED.username <> '' AND game.players.username <> EXCLUDED.username;
+
+-- name: LockPlayer :one
+SELECT user_id, username,
+       balance_mantissa, balance_exponent, produced_mantissa, produced_exponent,
+       total_mantissa, total_exponent, multiplier_mantissa, multiplier_exponent,
+       refactors, presses, calculations, owned, upgrades, settled_at, press_at,
+       active_at, bonus_at
+FROM game.players
+WHERE user_id = $1
+FOR UPDATE;
+
+-- name: UpdatePlayer :exec
+UPDATE game.players SET
+    balance_mantissa = $2, balance_exponent = $3,
+    produced_mantissa = $4, produced_exponent = $5,
+    total_mantissa = $6, total_exponent = $7,
+    multiplier_mantissa = $8, multiplier_exponent = $9,
+    refactors = $10, presses = $11, calculations = $12,
+    owned = $13, upgrades = $14, settled_at = $15, press_at = $16,
+    active_at = $17, bonus_at = $18,
+    updated_at = now()
+WHERE user_id = $1;
+
+-- name: InsertProcessedEvent :execrows
+-- Returns 0 when the event was processed before.
+INSERT INTO game.processed_events (event_id) VALUES ($1)
+ON CONFLICT (event_id) DO NOTHING;
+
+-- name: InsertAchievement :exec
+INSERT INTO game.achievements (user_id, achievement, event_id, earned_at)
+VALUES ($1, $2, $3, $4)
+ON CONFLICT (user_id, achievement) DO NOTHING;
+
+-- name: ListAchievements :many
+SELECT achievement, earned_at
+FROM game.achievements
+WHERE user_id = $1
+ORDER BY earned_at, achievement;
+
+-- name: Leaderboard :many
+-- Game amounts are never negative: zero last, then by exponent and mantissa.
+SELECT username, total_mantissa, total_exponent
+FROM game.players
+WHERE username <> ''
+ORDER BY (total_mantissa > 0) DESC, total_exponent DESC, total_mantissa DESC, user_id
+LIMIT sqlc.arg(row_limit);

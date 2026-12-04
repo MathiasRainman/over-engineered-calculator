@@ -1,0 +1,239 @@
+openapi: 3.0.3
+info:
+  title: over-engineered-calculator game service
+  version: 0.1.0
+  description: |
+    The internal contract of the `game` service, called by the gateway
+    (ADR 0008). It uses the public contract's paths, parameters, bodies and
+    problems, so the gateway passes 4xx problems through unchanged. The
+    schemas are those of the public contract (`../openapi.yaml`), referenced
+    rather than copied.
+
+    Every game operation needs a token and acts on the token's user only.
+    The token's `preferred_username` is kept for the leaderboard.
+servers:
+  - url: /
+tags:
+  - name: game
+    description: The idle game's state, purchases and leaderboard.
+  - name: health
+    description: Liveness and readiness probes.
+paths:
+  /v1/game:
+    get:
+      operationId: getGame
+      tags: [game]
+      security:
+        - bearer: []
+      summary: The caller's game, settled to now
+      responses:
+        '200':
+          description: The game.
+          content:
+            application/json:
+              schema:
+                $ref: '../openapi.yaml#/components/schemas/GameState'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /v1/game/presses:
+    post:
+      operationId: pressEquals
+      tags: [game]
+      security:
+        - bearer: []
+      summary: Record a batch of presses of "="
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '../openapi.yaml#/components/schemas/PressRequest'
+      responses:
+        '200':
+          description: How many presses counted, and the game after them.
+          content:
+            application/json:
+              schema:
+                $ref: '../openapi.yaml#/components/schemas/PressResult'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /v1/game/purchases:
+    post:
+      operationId: buyItem
+      tags: [game]
+      security:
+        - bearer: []
+      summary: Buy an operator or an upgrade
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '../openapi.yaml#/components/schemas/PurchaseRequest'
+      responses:
+        '200':
+          description: The game after the purchase.
+          content:
+            application/json:
+              schema:
+                $ref: '../openapi.yaml#/components/schemas/GameState'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /v1/game/refactor:
+    post:
+      operationId: refactorGame
+      tags: [game]
+      security:
+        - bearer: []
+      summary: Refactor; reset the run for a permanent production multiplier
+      responses:
+        '200':
+          description: The game after the refactor.
+          content:
+            application/json:
+              schema:
+                $ref: '../openapi.yaml#/components/schemas/GameState'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /v1/game/leaderboard:
+    get:
+      operationId: getLeaderboard
+      tags: [game]
+      security:
+        - bearer: []
+      summary: The players who produced the most digits
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          description: Number of entries.
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            maximum: 100
+            default: 10
+      responses:
+        '200':
+          description: The leaderboard, best first.
+          content:
+            application/json:
+              schema:
+                $ref: '../openapi.yaml#/components/schemas/Leaderboard'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /healthz:
+    get:
+      operationId: getHealthz
+      tags: [health]
+      security: []
+      summary: Liveness; the process is running
+      responses:
+        '200':
+          description: Alive.
+          content:
+            application/json:
+              schema:
+                $ref: '../openapi.yaml#/components/schemas/Health'
+  /readyz:
+    get:
+      operationId: getReadyz
+      tags: [health]
+      security: []
+      summary: Readiness; Postgres answers and the consumer runs
+      responses:
+        '200':
+          description: Ready to serve.
+          content:
+            application/json:
+              schema:
+                $ref: '../openapi.yaml#/components/schemas/Health'
+        '503':
+          description: Not ready; Postgres does not answer or the consumer is not running.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi.yaml#/components/schemas/Problem'
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: An access token of the issuer, with the audience `calculator-api`.
+  responses:
+    Unauthorized:
+      description: The token is not valid, or login is needed and there is none.
+      headers:
+        WWW-Authenticate:
+          description: The `Bearer` challenge.
+          schema:
+            type: string
+      content:
+        application/problem+json:
+          schema:
+            $ref: '../openapi.yaml#/components/schemas/Problem'
+    ValidationError:
+      description: The request does not match this contract.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '../openapi.yaml#/components/schemas/ValidationProblem'
+    UnsupportedMediaType:
+      description: The request body is not `application/json`.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '../openapi.yaml#/components/schemas/Problem'
+    Conflict:
+      description: Not possible in the game's current state.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '../openapi.yaml#/components/schemas/Problem'
+    InternalError:
+      description: The service failed.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '../openapi.yaml#/components/schemas/Problem'
+    Unavailable:
+      description: The request did not finish within the service's time limit.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '../openapi.yaml#/components/schemas/Problem'
