@@ -1,0 +1,168 @@
+// Package settings holds the runtime settings (ADR 0010): the catalogue that
+// defines every setting once, the validated Snapshot services read from, and
+// the Client that keeps a service's snapshot current.
+//
+// The config service validates a change with the catalogue; every service
+// validates what it receives with the same catalogue. A value is always a
+// string on the wire and in the store; the catalogue parses it.
+package settings
+
+import (
+	"errors"
+	"fmt"
+	"log/slog"
+	"strconv"
+	"strings"
+
+	"github.com/MathiasRainman/over-engineered-calculator/internal/platform/logging"
+)
+
+// WriterRole is the realm role a user needs to change a setting.
+const WriterRole = "config-writer"
+
+// Key names a setting.
+type Key string
+
+// The keys of the catalogue.
+const (
+	LogLevel              Key = "log_level"
+	CalculateMaxLength    Key = "calculate.max_length"
+	CalculateMaxDepth     Key = "calculate.max_depth"
+	CalculateMaxExponent  Key = "calculate.max_exponent"
+	CalculateMaxFactorial Key = "calculate.max_factorial"
+)
+
+// Setting is one entry of the catalogue.
+type Setting struct {
+	Key      Key
+	Default  string
+	Services []string // the services that read it
+	Doc      string   // what it does and its bounds
+	parse    func(string) (any, error)
+}
+
+// catalogue is every runtime setting. A key never changes meaning; remove
+// one only after no service reads it. The calculate limits are the bounds of
+// expr.Options, which validates them again.
+var catalogue = []Setting{
+	{LogLevel, "info", []string{"gateway", "calculate", "history", "game"},
+		"the minimum level logged: debug, info, warn or error; the environment's LOG_LEVEL is used until the first snapshot", parseLevel},
+	{CalculateMaxLength, "1024", []string{"calculate"}, "longest expression in bytes, 1 to 65536", intIn(1, 1<<16)},
+	{CalculateMaxDepth, "64", []string{"calculate"}, "deepest nesting of parentheses, calls, signs and powers, 1 to 1000", intIn(1, 1000)},
+	{CalculateMaxExponent, "6144", []string{"calculate"}, "every nonzero value lies in [1e-n, 1e(n+1)), n from 1 to 9000", intIn(1, 9000)},
+	{CalculateMaxFactorial, "1000", []string{"calculate"}, "largest argument of !, 0 to 10000", intIn(0, 10000)},
+}
+
+// Catalogue returns every setting, in a fixed order.
+func Catalogue() []Setting {
+	return append([]Setting(nil), catalogue...)
+}
+
+func lookup(k Key) (Setting, bool) {
+	for _, s := range catalogue {
+		if s.Key == k {
+			return s, true
+		}
+	}
+	return Setting{}, false
+}
+
+// ErrUnknownKey is returned by Check for a key outside the catalogue.
+var ErrUnknownKey = errors.New("is not a setting of the catalogue")
+
+// Known returns ErrUnknownKey for a key outside the catalogue, else nil.
+func Known(key string) error {
+	if _, ok := lookup(Key(key)); !ok {
+		return ErrUnknownKey
+	}
+	return nil
+}
+
+// Check validates one value against the catalogue.
+func Check(key, value string) error {
+	s, ok := lookup(Key(key))
+	if !ok {
+		return ErrUnknownKey
+	}
+	_, err := s.parse(value)
+	return err
+}
+
+func parseLevel(v string) (any, error) {
+	switch v {
+	case "debug", "info", "warn", "error":
+		return logging.ParseLevel(v)
+	}
+	return nil, errors.New("must be debug, info, warn or error")
+}
+
+func intIn(lo, hi int) func(string) (any, error) {
+	return func(v string) (any, error) {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < lo || n > hi || strings.TrimSpace(v) != v {
+			return nil, fmt.Errorf("must be an integer from %d to %d", lo, hi)
+		}
+		return n, nil
+	}
+}
+
+// Snapshot is one version of every setting, validated. It never changes;
+// a new version is a new Snapshot.
+type Snapshot struct {
+	version int64
+	raw     map[string]string
+	values  map[Key]any
+}
+
+// NewSnapshot validates values with the catalogue. A key it lacks takes its
+// default; a key outside the catalogue is ignored, so a service keeps working
+// while the config service already knows a newer catalogue. The error names
+// every bad key, never a value.
+func NewSnapshot(version int64, values map[string]string) (*Snapshot, error) {
+	s := &Snapshot{version: version, raw: map[string]string{}, values: map[Key]any{}}
+	var errs []error
+	for _, st := range catalogue {
+		v, ok := values[string(st.Key)]
+		if !ok {
+			v = st.Default
+		}
+		parsed, err := st.parse(v)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("setting %s %w", st.Key, err))
+			continue
+		}
+		s.raw[string(st.Key)], s.values[st.Key] = v, parsed
+	}
+	if err := errors.Join(errs...); err != nil {
+		return nil, fmt.Errorf("snapshot version %d: %w", version, err)
+	}
+	return s, nil
+}
+
+// Defaults is version 0: every setting at its default.
+func Defaults() *Snapshot {
+	s, err := NewSnapshot(0, nil)
+	if err != nil {
+		panic(err) // the catalogue's defaults are checked by its tests
+	}
+	return s
+}
+
+// Version is the snapshot's version; 0 before the first change.
+func (s *Snapshot) Version() int64 { return s.version }
+
+// Values returns every key and its value as a string.
+func (s *Snapshot) Values() map[string]string {
+	out := make(map[string]string, len(s.raw))
+	for k, v := range s.raw {
+		out[k] = v
+	}
+	return out
+}
+
+// Int returns an integer setting; it panics on a key that is not one, which
+// is a programming error.
+func (s *Snapshot) Int(k Key) int { return s.values[k].(int) }
+
+// Level returns the log_level setting.
+func (s *Snapshot) Level() slog.Level { return s.values[LogLevel].(slog.Level) }
