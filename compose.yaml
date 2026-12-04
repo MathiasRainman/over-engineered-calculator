@@ -1,0 +1,265 @@
+# Local demo only: the credentials below are inline on purpose and are not secrets.
+x-healthcheck: &healthcheck
+  test: ["CMD", "/app", "healthcheck"]
+  interval: 10s
+  timeout: 5s
+  start_period: 10s
+  retries: 3
+
+# The browser reaches Keycloak at localhost:8180 and the containers at
+# keycloak:8080; tokens name the first, discovery uses the second.
+x-oidc-env: &oidc-env
+  OIDC_ISSUER_URL: http://localhost:8180/realms/calculator
+  OIDC_DISCOVERY_URL: http://keycloak:8080/realms/calculator
+  OIDC_AUDIENCE: calculator-api
+
+# LOG_LEVEL is the level until the runtime settings arrive from config
+# (ADR 0010); config's own level stays this value.
+x-store-env: &store-env
+  <<: *oidc-env
+  HTTP_ADDR: ":8080"
+  LOG_LEVEL: info
+  ENVIRONMENT: local
+  DATABASE_URL: postgres://calculator:calculator@postgres:5432/calculator?sslmode=disable
+  PUBSUB_PROJECT_ID: calculator-local
+  PUBSUB_EMULATOR_HOST: pubsub:8085
+
+x-settings-env: &settings-env
+  <<: *store-env
+  CONFIG_URL: http://config:8080
+
+x-store-depends: &store-depends
+  postgres:
+    condition: service_healthy
+  pubsub-setup:
+    condition: service_completed_successfully
+  keycloak:
+    condition: service_healthy
+
+# A service that reads runtime settings starts only after config answers;
+# started without it, it would exit after 30 s.
+x-settings-depends: &settings-depends
+  <<: *store-depends
+  config:
+    condition: service_healthy
+
+services:
+  gateway:
+    build:
+      context: .
+      args:
+        CMD: gateway
+        VERSION: ${VERSION:-devel}
+    ports:
+      # Loopback only: a local demo with inline credentials.
+      - "127.0.0.1:8080:8080"
+    environment:
+      <<: *oidc-env
+      HTTP_ADDR: ":8080"
+      LOG_LEVEL: info
+      ENVIRONMENT: local
+      CALCULATE_URL: http://calculate:8080
+      HISTORY_URL: http://history:8080
+      GAME_URL: http://game:8080
+      DATABASE_URL: postgres://calculator:calculator@postgres:5432/calculator?sslmode=disable
+      PUBLIC_URL: http://localhost:8080
+      CONFIG_URL: http://config:8080
+      PUBSUB_PROJECT_ID: calculator-local
+      PUBSUB_EMULATOR_HOST: pubsub:8085
+      OIDC_CLIENT_ID: calculator-web
+      OIDC_CLIENT_SECRET: calculator-web-local-secret
+      SESSION_KEY: bG9jYWwtZGVtby1zZXNzaW9uLWtleS0zMi1ieXRlcyE=
+    healthcheck: *healthcheck
+    depends_on:
+      calculate:
+        condition: service_healthy
+      history:
+        condition: service_healthy
+      game:
+        condition: service_healthy
+      config:
+        condition: service_healthy
+      keycloak-setup:
+        condition: service_completed_successfully
+
+  calculate:
+    build:
+      context: .
+      args:
+        CMD: calculate
+        VERSION: ${VERSION:-devel}
+    environment: *settings-env
+    healthcheck: *healthcheck
+    depends_on: *settings-depends
+
+  history:
+    build:
+      context: .
+      args:
+        CMD: history
+        VERSION: ${VERSION:-devel}
+    environment: *settings-env
+    healthcheck: *healthcheck
+    depends_on: *settings-depends
+
+  # Carry the One's server state (ADR 0008): schema `game`, subscription
+  # game-calculations. Reached only through the gateway.
+  game:
+    build:
+      context: .
+      args:
+        CMD: game
+        VERSION: ${VERSION:-devel}
+    environment: *settings-env
+    healthcheck: *healthcheck
+    depends_on: *settings-depends
+
+  # The runtime settings (ADR 0010). Not routed by the gateway; the port is
+  # for operators and scripts/smoke.sh on this machine only.
+  config:
+    build:
+      context: .
+      args:
+        CMD: config
+        VERSION: ${VERSION:-devel}
+    ports:
+      - "127.0.0.1:8081:8080"
+    environment: *store-env
+    healthcheck: *healthcheck
+    depends_on: *store-depends
+
+  postgres:
+    # Keep the tag and digest equal to pgtest.Image (scripts/check.sh compares them).
+    image: &postgres-image postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+    environment:
+      POSTGRES_USER: calculator
+      POSTGRES_PASSWORD: calculator
+      POSTGRES_DB: calculator
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U calculator -d calculator"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # In memory, no published port: only the other containers reach it.
+  pubsub:
+    image: gcr.io/google.com/cloudsdktool/google-cloud-cli:594.0.1-emulators@sha256:17b4e7f940db19984c051a321c32f57bf679cb7148835fd16ddc7ce2908a70d8
+    command:
+      - gcloud
+      - beta
+      - emulators
+      - pubsub
+      - start
+      - --host-port=0.0.0.0:8085
+      - --project=calculator-local
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8085/ >/dev/null"]
+      interval: 5s
+      timeout: 3s
+      start_period: 10s
+      retries: 20
+
+  # One-shot: creates the topics and the subscriptions of history and game through the
+  # emulator's REST API. A PUT on an existing resource answers 409, which
+  # counts as done, so running it again is harmless.
+  pubsub-setup:
+    image: curlimages/curl:8.11.1@sha256:c1fe1679c34d9784c1b0d1e5f62ac0a79fca01fb6377cdd33e90473c6f9f9a69
+    restart: "no"
+    depends_on:
+      pubsub:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -eu
+        api=http://pubsub:8085/v1/projects/calculator-local
+        put() {
+          code=$$(curl -sS -o /dev/null -w '%{http_code}' -X PUT -H 'Content-Type: application/json' -d "$$2" "$$1")
+          case "$$code" in
+            200|409) echo "ok $$1 -> $$code" ;;
+            *) echo "failed $$1 -> $$code" >&2; exit 1 ;;
+          esac
+        }
+        put "$$api/topics/calculations" '{}'
+        put "$$api/subscriptions/history-calculations" '{"topic":"projects/calculator-local/topics/calculations","ackDeadlineSeconds":30}'
+        put "$$api/subscriptions/game-calculations" '{"topic":"projects/calculator-local/topics/calculations","ackDeadlineSeconds":30}'
+        # Each replica's config client creates its own subscription on it.
+        put "$$api/topics/config-changed" '{}'
+
+  # One-shot: Keycloak does not create its own schema.
+  keycloak-schema:
+    image: *postgres-image
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGPASSWORD: calculator
+    entrypoint: ["psql", "-h", "postgres", "-U", "calculator", "-d", "calculator", "-v", "ON_ERROR_STOP=1"]
+    command: ["-c", "CREATE SCHEMA IF NOT EXISTS keycloak"]
+
+  # Dev mode, data in Postgres schema `keycloak`: sign-ups survive a restart.
+  # realm.json is imported only while the realm does not exist; after changing
+  # it, drop the schema (or `docker compose down -v`) to import it again.
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.2@sha256:7e66a96e4739239070aeaf72e4c5decf0f7f682cfc725b9f7ea2b336eaba38b3
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+      KC_HOSTNAME: http://localhost:8180
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_HEALTH_ENABLED: "true"
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/calculator
+      KC_DB_SCHEMA: keycloak
+      KC_DB_USERNAME: calculator
+      KC_DB_PASSWORD: calculator
+    depends_on:
+      keycloak-schema:
+        condition: service_completed_successfully
+    volumes:
+      - ./keycloak/realm.json:/opt/keycloak/data/import/realm.json:ro
+    ports:
+      - "127.0.0.1:8180:8080"
+    healthcheck:
+      # The image has no curl; bash talks HTTP to the management port.
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.0\r\n\r\n' >&3 && grep -q UP <&3"]
+      interval: 5s
+      timeout: 3s
+      start_period: 30s
+      retries: 30
+
+  # One-shot: sets the web client's secret and the demo user (demo / demo),
+  # which realm.json leaves out, and gives demo the realm role config-writer
+  # (ADR 0010), which a realm imported before it existed lacks. Running it
+  # again is harmless.
+  keycloak-setup:
+    image: quay.io/keycloak/keycloak:26.8.2@sha256:7e66a96e4739239070aeaf72e4c5decf0f7f682cfc725b9f7ea2b336eaba38b3
+    restart: "no"
+    depends_on:
+      keycloak:
+        condition: service_healthy
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - |
+        set -eu
+        kc=/opt/keycloak/bin/kcadm.sh
+        $$kc config credentials --server http://keycloak:8080 --realm master --user admin --password admin
+        id=$$($$kc get clients -r calculator -q clientId=calculator-web --fields id --format csv --noquotes)
+        $$kc update "clients/$$id" -r calculator -s secret=calculator-web-local-secret
+        if [ -z "$$($$kc get users -r calculator -q username=demo -q exact=true --fields id --format csv --noquotes)" ]; then
+          $$kc create users -r calculator -s username=demo -s enabled=true -s emailVerified=true \
+            -s email=demo@example.com -s firstName=Demo -s lastName=User
+        fi
+        $$kc set-password -r calculator --username demo --new-password demo
+        if [ -z "$$($$kc get roles -r calculator -q search=config-writer --fields name --format csv --noquotes | grep -x config-writer || true)" ]; then
+          $$kc create roles -r calculator -s name=config-writer -s 'description=May change the runtime settings in the config service'
+        fi
+        $$kc add-roles -r calculator --uusername demo --rolename config-writer
+        echo "ok: client secret, demo user and its role config-writer"
+
+volumes:
+  postgres-data:

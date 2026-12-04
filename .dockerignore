@@ -1,0 +1,33 @@
+# Keep the build context to what `go build` needs: go.mod, go.sum, api/, cmd/,
+# internal/ (the openapi spec and SQL migrations are embedded from there), and
+# magnitude/ for the Dockerfile's wasm stage.
+.git
+.github
+.githooks
+.idea
+.vscode
+.env
+.env.*
+docs
+magnitude/target
+# The image embeds the wasm its own stage builds, never a local copy.
+internal/game/magwasm/magnitude.wasm
+scripts
+tools
+*.md
+*.test
+*.out
+*.cov
+coverage.*
+compose.yaml
+Dockerfile
+.dockerignore
+
+# Built binaries of cmd/*; Go sources stay.
+/gateway
+/calculate
+/history
+/game
+/config
+/cmd/*/*
+!/cmd/*/*.go
