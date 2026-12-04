@@ -1,0 +1,226 @@
+openapi: 3.0.3
+info:
+  title: over-engineered-calculator config service
+  version: 0.1.0
+  description: |
+    The internal contract of the `config` service, which owns the runtime
+    settings of every service (ADR 0010). It is not routed by the gateway.
+
+    Every service fetches the snapshot at start and then applies the
+    `ConfigChanged` events on the topic `config-changed`. The snapshot read
+    is open inside the cluster: it holds no secrets. A change needs a token
+    whose user has the realm role `config-writer`.
+
+    Every setting is in the catalogue in `internal/platform/settings`; a value
+    is always a string, parsed by the catalogue. A key that holds no stored
+    value follows the catalogue's default. The problem schemas are those of
+    the public contract (`../openapi.yaml`).
+servers:
+  - url: /
+tags:
+  - name: settings
+    description: Read and change the runtime settings.
+  - name: health
+    description: Liveness and readiness probes.
+paths:
+  /v1/settings:
+    get:
+      operationId: getSettings
+      tags: [settings]
+      security: []
+      summary: The current snapshot of every setting
+      description: |
+        Every key of the catalogue with its current value, or its default
+        when none is stored, and the version. The version is 0 until the
+        first change and rises by one with each change. `stored` names the
+        keys that hold a stored value.
+      responses:
+        '200':
+          description: The snapshot.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Snapshot'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+    patch:
+      operationId: updateSettings
+      tags: [settings]
+      security:
+        - bearer: []
+      summary: Change one or more settings as one new version
+      description: |
+        Validates every value against the catalogue; one bad key or value
+        rejects the whole change. A key given as `null` is unset: its stored
+        value is removed and it follows the catalogue's default again, which
+        may itself change with a later release. Unsetting a key that holds no
+        stored value is allowed and still makes a version. A valid change is
+        stored as the next version, with who made it and when, and a
+        `ConfigChanged` event with the whole snapshot goes to the outbox in
+        the same transaction.
+
+        The body is checked strictly: another media type is a 415; unknown
+        members or trailing data is a 400.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SettingsChange'
+            examples:
+              limit:
+                value:
+                  settings:
+                    calculate.max_length: '2048'
+              unset:
+                summary: Back to the default
+                value:
+                  settings:
+                    calculate.max_length: null
+      responses:
+        '200':
+          description: The snapshot after the change.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Snapshot'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: The user lacks the role `config-writer`.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi.yaml#/components/schemas/Problem'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /healthz:
+    get:
+      operationId: getHealthz
+      tags: [health]
+      security: []
+      summary: Liveness; the process is running
+      responses:
+        '200':
+          description: Alive.
+          content:
+            application/json:
+              schema:
+                $ref: '../openapi.yaml#/components/schemas/Health'
+  /readyz:
+    get:
+      operationId: getReadyz
+      tags: [health]
+      security: []
+      summary: Readiness; Postgres answers
+      responses:
+        '200':
+          description: Ready to serve.
+          content:
+            application/json:
+              schema:
+                $ref: '../openapi.yaml#/components/schemas/Health'
+        '503':
+          description: Not ready; Postgres does not answer.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi.yaml#/components/schemas/Problem'
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: An access token of the issuer, with the audience `calculator-api`.
+  schemas:
+    Snapshot:
+      type: object
+      required: [version, settings, stored]
+      properties:
+        version:
+          type: integer
+          format: int64
+          minimum: 0
+          example: 3
+        settings:
+          type: object
+          description: Every key of the catalogue and its value.
+          additionalProperties:
+            type: string
+          example:
+            log_level: info
+            calculate.max_length: '1024'
+        stored:
+          type: array
+          description: |
+            The keys that hold a stored value, in key order; every other key
+            is at its default. A key here may still equal its default.
+          items:
+            type: string
+          example: [calculate.max_length]
+    SettingsChange:
+      type: object
+      required: [settings]
+      properties:
+        settings:
+          type: object
+          description: |
+            The keys to change and their new values; `null` unsets a key, so
+            it follows the catalogue's default again.
+          minProperties: 1
+          additionalProperties:
+            type: string
+            nullable: true
+  responses:
+    Unauthorized:
+      description: The token is not valid, or login is needed and there is none.
+      headers:
+        WWW-Authenticate:
+          description: The `Bearer` challenge.
+          schema:
+            type: string
+      content:
+        application/problem+json:
+          schema:
+            $ref: '../openapi.yaml#/components/schemas/Problem'
+    ValidationError:
+      description: The request does not match this contract or the catalogue.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '../openapi.yaml#/components/schemas/ValidationProblem'
+    TooLarge:
+      description: The request body is larger than 64 KiB.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '../openapi.yaml#/components/schemas/Problem'
+    UnsupportedMediaType:
+      description: The request body is not `application/json`.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '../openapi.yaml#/components/schemas/Problem'
+    InternalError:
+      description: The service failed; nothing was changed.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '../openapi.yaml#/components/schemas/Problem'
+    Unavailable:
+      description: The request did not finish within the service's time limit.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '../openapi.yaml#/components/schemas/Problem'

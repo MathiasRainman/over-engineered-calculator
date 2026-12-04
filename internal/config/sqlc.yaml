@@ -1,0 +1,22 @@
+# sqlc configuration for the config service; run through scripts/generate.sh.
+version: "2"
+sql:
+  - engine: postgresql
+    # sqlc_schema.sql declares the schema that postgres.Migrate creates at
+    # run time, so the migrations can use it without creating it.
+    schema: [sqlc_schema.sql, migrations]
+    queries: queries.sql
+    gen:
+      go:
+        package: configdb
+        out: configdb
+        sql_package: pgx/v5
+        overrides:
+          - db_type: uuid
+            go_type:
+              import: uuid
+              type: UUID
+          - db_type: timestamptz
+            go_type:
+              import: time
+              type: Time
