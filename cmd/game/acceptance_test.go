@@ -230,6 +230,7 @@ func TestAcceptanceEventsAreIdempotentAndUnordered(t *testing.T) {
 // (ADR 0011), each logged with its attempt, so Pub/Sub dead-letters it.
 func TestAcceptanceRejectedIsNacked(t *testing.T) {
 	h := startGame(t)
+	dead := pubsubtest.WatchDeadLetters(t, h.ps, events.GameDeadLetterTopic)
 	eventID := uuid.NewV7().String()
 	h.ps.Publish(pubsubtest.TopicName(events.Topic), []byte(`{"id":`), map[string]string{events.AttrEventID: eventID, events.AttrType: events.TypeCalculationPerformed})
 	if out := h.consumed(pubsubtest.MaxDeliveryAttempts); strings.Join(out, ",") != "rejected,rejected,rejected,rejected,rejected" {
@@ -245,9 +246,5 @@ func TestAcceptanceRejectedIsNacked(t *testing.T) {
 	if strings.Join(attempts, ",") != "1,2,3,4,5" {
 		t.Errorf("delivery attempts %v, want 1 to 5", attempts)
 	}
-	for _, m := range h.ps.Messages() {
-		if m.Acks != 0 {
-			t.Errorf("message %s acked", m.ID)
-		}
-	}
+	dead.Wait(t, []byte(`{"id":`))
 }

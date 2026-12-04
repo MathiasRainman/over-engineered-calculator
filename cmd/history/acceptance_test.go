@@ -20,7 +20,6 @@ import (
 	"time"
 	"uuid"
 
-	"cloud.google.com/go/pubsub/v2/apiv1/pubsubpb"
 	"cloud.google.com/go/pubsub/v2/pstest"
 	"github.com/jackc/pgx/v5"
 
@@ -131,12 +130,6 @@ func (h *harness) waitFor(id string, cond func(*pstest.Message) bool) {
 }
 
 func acked(m *pstest.Message) bool { return m.Acks > 0 }
-
-// deadLettered holds once the message was delivered as often as the
-// dead-letter policy allows and never acked.
-func deadLettered(m *pstest.Message) bool {
-	return m.Deliveries >= pubsubtest.MaxDeliveryAttempts && m.Acks == 0
-}
 
 // rejected is the outcomes of a message that can never be consumed: one per delivery.
 var rejected = slices.Repeat([]string{"rejected"}, pubsubtest.MaxDeliveryAttempts)
@@ -337,11 +330,12 @@ func TestAcceptanceMessages(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			h := startHistory(t)
+			dead := pubsubtest.WatchDeadLetters(t, h.ps, events.HistoryDeadLetterTopic)
 			// One at a time, so the outcomes are in order.
 			for _, m := range tt.msgs {
 				id := h.publish(m.attrs, m.data)
 				if tt.outcomes[0] == "rejected" {
-					h.waitFor(id, deadLettered)
+					dead.Wait(t, m.data)
 					h.waitForOutcomes(len(tt.outcomes))
 					continue
 				}
@@ -361,14 +355,10 @@ func TestAcceptanceMessages(t *testing.T) {
 // its attempt, and then forwarded to history's dead-letter topic.
 func TestAcceptanceRejectedReachesTheDeadLetterTopic(t *testing.T) {
 	h := startHistory(t)
-	const watch = "watch-dead"
-	if _, err := h.ps.GServer.CreateSubscription(t.Context(), &pubsubpb.Subscription{
-		Name: pubsubtest.SubscriptionName(watch), Topic: pubsubtest.TopicName(events.HistoryDeadLetterTopic), AckDeadlineSeconds: 10,
-	}); err != nil {
-		t.Fatal(err)
-	}
+	dead := pubsubtest.WatchDeadLetters(t, h.ps, events.HistoryDeadLetterTopic)
 	eventID := uuid.NewV7().String()
-	h.waitFor(h.publish(map[string]string{events.AttrEventID: eventID, events.AttrType: events.TypeCalculationPerformed}, []byte("not json")), deadLettered)
+	h.publish(map[string]string{events.AttrEventID: eventID, events.AttrType: events.TypeCalculationPerformed}, []byte("not json"))
+	letter := dead.Wait(t, []byte("not json"))
 	h.waitForOutcomes(pubsubtest.MaxDeliveryAttempts)
 
 	var attempts []string
@@ -388,15 +378,8 @@ func TestAcceptanceRejectedReachesTheDeadLetterTopic(t *testing.T) {
 		t.Error("the payload is in the logs")
 	}
 
-	resp, err := h.ps.GServer.Pull(t.Context(), &pubsubpb.PullRequest{Subscription: pubsubtest.SubscriptionName(watch), MaxMessages: 1})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(resp.ReceivedMessages) == 0 {
-		t.Fatal("nothing on the dead-letter topic")
-	}
-	if m := resp.ReceivedMessages[0].Message; m.Attributes[events.AttrEventID] != eventID || string(m.Data) != "not json" {
-		t.Errorf("dead letter %v", m)
+	if letter.Attributes[events.AttrEventID] != eventID {
+		t.Errorf("dead letter %v", letter)
 	}
 }
 

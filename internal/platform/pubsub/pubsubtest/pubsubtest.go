@@ -2,7 +2,9 @@
 package pubsubtest
 
 import (
+	"bytes"
 	"testing"
+	"time"
 
 	"cloud.google.com/go/pubsub/v2/apiv1/pubsubpb"
 	"cloud.google.com/go/pubsub/v2/pstest"
@@ -39,6 +41,50 @@ func Start(t *testing.T) *pstest.Server {
 		t.Fatal(err)
 	}
 	return srv
+}
+
+// DeadLetters watches a dead-letter topic through its own subscription.
+// It is how a test proves that a message was never acked by the consumer: the
+// fake forwards a message only after MaxDeliveryAttempts deliveries without a
+// client ack. The fake acks the original itself when it forwards it, so the
+// original's ack count proves nothing afterwards.
+type DeadLetters struct {
+	srv  *pstest.Server
+	sub  string
+	seen []*pubsubpb.PubsubMessage
+}
+
+// WatchDeadLetters starts watching; call it before the message is published.
+func WatchDeadLetters(t *testing.T, srv *pstest.Server, deadLetterTopic string) *DeadLetters {
+	t.Helper()
+	d := &DeadLetters{srv: srv, sub: SubscriptionName("watch-" + deadLetterTopic)}
+	if _, err := srv.GServer.CreateSubscription(t.Context(), &pubsubpb.Subscription{
+		Name: d.sub, Topic: TopicName(deadLetterTopic), AckDeadlineSeconds: 600,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return d
+}
+
+// Wait returns the dead letter with this payload, failing after 10 s.
+func (d *DeadLetters) Wait(t *testing.T, data []byte) *pubsubpb.PubsubMessage {
+	t.Helper()
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		resp, err := d.srv.GServer.Pull(t.Context(), &pubsubpb.PullRequest{Subscription: d.sub, MaxMessages: 100})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range resp.ReceivedMessages {
+			d.seen = append(d.seen, r.Message)
+		}
+		for _, m := range d.seen {
+			if bytes.Equal(m.Data, data) {
+				return m
+			}
+		}
+	}
+	t.Fatalf("no dead letter with payload %q in 10s", data)
+	return nil
 }
 
 // TopicName is the full name of a topic in ProjectID.
