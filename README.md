@@ -9,7 +9,7 @@ is kept in a history that fills in through events.
 
 A copy runs on GKE at <https://calc.34-117-108-151.sslip.io> while the review
 lasts. The host name is the address itself, through sslip.io, so no domain is
-involved. The demo user's password there is random and is sent separately.
+involved. Log in as `demo` with password `demo`, as in the local stack.
 How it is deployed: [deploy/tofu](deploy/tofu/README.md) and
 [deploy/k8s](deploy/k8s/README.md).
 
