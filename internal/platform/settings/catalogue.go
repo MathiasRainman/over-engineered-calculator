@@ -30,6 +30,11 @@ const (
 	CalculateMaxDepth     Key = "calculate.max_depth"
 	CalculateMaxExponent  Key = "calculate.max_exponent"
 	CalculateMaxFactorial Key = "calculate.max_factorial"
+	GameMantissaPlaces    Key = "game.mantissa_places"
+	GameFullRateSeconds   Key = "game.full_rate_seconds"
+	GameAwayCapHours      Key = "game.away_cap_hours"
+	GameBonusEverySeconds Key = "game.bonus_every_seconds"
+	GameBonusBurst        Key = "game.bonus_burst"
 )
 
 // Setting is one entry of the catalogue.
@@ -43,7 +48,8 @@ type Setting struct {
 
 // catalogue is every runtime setting. A key never changes meaning; remove
 // one only after no service reads it. The calculate limits are the bounds of
-// expr.Options, which validates them again.
+// expr.Options, which validates them again. game.mantissa_places stops at 20,
+// magnitude's bound. The full-rate and away-cap ranges do not overlap.
 var catalogue = []Setting{
 	{LogLevel, "info", []string{"gateway", "calculate", "history", "game"},
 		"the minimum level logged: debug, info, warn or error; the environment's LOG_LEVEL is used until the first snapshot", parseLevel},
@@ -51,6 +57,11 @@ var catalogue = []Setting{
 	{CalculateMaxDepth, "64", []string{"calculate"}, "deepest nesting of parentheses, calls, signs and powers, 1 to 1000", intIn(1, 1000)},
 	{CalculateMaxExponent, "6144", []string{"calculate"}, "every nonzero value lies in [1e-n, 1e(n+1)), n from 1 to 9000", intIn(1, 9000)},
 	{CalculateMaxFactorial, "1000", []string{"calculate"}, "largest argument of !, 0 to 10000", intIn(0, 10000)},
+	{GameMantissaPlaces, "3", []string{"gateway", "game"}, "decimal places of the mantissa in every game amount shown, 3 as in 1.500K, 0 to 20", intIn(0, 20)},
+	{GameFullRateSeconds, "60", []string{"game"}, "seconds of full-rate production after a player's last press, purchase or refactor, then half rate, 10 to 600", intIn(10, 600)},
+	{GameAwayCapHours, "8", []string{"game"}, "hours after a player's last press, purchase or refactor when production stops, 1 to 24", intIn(1, 24)},
+	{GameBonusEverySeconds, "5", []string{"game"}, "seconds between paid calculation bonuses, 1 to 60", intIn(1, 60)},
+	{GameBonusBurst, "12", []string{"game"}, "paid calculation bonuses a player can save up, 1 to 60", intIn(1, 60)},
 }
 
 // Catalogue returns every setting, in a fixed order.

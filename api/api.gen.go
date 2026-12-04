@@ -204,7 +204,8 @@ func (e PurchaseRequestKind) Valid() bool {
 // Amount A game amount, `mantissa` times ten to the `exponent`, computed by
 // `magnitude` to about 15 significant digits. The mantissa is 1 to under
 // 10 by absolute value, or 0 with exponent 0. `display` is magnitude's
-// suffix style with 3 places. Show it; never compute with the parts.
+// suffix style with the runtime setting `game.mantissa_places` as its
+// places, 3 by default. Show it; never compute with the parts.
 type Amount struct {
 	// Display Example: 1.500K
 	Display string `json:"display"`
@@ -332,7 +333,8 @@ type GameOperator struct {
 	// DiscoverAt A game amount, `mantissa` times ten to the `exponent`, computed by
 	// `magnitude` to about 15 significant digits. The mantissa is 1 to under
 	// 10 by absolute value, or 0 with exponent 0. `display` is magnitude's
-	// suffix style with 3 places. Show it; never compute with the parts.
+	// suffix style with the runtime setting `game.mantissa_places` as its
+	// places, 3 by default. Show it; never compute with the parts.
 	DiscoverAt Amount `json:"discover_at"`
 
 	// Discovered Shown in the shop; it can be bought only then.
@@ -343,19 +345,22 @@ type GameOperator struct {
 	// Price A game amount, `mantissa` times ten to the `exponent`, computed by
 	// `magnitude` to about 15 significant digits. The mantissa is 1 to under
 	// 10 by absolute value, or 0 with exponent 0. `display` is magnitude's
-	// suffix style with 3 places. Show it; never compute with the parts.
+	// suffix style with the runtime setting `game.mantissa_places` as its
+	// places, 3 by default. Show it; never compute with the parts.
 	Price Amount `json:"price"`
 
 	// Rate A game amount, `mantissa` times ten to the `exponent`, computed by
 	// `magnitude` to about 15 significant digits. The mantissa is 1 to under
 	// 10 by absolute value, or 0 with exponent 0. `display` is magnitude's
-	// suffix style with 3 places. Show it; never compute with the parts.
+	// suffix style with the runtime setting `game.mantissa_places` as its
+	// places, 3 by default. Show it; never compute with the parts.
 	Rate Amount `json:"rate"`
 
 	// RateEach A game amount, `mantissa` times ten to the `exponent`, computed by
 	// `magnitude` to about 15 significant digits. The mantissa is 1 to under
 	// 10 by absolute value, or 0 with exponent 0. `display` is magnitude's
-	// suffix style with 3 places. Show it; never compute with the parts.
+	// suffix style with the runtime setting `game.mantissa_places` as its
+	// places, 3 by default. Show it; never compute with the parts.
 	RateEach Amount `json:"rate_each"`
 }
 
@@ -367,14 +372,16 @@ type GameRefactor struct {
 	// NextMultiplier A game amount, `mantissa` times ten to the `exponent`, computed by
 	// `magnitude` to about 15 significant digits. The mantissa is 1 to under
 	// 10 by absolute value, or 0 with exponent 0. `display` is magnitude's
-	// suffix style with 3 places. Show it; never compute with the parts.
+	// suffix style with the runtime setting `game.mantissa_places` as its
+	// places, 3 by default. Show it; never compute with the parts.
 	NextMultiplier Amount `json:"next_multiplier"`
 	Ready          bool   `json:"ready"`
 
 	// Threshold A game amount, `mantissa` times ten to the `exponent`, computed by
 	// `magnitude` to about 15 significant digits. The mantissa is 1 to under
 	// 10 by absolute value, or 0 with exponent 0. `display` is magnitude's
-	// suffix style with 3 places. Show it; never compute with the parts.
+	// suffix style with the runtime setting `game.mantissa_places` as its
+	// places, 3 by default. Show it; never compute with the parts.
 	Threshold Amount `json:"threshold"`
 }
 
@@ -386,14 +393,16 @@ type GameState struct {
 	// Balance A game amount, `mantissa` times ten to the `exponent`, computed by
 	// `magnitude` to about 15 significant digits. The mantissa is 1 to under
 	// 10 by absolute value, or 0 with exponent 0. `display` is magnitude's
-	// suffix style with 3 places. Show it; never compute with the parts.
+	// suffix style with the runtime setting `game.mantissa_places` as its
+	// places, 3 by default. Show it; never compute with the parts.
 	Balance      Amount `json:"balance"`
 	Calculations int64  `json:"calculations"`
 
 	// Multiplier A game amount, `mantissa` times ten to the `exponent`, computed by
 	// `magnitude` to about 15 significant digits. The mantissa is 1 to under
 	// 10 by absolute value, or 0 with exponent 0. `display` is magnitude's
-	// suffix style with 3 places. Show it; never compute with the parts.
+	// suffix style with the runtime setting `game.mantissa_places` as its
+	// places, 3 by default. Show it; never compute with the parts.
 	Multiplier Amount `json:"multiplier"`
 
 	// Operators Every operator, in shop order.
@@ -406,26 +415,30 @@ type GameState struct {
 	// PressYield A game amount, `mantissa` times ten to the `exponent`, computed by
 	// `magnitude` to about 15 significant digits. The mantissa is 1 to under
 	// 10 by absolute value, or 0 with exponent 0. `display` is magnitude's
-	// suffix style with 3 places. Show it; never compute with the parts.
+	// suffix style with the runtime setting `game.mantissa_places` as its
+	// places, 3 by default. Show it; never compute with the parts.
 	PressYield Amount `json:"press_yield"`
 	Presses    int64  `json:"presses"`
 
 	// Produced A game amount, `mantissa` times ten to the `exponent`, computed by
 	// `magnitude` to about 15 significant digits. The mantissa is 1 to under
 	// 10 by absolute value, or 0 with exponent 0. `display` is magnitude's
-	// suffix style with 3 places. Show it; never compute with the parts.
+	// suffix style with the runtime setting `game.mantissa_places` as its
+	// places, 3 by default. Show it; never compute with the parts.
 	Produced Amount `json:"produced"`
 
 	// Rate A game amount, `mantissa` times ten to the `exponent`, computed by
 	// `magnitude` to about 15 significant digits. The mantissa is 1 to under
 	// 10 by absolute value, or 0 with exponent 0. `display` is magnitude's
-	// suffix style with 3 places. Show it; never compute with the parts.
+	// suffix style with the runtime setting `game.mantissa_places` as its
+	// places, 3 by default. Show it; never compute with the parts.
 	Rate Amount `json:"rate"`
 
 	// RateNow A game amount, `mantissa` times ten to the `exponent`, computed by
 	// `magnitude` to about 15 significant digits. The mantissa is 1 to under
 	// 10 by absolute value, or 0 with exponent 0. `display` is magnitude's
-	// suffix style with 3 places. Show it; never compute with the parts.
+	// suffix style with the runtime setting `game.mantissa_places` as its
+	// places, 3 by default. Show it; never compute with the parts.
 	RateNow   Amount       `json:"rate_now"`
 	Refactor  GameRefactor `json:"refactor"`
 	Refactors int64        `json:"refactors"`
@@ -434,7 +447,8 @@ type GameState struct {
 	// TotalProduced A game amount, `mantissa` times ten to the `exponent`, computed by
 	// `magnitude` to about 15 significant digits. The mantissa is 1 to under
 	// 10 by absolute value, or 0 with exponent 0. `display` is magnitude's
-	// suffix style with 3 places. Show it; never compute with the parts.
+	// suffix style with the runtime setting `game.mantissa_places` as its
+	// places, 3 by default. Show it; never compute with the parts.
 	TotalProduced Amount `json:"total_produced"`
 
 	// Upgrades Every upgrade, in shop order.
@@ -453,7 +467,8 @@ type GameUpgrade struct {
 	// Price A game amount, `mantissa` times ten to the `exponent`, computed by
 	// `magnitude` to about 15 significant digits. The mantissa is 1 to under
 	// 10 by absolute value, or 0 with exponent 0. `display` is magnitude's
-	// suffix style with 3 places. Show it; never compute with the parts.
+	// suffix style with the runtime setting `game.mantissa_places` as its
+	// places, 3 by default. Show it; never compute with the parts.
 	Price Amount           `json:"price"`
 	State GameUpgradeState `json:"state"`
 }
@@ -483,7 +498,8 @@ type LeaderboardEntry struct {
 	// TotalProduced A game amount, `mantissa` times ten to the `exponent`, computed by
 	// `magnitude` to about 15 significant digits. The mantissa is 1 to under
 	// 10 by absolute value, or 0 with exponent 0. `display` is magnitude's
-	// suffix style with 3 places. Show it; never compute with the parts.
+	// suffix style with the runtime setting `game.mantissa_places` as its
+	// places, 3 by default. Show it; never compute with the parts.
 	TotalProduced Amount `json:"total_produced"`
 
 	// Username Example: demo

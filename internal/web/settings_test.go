@@ -277,3 +277,24 @@ func TestRealmRoles(t *testing.T) {
 		}
 	}
 }
+
+// runtime is the gateway's settings source at a fixed snapshot.
+type runtime struct{ snap *settings.Snapshot }
+
+func (r runtime) Snapshot() *settings.Snapshot { return r.snap }
+
+// The browser game gets game.mantissa_places from the page: the default
+// without a source, the current value with one.
+func TestGamePlaces(t *testing.T) {
+	h, _ := server(&CalculatorMock{}, history(nil))
+	expect(t, send(h, http.MethodGet, "/game", nil), http.StatusOK, `data-game-places="3"`)
+
+	snap, err := settings.NewSnapshot(2, map[string]string{"game.mantissa_places": "5"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	(&Handler{logger: slog.New(slog.DiscardHandler), session: func(next http.Handler) http.Handler { return next }}).
+		WithRuntime(runtime{snap}).Register(mux)
+	expect(t, send(mux, http.MethodGet, "/game", nil), http.StatusOK, `data-game-places="5"`)
+}
