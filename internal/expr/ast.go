@@ -24,23 +24,23 @@ type constNode struct {
 
 // unaryNode is a prefix '+' or '-'.
 type unaryNode struct {
-	op byte
-	x  node
-	sp span
+	op      byte
+	operand node
+	sp      span
 }
 
 // binaryNode is '+', '-', '*', '/' or '^'.
 type binaryNode struct {
-	op   byte
-	x, y node
-	sp   span
+	op          byte
+	left, right node
+	sp          span
 }
 
 // postfixNode is '!' or '%'.
 type postfixNode struct {
-	op byte
-	x  node
-	sp span
+	op      byte
+	operand node
+	sp      span
 }
 
 // callNode is a call of fn, a key of functions.
@@ -50,12 +50,12 @@ type callNode struct {
 	sp   span
 }
 
-func (n *numberNode) nodeSpan() span  { return n.sp }
-func (n *constNode) nodeSpan() span   { return n.sp }
-func (n *unaryNode) nodeSpan() span   { return n.sp }
-func (n *binaryNode) nodeSpan() span  { return n.sp }
-func (n *postfixNode) nodeSpan() span { return n.sp }
-func (n *callNode) nodeSpan() span    { return n.sp }
+func (lit *numberNode) nodeSpan() span      { return lit.sp }
+func (constant *constNode) nodeSpan() span  { return constant.sp }
+func (unary *unaryNode) nodeSpan() span     { return unary.sp }
+func (binary *binaryNode) nodeSpan() span   { return binary.sp }
+func (postfix *postfixNode) nodeSpan() span { return postfix.sp }
+func (call *callNode) nodeSpan() span       { return call.sp }
 
 // Binding strength when printed, loosest first, as in the grammar.
 const (
@@ -67,8 +67,8 @@ const (
 	precAtom
 )
 
-func precedence(n node) int {
-	switch n := n.(type) {
+func precedence(subtree node) int {
+	switch n := subtree.(type) {
 	case *binaryNode:
 		switch n.op {
 		case '+', '-':
@@ -85,52 +85,52 @@ func precedence(n node) int {
 	return precAtom
 }
 
-// format writes the canonical text of n. It keeps parentheses that regroup
+// format writes the canonical text of subtree. It keeps parentheses that regroup
 // equal-precedence operators, because rounding makes (a+b)+c and a+(b+c) differ.
-func format(b *strings.Builder, n node) {
-	switch n := n.(type) {
+func format(out *strings.Builder, subtree node) {
+	switch n := subtree.(type) {
 	case *numberNode:
-		b.WriteString(formatDecimal(n.value))
+		out.WriteString(formatDecimal(n.value))
 	case *constNode:
-		b.WriteString(n.name)
+		out.WriteString(n.name)
 	case *unaryNode:
 		// Signs nest without parentheses ("--5"), so the canonical form is
 		// never nested deeper than the input and always fits MaxDepth.
-		b.WriteByte(n.op)
-		formatOperand(b, n.x, precUnary)
+		out.WriteByte(n.op)
+		formatOperand(out, n.operand, precUnary)
 	case *binaryNode:
 		if n.op == '^' {
-			formatOperand(b, n.x, precPostfix)
-			b.WriteByte('^')
-			formatOperand(b, n.y, precUnary)
+			formatOperand(out, n.left, precPostfix)
+			out.WriteByte('^')
+			formatOperand(out, n.right, precUnary)
 			return
 		}
-		p := precedence(n)
-		formatOperand(b, n.x, p)
-		b.WriteString(" " + string(n.op) + " ")
-		formatOperand(b, n.y, p+1)
+		prec := precedence(n)
+		formatOperand(out, n.left, prec)
+		out.WriteString(" " + string(n.op) + " ")
+		formatOperand(out, n.right, prec+1)
 	case *postfixNode:
-		formatOperand(b, n.x, precPostfix)
-		b.WriteByte(n.op)
+		formatOperand(out, n.operand, precPostfix)
+		out.WriteByte(n.op)
 	case *callNode:
-		b.WriteString(n.fn + "(")
-		for i, a := range n.args {
-			if i > 0 {
-				b.WriteString(", ")
+		out.WriteString(n.fn + "(")
+		for idx, arg := range n.args {
+			if idx > 0 {
+				out.WriteString(", ")
 			}
-			format(b, a)
+			format(out, arg)
 		}
-		b.WriteByte(')')
+		out.WriteByte(')')
 	}
 }
 
-// formatOperand writes n, in parentheses when it binds looser than minPrec.
-func formatOperand(b *strings.Builder, n node, minPrec int) {
-	if precedence(n) >= minPrec {
-		format(b, n)
+// formatOperand writes subtree, in parentheses when it binds looser than minPrec.
+func formatOperand(out *strings.Builder, subtree node, minPrec int) {
+	if precedence(subtree) >= minPrec {
+		format(out, subtree)
 		return
 	}
-	b.WriteByte('(')
-	format(b, n)
-	b.WriteByte(')')
+	out.WriteByte('(')
+	format(out, subtree)
+	out.WriteByte(')')
 }

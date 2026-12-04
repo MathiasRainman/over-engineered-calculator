@@ -38,11 +38,11 @@ func New(calc *calculateapi.ClientWithResponses, hist *historyapi.ClientWithResp
 }
 
 // CreateCalculation forwards to calculate and, for a logged-in caller, adds the Location of the new calculation.
-func (g *Gateway) CreateCalculation(ctx context.Context, req api.CreateCalculationRequestObject) (api.CreateCalculationResponseObject, error) {
-	resp, err := g.calc.CreateCalculationWithResponse(ctx, *req.Body)
+func (gate *Gateway) CreateCalculation(ctx context.Context, req api.CreateCalculationRequestObject) (api.CreateCalculationResponseObject, error) {
+	resp, err := gate.calc.CreateCalculationWithResponse(ctx, *req.Body)
 	if err != nil {
-		p, err := g.unavailable(ctx, "calculate", err)
-		return api.CreateCalculation503ApplicationProblemPlusJSONResponse{UnavailableApplicationProblemPlusJSONResponse: p}, err
+		problem, err := gate.unavailable(ctx, "calculate", err)
+		return api.CreateCalculation503ApplicationProblemPlusJSONResponse{UnavailableApplicationProblemPlusJSONResponse: problem}, err
 	}
 	switch {
 	case resp.JSON201 != nil:
@@ -68,11 +68,11 @@ func (g *Gateway) CreateCalculation(ctx context.Context, req api.CreateCalculati
 }
 
 // ListCalculations forwards to history.
-func (g *Gateway) ListCalculations(ctx context.Context, req api.ListCalculationsRequestObject) (api.ListCalculationsResponseObject, error) {
-	resp, err := g.hist.ListCalculationsWithResponse(ctx, &historyapi.ListCalculationsParams{Limit: req.Params.Limit, Cursor: req.Params.Cursor})
+func (gate *Gateway) ListCalculations(ctx context.Context, req api.ListCalculationsRequestObject) (api.ListCalculationsResponseObject, error) {
+	resp, err := gate.hist.ListCalculationsWithResponse(ctx, &historyapi.ListCalculationsParams{Limit: req.Params.Limit, Cursor: req.Params.Cursor})
 	if err != nil {
-		p, err := g.unavailable(ctx, "history", err)
-		return api.ListCalculations503ApplicationProblemPlusJSONResponse{UnavailableApplicationProblemPlusJSONResponse: p}, err
+		problem, err := gate.unavailable(ctx, "history", err)
+		return api.ListCalculations503ApplicationProblemPlusJSONResponse{UnavailableApplicationProblemPlusJSONResponse: problem}, err
 	}
 	switch {
 	case resp.JSON200 != nil:
@@ -88,11 +88,11 @@ func (g *Gateway) ListCalculations(ctx context.Context, req api.ListCalculations
 }
 
 // GetCalculation forwards to history; its 404 says a new calculation may not be recorded yet.
-func (g *Gateway) GetCalculation(ctx context.Context, req api.GetCalculationRequestObject) (api.GetCalculationResponseObject, error) {
-	resp, err := g.hist.GetCalculationWithResponse(ctx, req.Id)
+func (gate *Gateway) GetCalculation(ctx context.Context, req api.GetCalculationRequestObject) (api.GetCalculationResponseObject, error) {
+	resp, err := gate.hist.GetCalculationWithResponse(ctx, req.Id)
 	if err != nil {
-		p, err := g.unavailable(ctx, "history", err)
-		return api.GetCalculation503ApplicationProblemPlusJSONResponse{UnavailableApplicationProblemPlusJSONResponse: p}, err
+		problem, err := gate.unavailable(ctx, "history", err)
+		return api.GetCalculation503ApplicationProblemPlusJSONResponse{UnavailableApplicationProblemPlusJSONResponse: problem}, err
 	}
 	switch {
 	case resp.JSON200 != nil:
@@ -100,9 +100,9 @@ func (g *Gateway) GetCalculation(ctx context.Context, req api.GetCalculationRequ
 	case resp.ApplicationproblemJSON401 != nil:
 		return api.GetCalculation401ApplicationProblemPlusJSONResponse{UnauthorizedApplicationProblemPlusJSONResponse: unauthorized(resp.HTTPResponse, api.Problem(*resp.ApplicationproblemJSON401))}, nil
 	case resp.ApplicationproblemJSON404 != nil:
-		p := *resp.ApplicationproblemJSON404
-		p.Detail = "no calculation with this id; a new calculation may not be recorded yet"
-		return api.GetCalculation404ApplicationProblemPlusJSONResponse{NotFoundApplicationProblemPlusJSONResponse: api.NotFoundApplicationProblemPlusJSONResponse(p)}, nil
+		problem := *resp.ApplicationproblemJSON404
+		problem.Detail = "no calculation with this id; a new calculation may not be recorded yet"
+		return api.GetCalculation404ApplicationProblemPlusJSONResponse{NotFoundApplicationProblemPlusJSONResponse: api.NotFoundApplicationProblemPlusJSONResponse(problem)}, nil
 	case resp.ApplicationproblemJSON503 != nil:
 		return api.GetCalculation503ApplicationProblemPlusJSONResponse{UnavailableApplicationProblemPlusJSONResponse: api.UnavailableApplicationProblemPlusJSONResponse(*resp.ApplicationproblemJSON503)}, nil
 	}
@@ -110,11 +110,11 @@ func (g *Gateway) GetCalculation(ctx context.Context, req api.GetCalculationRequ
 }
 
 // ClearCalculations forwards to history.
-func (g *Gateway) ClearCalculations(ctx context.Context, _ api.ClearCalculationsRequestObject) (api.ClearCalculationsResponseObject, error) {
-	resp, err := g.hist.ClearCalculationsWithResponse(ctx)
+func (gate *Gateway) ClearCalculations(ctx context.Context, _ api.ClearCalculationsRequestObject) (api.ClearCalculationsResponseObject, error) {
+	resp, err := gate.hist.ClearCalculationsWithResponse(ctx)
 	if err != nil {
-		p, err := g.unavailable(ctx, "history", err)
-		return api.ClearCalculations503ApplicationProblemPlusJSONResponse{UnavailableApplicationProblemPlusJSONResponse: p}, err
+		problem, err := gate.unavailable(ctx, "history", err)
+		return api.ClearCalculations503ApplicationProblemPlusJSONResponse{UnavailableApplicationProblemPlusJSONResponse: problem}, err
 	}
 	switch {
 	case resp.StatusCode() == http.StatusNoContent:
@@ -128,58 +128,58 @@ func (g *Gateway) ClearCalculations(ctx context.Context, _ api.ClearCalculations
 }
 
 // GetHealthz answers as long as the process serves HTTP.
-func (g *Gateway) GetHealthz(context.Context, api.GetHealthzRequestObject) (api.GetHealthzResponseObject, error) {
+func (gate *Gateway) GetHealthz(context.Context, api.GetHealthzRequestObject) (api.GetHealthzResponseObject, error) {
 	return api.GetHealthz200JSONResponse{Status: "ok"}, nil
 }
 
 // GetReadyz answers 200 when calculate, history, game and the gateway's database are ready, otherwise 503.
-func (g *Gateway) GetReadyz(ctx context.Context, _ api.GetReadyzRequestObject) (api.GetReadyzResponseObject, error) {
-	c, err := g.calc.GetReadyzWithResponse(ctx)
-	if err == nil && c.StatusCode() != http.StatusOK {
-		err = errors.New(c.Status())
+func (gate *Gateway) GetReadyz(ctx context.Context, _ api.GetReadyzRequestObject) (api.GetReadyzResponseObject, error) {
+	calcResp, err := gate.calc.GetReadyzWithResponse(ctx)
+	if err == nil && calcResp.StatusCode() != http.StatusOK {
+		err = errors.New(calcResp.Status())
 	}
 	if err != nil {
-		return g.notReady(ctx, "calculate", err), nil
+		return gate.notReady(ctx, "calculate", err), nil
 	}
-	h, err := g.hist.GetReadyzWithResponse(ctx)
-	if err == nil && h.StatusCode() != http.StatusOK {
-		err = errors.New(h.Status())
+	histResp, err := gate.hist.GetReadyzWithResponse(ctx)
+	if err == nil && histResp.StatusCode() != http.StatusOK {
+		err = errors.New(histResp.Status())
 	}
 	if err != nil {
-		return g.notReady(ctx, "history", err), nil
+		return gate.notReady(ctx, "history", err), nil
 	}
-	gm, err := g.game.GetReadyzWithResponse(ctx)
+	gm, err := gate.game.GetReadyzWithResponse(ctx)
 	if err == nil && gm.StatusCode() != http.StatusOK {
 		err = errors.New(gm.Status())
 	}
 	if err != nil {
-		return g.notReady(ctx, "game", err), nil
+		return gate.notReady(ctx, "game", err), nil
 	}
 	pctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	if err := g.db.Ping(pctx); err != nil {
-		return g.notReady(ctx, "the database", err), nil
+	if err := gate.db.Ping(pctx); err != nil {
+		return gate.notReady(ctx, "the database", err), nil
 	}
 	return api.GetReadyz200JSONResponse{Status: "ok"}, nil
 }
 
 // unauthorized passes a service's 401 on with its WWW-Authenticate challenge.
-func unauthorized(resp *http.Response, p api.Problem) api.UnauthorizedApplicationProblemPlusJSONResponse {
-	return api.UnauthorizedApplicationProblemPlusJSONResponse{Body: p, Headers: api.UnauthorizedResponseHeaders{WWWAuthenticate: new(resp.Header.Get("WWW-Authenticate"))}}
+func unauthorized(resp *http.Response, problem api.Problem) api.UnauthorizedApplicationProblemPlusJSONResponse {
+	return api.UnauthorizedApplicationProblemPlusJSONResponse{Body: problem, Headers: api.UnauthorizedResponseHeaders{WWWAuthenticate: new(resp.Header.Get("WWW-Authenticate"))}}
 }
 
 // notReady is logged as a warning: it is expected while a service starts.
-func (g *Gateway) notReady(ctx context.Context, service string, err error) api.GetReadyzResponseObject {
-	g.logger.WarnContext(ctx, "not ready: "+service, logging.KeyError, err.Error())
+func (gate *Gateway) notReady(ctx context.Context, service string, err error) api.GetReadyzResponseObject {
+	gate.logger.WarnContext(ctx, "not ready: "+service, logging.KeyError, err.Error())
 	return api.GetReadyz503ApplicationProblemPlusJSONResponse(api.NewProblem(ctx, http.StatusServiceUnavailable, service+" is not ready"))
 }
 
 // unavailable logs a call to service that got no answer and returns its 503
 // problem; any other error, such as an unreadable answer, is returned for a 500.
-func (g *Gateway) unavailable(ctx context.Context, service string, err error) (api.UnavailableApplicationProblemPlusJSONResponse, error) {
+func (gate *Gateway) unavailable(ctx context.Context, service string, err error) (api.UnavailableApplicationProblemPlusJSONResponse, error) {
 	if _, ok := errors.AsType[*url.Error](err); !ok {
 		return api.UnavailableApplicationProblemPlusJSONResponse{}, fmt.Errorf("%s: %w", service, err)
 	}
-	g.logger.ErrorContext(ctx, "service unavailable", logging.KeyError, service+": "+err.Error())
+	gate.logger.ErrorContext(ctx, "service unavailable", logging.KeyError, service+": "+err.Error())
 	return api.UnavailableApplicationProblemPlusJSONResponse(api.NewProblem(ctx, http.StatusServiceUnavailable, service+" did not answer in time")), nil
 }

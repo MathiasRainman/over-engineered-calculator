@@ -21,19 +21,19 @@ type config struct {
 
 // loadConfig reads and validates the configuration; the error lists every problem and never a value.
 func loadConfig(lookup func(string) (string, bool)) (config, error) {
-	r := envconfig.New(lookup)
-	c := config{
-		Addr:            r.String("HTTP_ADDR", ":8080"),
-		DatabaseURL:     r.Required("DATABASE_URL"),
-		PubSubProjectID: r.Required("PUBSUB_PROJECT_ID"),
-		LogLevel:        r.LogLevel("LOG_LEVEL", slog.LevelInfo),
-		Environment:     r.String("ENVIRONMENT", "local"),
-		Auth:            auth.ReadConfig(r),
+	reader := envconfig.New(lookup)
+	cfg := config{
+		Addr:            reader.String("HTTP_ADDR", ":8080"),
+		DatabaseURL:     reader.Required("DATABASE_URL"),
+		PubSubProjectID: reader.Required("PUBSUB_PROJECT_ID"),
+		LogLevel:        reader.LogLevel("LOG_LEVEL", slog.LevelInfo),
+		Environment:     reader.String("ENVIRONMENT", "local"),
+		Auth:            auth.ReadConfig(reader),
 	}
-	if c.DatabaseURL != "" {
-		r.Check("DATABASE_URL", postgres.ParseURL(c.DatabaseURL))
+	if cfg.DatabaseURL != "" {
+		reader.Check("DATABASE_URL", postgres.ParseURL(cfg.DatabaseURL))
 	}
-	return c, r.Err()
+	return cfg, reader.Err()
 }
 
 // buildVersion is set by the Dockerfile with -ldflags "-X main.buildVersion=...".

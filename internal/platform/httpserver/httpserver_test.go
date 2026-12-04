@@ -22,26 +22,26 @@ func testLogger(buf *bytes.Buffer) *slog.Logger {
 	return logging.New(buf, logging.Options{Level: slog.LevelDebug, Service: "test"})
 }
 
-func lines(t *testing.T, buf *bytes.Buffer) []map[string]any {
-	t.Helper()
+func lines(test *testing.T, buf *bytes.Buffer) []map[string]any {
+	test.Helper()
 	var out []map[string]any
-	for _, l := range strings.Split(strings.TrimSpace(buf.String()), "\n") {
-		if l == "" {
+	for _, line := range strings.Split(strings.TrimSpace(buf.String()), "\n") {
+		if line == "" {
 			continue
 		}
-		var m map[string]any
-		if err := json.Unmarshal([]byte(l), &m); err != nil {
-			t.Fatalf("log line is not JSON: %q", l)
+		var entry map[string]any
+		if err := json.Unmarshal([]byte(line), &entry); err != nil {
+			test.Fatalf("log line is not JSON: %q", line)
 		}
-		out = append(out, m)
+		out = append(out, entry)
 	}
 	return out
 }
 
-func TestRequestID(t *testing.T) {
+func TestRequestID(test *testing.T) {
 	var seen string
-	h := httpserver.RequestID()(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
-		seen = logging.RequestID(r.Context())
+	handler := httpserver.RequestID()(http.HandlerFunc(func(_ http.ResponseWriter, req *http.Request) {
+		seen = logging.RequestID(req.Context())
 	}))
 
 	tests := []struct {
@@ -54,153 +54,153 @@ func TestRequestID(t *testing.T) {
 		{"too long is replaced", strings.Repeat("a", 65), false},
 	}
 	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			r := httptest.NewRequest(http.MethodGet, "/", nil)
+		test.Run(tt.name, func(test *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, "/", nil)
 			if tt.in != "" {
-				r.Header.Set(httpserver.RequestIDHeader, tt.in)
+				req.Header.Set(httpserver.RequestIDHeader, tt.in)
 			}
-			w := httptest.NewRecorder()
-			h.ServeHTTP(w, r)
-			got := w.Header().Get(httpserver.RequestIDHeader)
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+			got := rec.Header().Get(httpserver.RequestIDHeader)
 			if got != seen || got == "" {
-				t.Fatalf("header %q, context %q", got, seen)
+				test.Fatalf("header %q, context %q", got, seen)
 			}
 			if tt.keep != (got == tt.in) {
-				t.Fatalf("got %q for input %q, keep = %v", got, tt.in, tt.keep)
+				test.Fatalf("got %q for input %q, keep = %v", got, tt.in, tt.keep)
 			}
 		})
 	}
 }
 
-func TestAccessLog(t *testing.T) {
+func TestAccessLog(test *testing.T) {
 	var buf bytes.Buffer
 	logger := testLogger(&buf)
 	mux := http.NewServeMux()
-	mux.HandleFunc("POST /things/{id}", func(w http.ResponseWriter, r *http.Request) {
-		_, _ = io.Copy(io.Discard, r.Body)
-		w.WriteHeader(http.StatusTeapot)
-		_, _ = w.Write([]byte("12345"))
+	mux.HandleFunc("POST /things/{id}", func(res http.ResponseWriter, req *http.Request) {
+		_, _ = io.Copy(io.Discard, req.Body)
+		res.WriteHeader(http.StatusTeapot)
+		_, _ = res.Write([]byte("12345"))
 	})
-	route := func(r *http.Request) string {
-		_, pattern := mux.Handler(r)
+	route := func(req *http.Request) string {
+		_, pattern := mux.Handler(req)
 		return pattern
 	}
 	// Deadline sits between the log and the mux, as in the services: it hands the mux
-	// a copy of the request, so the log cannot rely on r.Pattern.
-	h := httpserver.Chain(mux, httpserver.RequestID(), httpserver.AccessLog(logger, route), httpserver.Deadline())
+	// a copy of the request, so the log cannot rely on req.Pattern.
+	handler := httpserver.Chain(mux, httpserver.RequestID(), httpserver.AccessLog(logger, route), httpserver.Deadline())
 
 	const secret = "Bearer s3cr3t-token"
-	r := httptest.NewRequest(http.MethodPost, "/things/7?token=q5ery", strings.NewReader(`{"password":"pw-in-body"}`))
-	r.Header.Set("Authorization", secret)
-	r.Header.Set(httpserver.RequestIDHeader, "rid-1")
-	h.ServeHTTP(httptest.NewRecorder(), r)
+	req := httptest.NewRequest(http.MethodPost, "/things/7?token=q5ery", strings.NewReader(`{"password":"pw-in-body"}`))
+	req.Header.Set("Authorization", secret)
+	req.Header.Set(httpserver.RequestIDHeader, "rid-1")
+	handler.ServeHTTP(httptest.NewRecorder(), req)
 
 	out := buf.String()
 	for _, leak := range []string{"s3cr3t-token", "pw-in-body", "q5ery"} {
 		if strings.Contains(out, leak) {
-			t.Errorf("access log contains %q: %s", leak, out)
+			test.Errorf("access log contains %q: %s", leak, out)
 		}
 	}
-	ls := lines(t, &buf)
+	ls := lines(test, &buf)
 	if len(ls) != 1 {
-		t.Fatalf("got %d lines, want 1", len(ls))
+		test.Fatalf("got %d lines, want 1", len(ls))
 	}
-	l := ls[0]
-	if l["message"] != "request" || l["route"] != "POST /things/{id}" || l["request_id"] != "rid-1" || l["severity"] != "INFO" {
-		t.Errorf("line = %v", l)
+	line := ls[0]
+	if line["message"] != "request" || line["route"] != "POST /things/{id}" || line["request_id"] != "rid-1" || line["severity"] != "INFO" {
+		test.Errorf("line = %v", line)
 	}
-	hr, _ := l["httpRequest"].(map[string]any)
+	hr, _ := line["httpRequest"].(map[string]any)
 	if hr["requestMethod"] != "POST" || hr["requestUrl"] != "/things/7" || hr["status"] != float64(418) || hr["responseSize"] != "5" {
-		t.Errorf("httpRequest = %v", hr)
+		test.Errorf("httpRequest = %v", hr)
 	}
 	if lat, _ := hr["latency"].(string); !strings.HasSuffix(lat, "s") || !strings.Contains(lat, ".") {
-		t.Errorf("latency = %q", lat)
+		test.Errorf("latency = %q", lat)
 	}
 }
 
-func TestAccessLogDefaultsTo200(t *testing.T) {
-	for name, h := range map[string]http.HandlerFunc{
+func TestAccessLogDefaultsTo200(test *testing.T) {
+	for name, handler := range map[string]http.HandlerFunc{
 		"no write":   func(http.ResponseWriter, *http.Request) {},
-		"body first": func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok")) },
+		"body first": func(res http.ResponseWriter, _ *http.Request) { _, _ = res.Write([]byte("ok")) },
 	} {
 		var buf bytes.Buffer
-		httpserver.AccessLog(testLogger(&buf), func(*http.Request) string { return "" })(h).
+		httpserver.AccessLog(testLogger(&buf), func(*http.Request) string { return "" })(handler).
 			ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil))
-		if hr, _ := lines(t, &buf)[0]["httpRequest"].(map[string]any); hr["status"] != float64(200) {
-			t.Errorf("%s: status = %v", name, hr["status"])
+		if hr, _ := lines(test, &buf)[0]["httpRequest"].(map[string]any); hr["status"] != float64(200) {
+			test.Errorf("%s: status = %v", name, hr["status"])
 		}
 	}
 }
 
-func TestRecover(t *testing.T) {
+func TestRecover(test *testing.T) {
 	var buf bytes.Buffer
-	h := httpserver.Chain(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+	handler := httpserver.Chain(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 		panic("boom")
 	}), httpserver.RequestID(), httpserver.Recover(testLogger(&buf)))
 
-	w := httptest.NewRecorder()
-	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/x", nil))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/x", nil))
 
-	if w.Code != http.StatusInternalServerError || w.Header().Get("Content-Type") != problem.ContentType {
-		t.Fatalf("status %d, content type %q", w.Code, w.Header().Get("Content-Type"))
+	if rec.Code != http.StatusInternalServerError || rec.Header().Get("Content-Type") != problem.ContentType {
+		test.Fatalf("status %d, content type %q", rec.Code, rec.Header().Get("Content-Type"))
 	}
-	var p problem.Problem
-	if err := json.Unmarshal(w.Body.Bytes(), &p); err != nil || p.Status != 500 || p.RequestID == "" {
-		t.Fatalf("problem = %+v, %v", p, err)
+	var issue problem.Problem
+	if err := json.Unmarshal(rec.Body.Bytes(), &issue); err != nil || issue.Status != 500 || issue.RequestID == "" {
+		test.Fatalf("problem = %+v, %v", issue, err)
 	}
-	ls := lines(t, &buf)
+	ls := lines(test, &buf)
 	if len(ls) != 1 || ls[0]["severity"] != "ERROR" || ls[0]["error"] != "boom" || ls[0]["stack"] == "" {
-		t.Fatalf("log = %v", ls)
+		test.Fatalf("log = %v", ls)
 	}
 }
 
-func TestRecoverAfterWriteKeepsResponse(t *testing.T) {
+func TestRecoverAfterWriteKeepsResponse(test *testing.T) {
 	var buf bytes.Buffer
-	h := httpserver.Recover(testLogger(&buf))(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusAccepted)
+	handler := httpserver.Recover(testLogger(&buf))(http.HandlerFunc(func(res http.ResponseWriter, _ *http.Request) {
+		res.WriteHeader(http.StatusAccepted)
 		panic("late")
 	}))
-	w := httptest.NewRecorder()
-	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/", nil))
-	if w.Code != http.StatusAccepted || w.Body.Len() != 0 {
-		t.Fatalf("status %d body %q", w.Code, w.Body.String())
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+	if rec.Code != http.StatusAccepted || rec.Body.Len() != 0 {
+		test.Fatalf("status %d body %q", rec.Code, rec.Body.String())
 	}
 }
 
-func TestRecoverPassesAbortHandler(t *testing.T) {
+func TestRecoverPassesAbortHandler(test *testing.T) {
 	var buf bytes.Buffer
-	h := httpserver.Recover(testLogger(&buf))(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+	handler := httpserver.Recover(testLogger(&buf))(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 		panic(http.ErrAbortHandler)
 	}))
 	defer func() {
-		if v := recover(); v != http.ErrAbortHandler { //nolint:errorlint // identity, as net/http compares it
-			t.Fatalf("recovered %v, want http.ErrAbortHandler", v)
+		if recovered := recover(); recovered != http.ErrAbortHandler { //nolint:errorlint // identity, as net/http compares it
+			test.Fatalf("recovered %v, want http.ErrAbortHandler", recovered)
 		}
 		if buf.Len() != 0 {
-			t.Fatalf("abort was logged: %s", buf.String())
+			test.Fatalf("abort was logged: %s", buf.String())
 		}
 	}()
-	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil))
+	handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil))
 }
 
-func TestChainOrder(t *testing.T) {
+func TestChainOrder(test *testing.T) {
 	var order []string
 	mw := func(name string) httpserver.Middleware {
 		return func(next http.Handler) http.Handler {
-			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			return http.HandlerFunc(func(res http.ResponseWriter, req *http.Request) {
 				order = append(order, name)
-				next.ServeHTTP(w, r)
+				next.ServeHTTP(res, req)
 			})
 		}
 	}
-	h := httpserver.Chain(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { order = append(order, "h") }), mw("a"), mw("b"))
-	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil))
+	handler := httpserver.Chain(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { order = append(order, "h") }), mw("a"), mw("b"))
+	handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil))
 	if strings.Join(order, ",") != "a,b,h" {
-		t.Fatalf("order = %v", order)
+		test.Fatalf("order = %v", order)
 	}
 }
 
-func TestFallback(t *testing.T) {
+func TestFallback(test *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /items", func(http.ResponseWriter, *http.Request) {})
 	mux.HandleFunc("POST /items", func(http.ResponseWriter, *http.Request) {})
@@ -218,60 +218,60 @@ func TestFallback(t *testing.T) {
 		{http.MethodGet, "/items", 200, ""},
 	}
 	for _, tt := range tests {
-		w := httptest.NewRecorder()
-		mux.ServeHTTP(w, httptest.NewRequest(tt.method, tt.path, nil))
-		if w.Code != tt.status || w.Header().Get("Allow") != tt.allow {
-			t.Errorf("%s %s: status %d allow %q, want %d %q", tt.method, tt.path, w.Code, w.Header().Get("Allow"), tt.status, tt.allow)
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, httptest.NewRequest(tt.method, tt.path, nil))
+		if rec.Code != tt.status || rec.Header().Get("Allow") != tt.allow {
+			test.Errorf("%s %s: status %d allow %q, want %d %q", tt.method, tt.path, rec.Code, rec.Header().Get("Allow"), tt.status, tt.allow)
 		}
-		if tt.status >= 400 && w.Header().Get("Content-Type") != problem.ContentType {
-			t.Errorf("%s %s: content type %q", tt.method, tt.path, w.Header().Get("Content-Type"))
+		if tt.status >= 400 && rec.Header().Get("Content-Type") != problem.ContentType {
+			test.Errorf("%s %s: content type %q", tt.method, tt.path, rec.Header().Get("Content-Type"))
 		}
 	}
 }
 
-func TestRunServesAndShutsDown(t *testing.T) {
+func TestRunServesAndShutsDown(test *testing.T) {
 	var buf bytes.Buffer
 	logger := testLogger(&buf)
-	srv := httpserver.New("127.0.0.1:0", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte("ok"))
+	srv := httpserver.New("127.0.0.1:0", http.HandlerFunc(func(res http.ResponseWriter, _ *http.Request) {
+		_, _ = res.Write([]byte("ok"))
 	}), logger)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	addrc := make(chan net.Addr, 1)
 	done := make(chan error, 1)
-	go func() { done <- httpserver.Run(ctx, srv, logger, time.Second, func(a net.Addr) { addrc <- a }) }()
+	go func() { done <- httpserver.Run(ctx, srv, logger, time.Second, func(bound net.Addr) { addrc <- bound }) }()
 
 	addr := <-addrc
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+addr.String()+"/", nil)
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
-		t.Fatal(err)
+		test.Fatal(err)
 	}
 	body, _ := io.ReadAll(resp.Body)
 	_ = resp.Body.Close()
 	if string(body) != "ok" {
-		t.Fatalf("body = %q", body)
+		test.Fatalf("body = %q", body)
 	}
 
 	cancel()
 	select {
 	case err := <-done:
 		if err != nil {
-			t.Fatalf("Run = %v", err)
+			test.Fatalf("Run = %v", err)
 		}
 	case <-time.After(5 * time.Second):
-		t.Fatal("Run did not return after cancel")
+		test.Fatal("Run did not return after cancel")
 	}
 	if srv.ReadHeaderTimeout == 0 || srv.WriteTimeout == 0 || srv.IdleTimeout == 0 || srv.ReadTimeout == 0 {
-		t.Fatal("server without timeouts")
+		test.Fatal("server without timeouts")
 	}
 }
 
-func TestRunListenError(t *testing.T) {
+func TestRunListenError(test *testing.T) {
 	var buf bytes.Buffer
 	logger := testLogger(&buf)
 	srv := httpserver.New("256.0.0.1:0", http.NotFoundHandler(), logger)
 	if err := httpserver.Run(context.Background(), srv, logger, time.Second, nil); err == nil {
-		t.Fatal("Run with a bad address returned nil")
+		test.Fatal("Run with a bad address returned nil")
 	}
 }

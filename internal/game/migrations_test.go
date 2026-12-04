@@ -16,47 +16,47 @@ import (
 )
 
 // A role limited to its own schema cannot run CREATE SCHEMA, even with IF NOT EXISTS.
-func TestMigrationsDoNotCreateTheSchema(t *testing.T) {
+func TestMigrationsDoNotCreateTheSchema(test *testing.T) {
 	createSchema := regexp.MustCompile(`(?im)^\s*CREATE\s+SCHEMA\b`)
-	err := fs.WalkDir(Migrations(), ".", func(path string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
+	err := fs.WalkDir(Migrations(), ".", func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
 			return err
 		}
-		b, err := fs.ReadFile(Migrations(), path)
+		buf, err := fs.ReadFile(Migrations(), path)
 		if err != nil {
 			return err
 		}
-		if createSchema.Match(b) {
-			t.Errorf("%s creates a schema", path)
+		if createSchema.Match(buf) {
+			test.Errorf("%s creates a schema", path)
 		}
 		return nil
 	})
 	if err != nil {
-		t.Fatal(err)
+		test.Fatal(err)
 	}
 }
 
 // migratedPool returns a pool on a fresh database with the migrations applied twice.
-func migratedPool(t *testing.T) *pgxpool.Pool {
-	t.Helper()
+func migratedPool(test *testing.T) *pgxpool.Pool {
+	test.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	pool, err := postgres.Open(ctx, pgtest.NewDatabase(t), logger, 100*time.Millisecond)
+	pool, err := postgres.Open(ctx, pgtest.NewDatabase(test), logger, 100*time.Millisecond)
 	if err != nil {
-		t.Fatal(err)
+		test.Fatal(err)
 	}
-	t.Cleanup(pool.Close)
+	test.Cleanup(pool.Close)
 	for range 2 {
 		if err := postgres.Migrate(ctx, pool, Migrations(), Schema, logger); err != nil {
-			t.Fatal(err)
+			test.Fatal(err)
 		}
 	}
 	return pool
 }
 
-func TestMigrationsStayInSchema(t *testing.T) {
-	pool := migratedPool(t)
+func TestMigrationsStayInSchema(test *testing.T) {
+	pool := migratedPool(test)
 	ctx := context.Background()
 	rows, err := pool.Query(ctx, `
 		SELECT n.nspname, c.relname
@@ -65,40 +65,40 @@ func TestMigrationsStayInSchema(t *testing.T) {
 		  AND n.nspname NOT LIKE 'pg_toast%'
 		ORDER BY 1, 2`)
 	if err != nil {
-		t.Fatal(err)
+		test.Fatal(err)
 	}
 	got := map[string]bool{}
 	for rows.Next() {
 		var schema, name string
 		if err := rows.Scan(&schema, &name); err != nil {
-			t.Fatal(err)
+			test.Fatal(err)
 		}
 		if schema != Schema {
-			t.Errorf("%s.%s is outside the %s schema", schema, name, Schema)
+			test.Errorf("%s.%s is outside the %s schema", schema, name, Schema)
 		}
 		got[name] = true
 	}
 	if err := rows.Err(); err != nil {
-		t.Fatal(err)
+		test.Fatal(err)
 	}
 	for _, want := range []string{"players", "players_pkey", "players_leaderboard_idx", "processed_events", "processed_events_pkey",
 		"achievements", "achievements_pkey", postgres.VersionTable} {
 		if !got[want] {
-			t.Errorf("%s.%s missing; have %v", Schema, want, got)
+			test.Errorf("%s.%s missing; have %v", Schema, want, got)
 		}
 	}
 }
 
 // The schema refuses negative amounts even if the code had a bug.
-func TestSchemaRefusesNegativeAmounts(t *testing.T) {
-	pool := migratedPool(t)
+func TestSchemaRefusesNegativeAmounts(test *testing.T) {
+	pool := migratedPool(test)
 	ctx := context.Background()
 	if _, err := pool.Exec(ctx, `INSERT INTO game.players (user_id, settled_at, press_at, active_at) VALUES ('u', now(), now(), now())`); err != nil {
-		t.Fatal(err)
+		test.Fatal(err)
 	}
 	for _, col := range []string{"balance_mantissa", "produced_mantissa", "total_mantissa", "multiplier_mantissa", "presses"} {
 		if _, err := pool.Exec(ctx, `UPDATE game.players SET `+col+` = -1`); err == nil {
-			t.Errorf("%s accepted -1", col)
+			test.Errorf("%s accepted -1", col)
 		}
 	}
 }

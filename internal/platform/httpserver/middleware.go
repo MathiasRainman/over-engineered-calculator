@@ -22,11 +22,11 @@ const RequestIDHeader = "X-Request-Id"
 type Middleware func(http.Handler) http.Handler
 
 // Chain applies the middlewares so that the first one is the outermost.
-func Chain(h http.Handler, mws ...Middleware) http.Handler {
-	for i := len(mws) - 1; i >= 0; i-- {
-		h = mws[i](h)
+func Chain(handler http.Handler, mws ...Middleware) http.Handler {
+	for idx := len(mws) - 1; idx >= 0; idx-- {
+		handler = mws[idx](handler)
 	}
-	return h
+	return handler
 }
 
 // Deadline gives every request a context that ends requestTimeout after
@@ -37,12 +37,12 @@ func Deadline() Middleware {
 	return deadline(requestTimeout)
 }
 
-func deadline(d time.Duration) Middleware {
+func deadline(timeout time.Duration) Middleware {
 	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			ctx, cancel := context.WithTimeout(r.Context(), d)
+		return http.HandlerFunc(func(res http.ResponseWriter, req *http.Request) {
+			ctx, cancel := context.WithTimeout(req.Context(), timeout)
 			defer cancel()
-			next.ServeHTTP(w, r.WithContext(ctx))
+			next.ServeHTTP(res, req.WithContext(ctx))
 		})
 	}
 }
@@ -52,13 +52,13 @@ func deadline(d time.Duration) Middleware {
 // context, where the logger finds it, and echoes it in the response.
 func RequestID() Middleware {
 	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			id := r.Header.Get(RequestIDHeader)
+		return http.HandlerFunc(func(res http.ResponseWriter, req *http.Request) {
+			id := req.Header.Get(RequestIDHeader)
 			if !validRequestID(id) {
 				id = uuid.NewV4().String()
 			}
-			w.Header().Set(RequestIDHeader, id)
-			next.ServeHTTP(w, r.WithContext(logging.WithRequestID(r.Context(), id)))
+			res.Header().Set(RequestIDHeader, id)
+			next.ServeHTTP(res, req.WithContext(logging.WithRequestID(req.Context(), id)))
 		})
 	}
 }
@@ -67,9 +67,9 @@ func validRequestID(id string) bool {
 	if id == "" || len(id) > 64 {
 		return false
 	}
-	for i := 0; i < len(id); i++ {
-		c := id[i]
-		ok := 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || '0' <= c && c <= '9' || c == '-' || c == '_' || c == '.'
+	for idx := 0; idx < len(id); idx++ {
+		char := id[idx]
+		ok := 'a' <= char && char <= 'z' || 'A' <= char && char <= 'Z' || '0' <= char && char <= '9' || char == '-' || char == '_' || char == '.'
 		if !ok {
 			return false
 		}
@@ -82,39 +82,39 @@ func validRequestID(id string) bool {
 // the path without the query string and never the headers or the body.
 //
 // route returns the pattern that matches a request, normally from
-// [http.ServeMux.Handler]. The middleware cannot read r.Pattern itself: the
+// [http.ServeMux.Handler]. The middleware cannot read req.Pattern itself: the
 // mux sets it on the request it receives, and the middlewares in between pass
 // on copies made by WithContext.
 func AccessLog(logger *slog.Logger, route func(*http.Request) string) Middleware {
 	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		return http.HandlerFunc(func(res http.ResponseWriter, req *http.Request) {
 			start := time.Now()
-			rec := &recorder{ResponseWriter: w}
-			next.ServeHTTP(rec, r)
+			rec := &recorder{ResponseWriter: res}
+			next.ServeHTTP(rec, req)
 			status := rec.status
 			if status == 0 {
 				status = http.StatusOK
 			}
-			logger.LogAttrs(r.Context(), slog.LevelInfo, "request",
-				slog.String("route", route(r)),
+			logger.LogAttrs(req.Context(), slog.LevelInfo, "request",
+				slog.String("route", route(req)),
 				slog.Group("httpRequest",
-					slog.String("requestMethod", r.Method),
-					slog.String("requestUrl", r.URL.Path),
+					slog.String("requestMethod", req.Method),
+					slog.String("requestUrl", req.URL.Path),
 					slog.Int("status", status),
 					slog.String("responseSize", strconv.FormatInt(rec.bytes, 10)),
 					slog.String("latency", seconds(time.Since(start))),
-					slog.String("remoteIp", remoteIP(r.RemoteAddr)),
-					slog.String("protocol", r.Proto),
+					slog.String("remoteIp", remoteIP(req.RemoteAddr)),
+					slog.String("protocol", req.Proto),
 				),
 			)
 		})
 	}
 }
 
-// seconds formats d as Cloud Logging's duration, such as "0.001500000s",
+// seconds formats timeout as Cloud Logging's duration, such as "0.001500000s",
 // with integer arithmetic only.
-func seconds(d time.Duration) string {
-	return fmt.Sprintf("%d.%09ds", d/time.Second, d%time.Second)
+func seconds(timeout time.Duration) string {
+	return fmt.Sprintf("%d.%09ds", timeout/time.Second, timeout%time.Second)
 }
 
 func remoteIP(addr string) string {
@@ -130,39 +130,39 @@ func remoteIP(addr string) string {
 // passed on, as net/http expects.
 func Recover(logger *slog.Logger) Middleware {
 	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			rec := &recorder{ResponseWriter: w}
-			defer recoverPanic(logger, rec, r)
-			next.ServeHTTP(rec, r)
+		return http.HandlerFunc(func(res http.ResponseWriter, req *http.Request) {
+			rec := &recorder{ResponseWriter: res}
+			defer recoverPanic(logger, rec, req)
+			next.ServeHTTP(rec, req)
 		})
 	}
 }
 
 // recoverPanic is deferred directly, so its recover call stops the panic.
-func recoverPanic(logger *slog.Logger, rec *recorder, r *http.Request) {
-	v := recover()
-	if v == nil {
+func recoverPanic(logger *slog.Logger, rec *recorder, req *http.Request) {
+	recovered := recover()
+	if recovered == nil {
 		return
 	}
-	if v == http.ErrAbortHandler { //nolint:errorlint // the sentinel is compared by identity, as net/http does
-		panic(v)
+	if recovered == http.ErrAbortHandler { //nolint:errorlint // the sentinel is compared by identity, as net/http does
+		panic(recovered)
 	}
-	logger.ErrorContext(r.Context(), "panic in handler",
-		logging.KeyError, fmt.Sprint(v), "stack", string(debug.Stack()))
+	logger.ErrorContext(req.Context(), "panic in handler",
+		logging.KeyError, fmt.Sprint(recovered), "stack", string(debug.Stack()))
 	if rec.status == 0 {
-		problem.Write(rec, r, http.StatusInternalServerError, "")
+		problem.Write(rec, req, http.StatusInternalServerError, "")
 	}
 }
 
-// LimitBody caps request bodies at n bytes. A handler reading past the cap
+// LimitBody caps request bodies at count bytes. A handler reading past the cap
 // gets an *http.MaxBytesError.
-func LimitBody(n int64) Middleware {
+func LimitBody(count int64) Middleware {
 	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.Body != nil {
-				r.Body = http.MaxBytesReader(w, r.Body, n)
+		return http.HandlerFunc(func(res http.ResponseWriter, req *http.Request) {
+			if req.Body != nil {
+				req.Body = http.MaxBytesReader(res, req.Body, count)
 			}
-			next.ServeHTTP(w, r)
+			next.ServeHTTP(res, req)
 		})
 	}
 }
@@ -174,21 +174,21 @@ type recorder struct {
 	bytes  int64
 }
 
-func (r *recorder) WriteHeader(code int) {
-	if r.status == 0 {
-		r.status = code
+func (rec *recorder) WriteHeader(code int) {
+	if rec.status == 0 {
+		rec.status = code
 	}
-	r.ResponseWriter.WriteHeader(code)
+	rec.ResponseWriter.WriteHeader(code)
 }
 
-func (r *recorder) Write(b []byte) (int, error) {
-	if r.status == 0 {
-		r.status = http.StatusOK
+func (rec *recorder) Write(buf []byte) (int, error) {
+	if rec.status == 0 {
+		rec.status = http.StatusOK
 	}
-	n, err := r.ResponseWriter.Write(b)
-	r.bytes += int64(n)
-	return n, err
+	count, err := rec.ResponseWriter.Write(buf)
+	rec.bytes += int64(count)
+	return count, err
 }
 
 // Unwrap lets http.ResponseController reach the underlying writer.
-func (r *recorder) Unwrap() http.ResponseWriter { return r.ResponseWriter }
+func (rec *recorder) Unwrap() http.ResponseWriter { return rec.ResponseWriter }

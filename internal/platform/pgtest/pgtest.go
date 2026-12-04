@@ -42,58 +42,58 @@ var (
 
 // NewDatabase returns the URL of a new empty database that is dropped at
 // the end of the test.
-func NewDatabase(t *testing.T) string {
-	t.Helper()
+func NewDatabase(test *testing.T) string {
+	test.Helper()
 	admin := os.Getenv(EnvURL)
 	if admin == "" {
-		admin = container(t)
+		admin = container(test)
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	conn, err := pgx.Connect(ctx, admin)
 	if err != nil {
-		t.Fatalf("pgtest: connect: %v", err)
+		test.Fatalf("pgtest: connect: %v", err)
 	}
 	defer func() { _ = conn.Close(context.Background()) }()
 
 	name := "test_" + randomHex()
 	if _, err := conn.Exec(ctx, "CREATE DATABASE "+name); err != nil {
-		t.Fatalf("pgtest: create database: %v", err)
+		test.Fatalf("pgtest: create database: %v", err)
 	}
-	t.Cleanup(func() {
+	test.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
-		c, err := pgx.Connect(ctx, admin)
+		adminConn, err := pgx.Connect(ctx, admin)
 		if err != nil {
-			t.Errorf("pgtest: connect for cleanup: %v", err)
+			test.Errorf("pgtest: connect for cleanup: %v", err)
 			return
 		}
-		defer func() { _ = c.Close(context.Background()) }()
-		if _, err := c.Exec(ctx, "DROP DATABASE IF EXISTS "+name+" WITH (FORCE)"); err != nil {
-			t.Errorf("pgtest: drop database: %v", err)
+		defer func() { _ = adminConn.Close(context.Background()) }()
+		if _, err := adminConn.Exec(ctx, "DROP DATABASE IF EXISTS "+name+" WITH (FORCE)"); err != nil {
+			test.Errorf("pgtest: drop database: %v", err)
 		}
 	})
 
-	u, err := url.Parse(admin)
+	parsed, err := url.Parse(admin)
 	if err != nil {
-		t.Fatalf("pgtest: %s is not a URL", EnvURL)
+		test.Fatalf("pgtest: %s is not a URL", EnvURL)
 	}
-	u.Path = "/" + name
-	return u.String()
+	parsed.Path = "/" + name
+	return parsed.String()
 }
 
 // container starts one Postgres container per test binary. It is removed by
 // the testcontainers reaper when the binary exits.
-func container(t *testing.T) string {
-	t.Helper()
+func container(test *testing.T) string {
+	test.Helper()
 	if err := dockerUnavailable(); err != nil {
-		noDatabase(t, err)
+		noDatabase(test, err)
 	}
 	containerOnce.Do(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer cancel()
-		c, err := tcpostgres.Run(ctx, Image,
+		pgContainer, err := tcpostgres.Run(ctx, Image,
 			tcpostgres.WithDatabase("postgres"),
 			tcpostgres.WithUsername("postgres"),
 			tcpostgres.WithPassword("postgres"),
@@ -103,10 +103,10 @@ func container(t *testing.T) string {
 			containerErr = err
 			return
 		}
-		containerURL, containerErr = c.ConnectionString(ctx, "sslmode=disable")
+		containerURL, containerErr = pgContainer.ConnectionString(ctx, "sslmode=disable")
 	})
 	if containerErr != nil {
-		t.Fatalf("pgtest: start Postgres with testcontainers (set %s to use a running server): %v", EnvURL, containerErr)
+		test.Fatalf("pgtest: start Postgres with testcontainers (set %s to use a running server): %v", EnvURL, containerErr)
 	}
 	return containerURL
 }
@@ -116,8 +116,8 @@ func container(t *testing.T) string {
 func dockerUnavailable() (err error) {
 	defer func() {
 		// testcontainers panics on some broken Docker configurations.
-		if r := recover(); r != nil {
-			err = fmt.Errorf("%v", r)
+		if recovered := recover(); recovered != nil {
+			err = fmt.Errorf("%v", recovered)
 		}
 	}()
 	provider, err := testcontainers.ProviderDefault.GetProvider()
@@ -129,18 +129,18 @@ func dockerUnavailable() (err error) {
 }
 
 // noDatabase ends a test that has no database to use.
-func noDatabase(t testing.TB, cause error) {
-	t.Helper()
+func noDatabase(tb testing.TB, cause error) {
+	tb.Helper()
 	msg := fmt.Sprintf("pgtest: no database: set %s to an admin connection string, or make a Docker daemon reachable for testcontainers: %v", EnvURL, cause)
 	if ci := os.Getenv("CI"); ci != "" && ci != "false" {
-		t.Fatal(msg)
+		tb.Fatal(msg)
 		return
 	}
-	t.Skip(msg)
+	tb.Skip(msg)
 }
 
 func randomHex() string {
-	b := make([]byte, 8)
-	_, _ = rand.Read(b)
-	return hex.EncodeToString(b)
+	buf := make([]byte, 8)
+	_, _ = rand.Read(buf)
+	return hex.EncodeToString(buf)
 }

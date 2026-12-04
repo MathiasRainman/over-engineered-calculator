@@ -84,7 +84,7 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool, fsys fs.FS, schema string,
 	if err != nil {
 		return fmt.Errorf("migration lock: %w", err)
 	}
-	p, err := goose.NewProvider(goose.DialectPostgres, db, fsys,
+	provider, err := goose.NewProvider(goose.DialectPostgres, db, fsys,
 		goose.WithTableName(schema+"."+VersionTable),
 		goose.WithSessionLocker(locker),
 		goose.WithDisableGlobalRegistry(true),
@@ -92,12 +92,12 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool, fsys fs.FS, schema string,
 	if err != nil {
 		return fmt.Errorf("migrations for %s: %w", schema, err)
 	}
-	results, err := p.Up(ctx)
+	results, err := provider.Up(ctx)
 	if err != nil {
 		return fmt.Errorf("apply migrations for %s: %w", schema, err)
 	}
-	for _, r := range results {
-		logger.InfoContext(ctx, "migration applied", "schema", schema, "migration", r.Source.Version, "file", r.Source.Path)
+	for _, result := range results {
+		logger.InfoContext(ctx, "migration applied", "schema", schema, "migration", result.Source.Version, "file", result.Source.Path)
 	}
 	return nil
 }

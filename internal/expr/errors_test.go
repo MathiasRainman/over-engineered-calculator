@@ -18,7 +18,7 @@ var allKinds = []Kind{
 
 // TestErrors checks kind, position and message of every error the lexer,
 // parser and evaluator report, and that errors.Is matches only that kind.
-func TestErrors(t *testing.T) {
+func TestErrors(test *testing.T) {
 	deg := DefaultOptions()
 	deg.Angle = Degrees
 	small := DefaultOptions()
@@ -120,46 +120,46 @@ func TestErrors(t *testing.T) {
 			opts = *tc.opts
 		}
 		_, err := Evaluate(tc.in, opts)
-		var e *Error
-		if !errors.As(err, &e) {
-			t.Errorf("%q: got %v, want an *Error", tc.in, err)
+		var exprErr *Error
+		if !errors.As(err, &exprErr) {
+			test.Errorf("%q: got %v, want an *Error", tc.in, err)
 			continue
 		}
-		if e.Kind != tc.kind || e.Pos != tc.pos || e.Len != tc.len || e.Msg != tc.msg {
-			t.Errorf("%q:\n got  %v %d+%d %q\n want %v %d+%d %q",
-				tc.in, e.Kind, e.Pos, e.Len, e.Msg, tc.kind, tc.pos, tc.len, tc.msg)
+		if exprErr.Kind != tc.kind || exprErr.Pos != tc.pos || exprErr.Len != tc.len || exprErr.Msg != tc.msg {
+			test.Errorf("%q:\n got  %v %d+%d %q\n want %v %d+%d %q",
+				tc.in, exprErr.Kind, exprErr.Pos, exprErr.Len, exprErr.Msg, tc.kind, tc.pos, tc.len, tc.msg)
 		}
 		wrapped := fmt.Errorf("calculating: %w", err)
-		for _, k := range allKinds {
-			if errors.Is(wrapped, k) != (k == tc.kind) {
-				t.Errorf("%q: errors.Is(err, %v) is %t", tc.in, k, k != tc.kind)
+		for _, kind := range allKinds {
+			if errors.Is(wrapped, kind) != (kind == tc.kind) {
+				test.Errorf("%q: errors.Is(err, %v) is %t", tc.in, kind, kind != tc.kind)
 			}
 		}
 	}
 }
 
-func TestErrorText(t *testing.T) {
-	e := &Error{Kind: KindDomain, Pos: 3, Len: 2, Msg: "sqrt is undefined for negative numbers"}
-	if got, want := e.Error(), "sqrt is undefined for negative numbers at position 3"; got != want {
-		t.Errorf("Error() = %q, want %q", got, want)
+func TestErrorText(test *testing.T) {
+	err := &Error{Kind: KindDomain, Pos: 3, Len: 2, Msg: "sqrt is undefined for negative numbers"}
+	if got, want := err.Error(), "sqrt is undefined for negative numbers at position 3"; got != want {
+		test.Errorf("Error() = %q, want %q", got, want)
 	}
-	if e.Is(errors.New("domain error")) {
-		t.Error("Is matched a plain error")
+	if err.Is(errors.New("domain error")) {
+		test.Error("Is matched a plain error")
 	}
 	seen := map[string]bool{}
-	for _, k := range allKinds {
-		s := k.String()
-		if seen[s] || k.Error() != s {
-			t.Errorf("kind %d: name %q is duplicated or Error differs", k, s)
+	for _, kind := range allKinds {
+		str := kind.String()
+		if seen[str] || kind.Error() != str {
+			test.Errorf("kind %d: name %q is duplicated or Error differs", kind, str)
 		}
-		seen[s] = true
+		seen[str] = true
 	}
 	if got := Kind(99).String(); got != "Kind(99)" {
-		t.Errorf("unknown kind = %q", got)
+		test.Errorf("unknown kind = %q", got)
 	}
 }
 
-func TestArithError(t *testing.T) {
+func TestArithError(test *testing.T) {
 	ev := &evaluator{opts: DefaultOptions()}
 	sp := span{2, 5}
 	for _, tc := range []struct {
@@ -177,34 +177,34 @@ func TestArithError(t *testing.T) {
 		{0, KindLimit},
 		{apd.Rounded | apd.Inexact, KindLimit},
 	} {
-		var e *Error
-		if err := ev.arithError(sp, tc.cond); !errors.As(err, &e) || e.Kind != tc.kind || e.Pos != 2 || e.Len != 3 || e.Msg == "" {
-			t.Errorf("%v: got %#v, want %v at 2+3", tc.cond, err, tc.kind)
+		var exprErr *Error
+		if err := ev.arithError(sp, tc.cond); !errors.As(err, &exprErr) || exprErr.Kind != tc.kind || exprErr.Pos != 2 || exprErr.Len != 3 || exprErr.Msg == "" {
+			test.Errorf("%v: got %#v, want %v at 2+3", tc.cond, err, tc.kind)
 		}
 	}
 	over := ev.arithError(sp, apd.Overflow).Error()
 	under := ev.arithError(sp, apd.Underflow).Error()
 	if !strings.Contains(over, "too large") || !strings.Contains(under, "too close to zero") {
-		t.Errorf("overflow %q, underflow %q", over, under)
+		test.Errorf("overflow %q, underflow %q", over, under)
 	}
 }
 
-func TestEvaluateContext(t *testing.T) {
-	e, err := Parse("1 + 2", DefaultOptions())
+func TestEvaluateContext(test *testing.T) {
+	expr, err := Parse("1 + 2", DefaultOptions())
 	if err != nil {
-		t.Fatal(err)
+		test.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := e.EvaluateContext(ctx, DefaultOptions()); !errors.Is(err, context.Canceled) {
-		t.Errorf("cancelled: got %v", err)
+	if _, err := expr.EvaluateContext(ctx, DefaultOptions()); !errors.Is(err, context.Canceled) {
+		test.Errorf("cancelled: got %v", err)
 	}
 	ctx, cancel = context.WithTimeout(context.Background(), -time.Second)
 	defer cancel()
-	if _, err := e.EvaluateContext(ctx, DefaultOptions()); !errors.Is(err, context.DeadlineExceeded) {
-		t.Errorf("past deadline: got %v", err)
+	if _, err := expr.EvaluateContext(ctx, DefaultOptions()); !errors.Is(err, context.DeadlineExceeded) {
+		test.Errorf("past deadline: got %v", err)
 	}
-	if r, err := e.EvaluateContext(context.Background(), DefaultOptions()); err != nil || r.String() != "3" {
-		t.Errorf("live context: got %v, %v", r, err)
+	if result, err := expr.EvaluateContext(context.Background(), DefaultOptions()); err != nil || result.String() != "3" {
+		test.Errorf("live context: got %v, %v", result, err)
 	}
 }

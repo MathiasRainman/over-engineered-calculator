@@ -12,8 +12,8 @@ type pathKey struct{}
 
 // RequestPath puts the request path in the context, where NewProblem finds it.
 func RequestPath(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), pathKey{}, r.URL.Path)))
+	return http.HandlerFunc(func(res http.ResponseWriter, req *http.Request) {
+		next.ServeHTTP(res, req.WithContext(context.WithValue(req.Context(), pathKey{}, req.URL.Path)))
 	})
 }
 
@@ -34,17 +34,17 @@ func NewProblem(ctx context.Context, status int, detail string) Problem {
 // NewValidationProblem returns a 400 problem listing the fields that do not
 // match the contract.
 func NewValidationProblem(ctx context.Context, errs ...FieldError) ValidationProblem {
-	p := NewProblem(ctx, http.StatusBadRequest, "the request does not match the API contract")
-	p.Type = problem.Validation
-	p.Title = "Invalid request"
-	return ValidationProblem{Problem: p, Errors: errs}
+	issue := NewProblem(ctx, http.StatusBadRequest, "the request does not match the API contract")
+	issue.Type = problem.Validation
+	issue.Title = "Invalid request"
+	return ValidationProblem{Problem: issue, Errors: errs}
 }
 
 // NewExpressionProblem returns a 422 problem that points at the fault in the
 // expression. pos and length count Unicode code points.
 func NewExpressionProblem(ctx context.Context, kind ExpressionProblemKind, pos, length int32, detail string) ExpressionProblem {
-	p := NewProblem(ctx, http.StatusUnprocessableEntity, detail)
-	p.Type = problem.Expression
-	p.Title = "The expression cannot be evaluated"
-	return ExpressionProblem{Problem: p, Kind: string(kind), Position: pos, Length: length}
+	issue := NewProblem(ctx, http.StatusUnprocessableEntity, detail)
+	issue.Type = problem.Expression
+	issue.Title = "The expression cannot be evaluated"
+	return ExpressionProblem{Problem: issue, Kind: string(kind), Position: pos, Length: length}
 }

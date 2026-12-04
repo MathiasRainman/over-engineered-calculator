@@ -25,59 +25,59 @@ func New(lookup func(string) (string, bool)) *Reader {
 }
 
 // String returns the variable, or def when it is unset or empty.
-func (r *Reader) String(name, def string) string {
-	if v, ok := r.lookup(name); ok && v != "" {
-		return v
+func (reader *Reader) String(name, def string) string {
+	if val, ok := reader.lookup(name); ok && val != "" {
+		return val
 	}
 	return def
 }
 
 // Required returns the variable and records an error when it is unset or
 // empty.
-func (r *Reader) Required(name string) string {
-	v, ok := r.lookup(name)
-	if !ok || v == "" {
-		r.errs = append(r.errs, fmt.Errorf("%s is required", name))
+func (reader *Reader) Required(name string) string {
+	val, ok := reader.lookup(name)
+	if !ok || val == "" {
+		reader.errs = append(reader.errs, fmt.Errorf("%s is required", name))
 	}
-	return v
+	return val
 }
 
 // RequiredURL returns the variable and records an error when it is unset,
 // empty or not an absolute http or https URL.
-func (r *Reader) RequiredURL(name string) string {
-	v := r.Required(name)
-	if v == "" {
-		return v
+func (reader *Reader) RequiredURL(name string) string {
+	val := reader.Required(name)
+	if val == "" {
+		return val
 	}
-	if u, err := url.Parse(v); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		r.errs = append(r.errs, fmt.Errorf("%s: must be an http or https URL", name))
+	if parsed, err := url.Parse(val); err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
+		reader.errs = append(reader.errs, fmt.Errorf("%s: must be an http or https URL", name))
 	}
-	return v
+	return val
 }
 
 // LogLevel returns the variable as a log level, or def when it is unset.
-func (r *Reader) LogLevel(name string, def slog.Level) slog.Level {
-	v := r.String(name, "")
-	if v == "" {
+func (reader *Reader) LogLevel(name string, def slog.Level) slog.Level {
+	val := reader.String(name, "")
+	if val == "" {
 		return def
 	}
-	l, err := logging.ParseLevel(v)
+	level, err := logging.ParseLevel(val)
 	if err != nil {
-		r.errs = append(r.errs, fmt.Errorf("%s: %w", name, err))
+		reader.errs = append(reader.errs, fmt.Errorf("%s: %w", name, err))
 	}
-	return l
+	return level
 }
 
 // Check records err against the variable name when it is not nil. Use it for
 // validation the Reader does not know about. It never echoes the value, which
 // may be a secret.
-func (r *Reader) Check(name string, err error) {
+func (reader *Reader) Check(name string, err error) {
 	if err != nil {
-		r.errs = append(r.errs, fmt.Errorf("%s: %w", name, err))
+		reader.errs = append(reader.errs, fmt.Errorf("%s: %w", name, err))
 	}
 }
 
 // Err returns every problem found so far, joined, or nil.
-func (r *Reader) Err() error {
-	return errors.Join(r.errs...)
+func (reader *Reader) Err() error {
+	return errors.Join(reader.errs...)
 }

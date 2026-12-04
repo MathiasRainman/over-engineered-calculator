@@ -6,7 +6,7 @@ import (
 	"github.com/cockroachdb/apd/v3"
 )
 
-func TestFormatDecimal(t *testing.T) {
+func TestFormatDecimal(test *testing.T) {
 	for _, tc := range []struct{ in, want string }{
 		{"0", "0"},
 		{"0.000", "0"},
@@ -24,18 +24,18 @@ func TestFormatDecimal(t *testing.T) {
 		{"-2.50E+30", "-2.5e30"},
 		{"123.456", "123.456"},
 	} {
-		d, _, err := apd.NewFromString(tc.in)
+		dec, _, err := apd.NewFromString(tc.in)
 		if err != nil {
-			t.Fatal(err)
+			test.Fatal(err)
 		}
-		got := formatDecimal(d)
+		got := formatDecimal(dec)
 		if got != tc.want {
-			t.Errorf("formatDecimal(%s) = %q, want %q", tc.in, got, tc.want)
+			test.Errorf("formatDecimal(%s) = %q, want %q", tc.in, got, tc.want)
 		}
 		// The output must read back as the same value.
 		back, _, err := apd.NewFromString(got)
-		if err != nil || back.Cmp(d) != 0 {
-			t.Errorf("formatDecimal(%s) = %q does not read back", tc.in, got)
+		if err != nil || back.Cmp(dec) != 0 {
+			test.Errorf("formatDecimal(%s) = %q does not read back", tc.in, got)
 		}
 	}
 }

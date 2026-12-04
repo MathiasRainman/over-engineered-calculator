@@ -17,9 +17,9 @@ const (
 	DocsPath = "/docs/"
 )
 
-func serveSpec(w http.ResponseWriter, _ *http.Request) {
-	w.Header().Set("Content-Type", "application/yaml")
-	_, _ = w.Write(spec)
+func serveSpec(res http.ResponseWriter, _ *http.Request) {
+	res.Header().Set("Content-Type", "application/yaml")
+	_, _ = res.Write(spec)
 }
 
 // docsHandler serves Swagger UI from assets compiled into the binary, so the

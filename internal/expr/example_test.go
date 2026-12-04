@@ -9,23 +9,23 @@ import (
 
 func Example() {
 	for _, in := range []string{"0.1 + 0.2", "1/3*3", "-2^2", "2^3^2", "50%", "sqrt(2)"} {
-		r, err := expr.Evaluate(in, expr.DefaultOptions())
+		result, err := expr.Evaluate(in, expr.DefaultOptions())
 		if err != nil {
 			fmt.Println(err)
 			continue
 		}
-		fmt.Printf("%s = %s (exact: %t)\n", in, r, r.Exact)
+		fmt.Printf("%s = %s (exact: %t)\n", in, result, result.Exact)
 	}
 
 	opts := expr.DefaultOptions()
 	opts.Angle = expr.Degrees
-	r, _ := expr.Evaluate("sin(30)", opts)
-	fmt.Println("sin(30°) =", r)
+	result, _ := expr.Evaluate("sin(30)", opts)
+	fmt.Println("sin(30°) =", result)
 
 	_, err := expr.Evaluate("2pi", expr.DefaultOptions())
-	var e *expr.Error
-	if errors.As(err, &e) {
-		fmt.Println(e.Kind, "at", e.Pos, "length", e.Len)
+	var exprErr *expr.Error
+	if errors.As(err, &exprErr) {
+		fmt.Println(exprErr.Kind, "at", exprErr.Pos, "length", exprErr.Len)
 	}
 	// Output:
 	// 0.1 + 0.2 = 0.3 (exact: true)
@@ -39,14 +39,14 @@ func Example() {
 }
 
 func ExampleParse() {
-	e, err := expr.Parse("2*(3+4)^2 - -SIN( pi )", expr.DefaultOptions())
+	parsed, err := expr.Parse("2*(3+4)^2 - -SIN( pi )", expr.DefaultOptions())
 	if err != nil {
 		fmt.Println(err)
 		return
 	}
-	fmt.Println(e)
-	r, _ := e.Evaluate(expr.DefaultOptions())
-	fmt.Println(r)
+	fmt.Println(parsed)
+	result, _ := parsed.Evaluate(expr.DefaultOptions())
+	fmt.Println(result)
 	// Output:
 	// 2 * (3 + 4)^2 - -sin(pi)
 	// 98

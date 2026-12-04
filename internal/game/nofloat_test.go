@@ -23,11 +23,11 @@ import (
 // there are no floating-point literals, builtin min and max take no
 // floating-point argument, and nothing calls strconv.ParseFloat. Converting a count to float64
 // for Arithmetic.Scale, and carrying a mantissa, stay allowed.
-func TestNoFloatArithmetic(t *testing.T) {
+func TestNoFloatArithmetic(test *testing.T) {
 	fsys := os.DirFS(".")
 	names, err := fs.Glob(fsys, "*.go")
 	if err != nil {
-		t.Fatal(err)
+		test.Fatal(err)
 	}
 	fset := token.NewFileSet()
 	var files []*ast.File
@@ -35,37 +35,37 @@ func TestNoFloatArithmetic(t *testing.T) {
 		if strings.HasSuffix(name, "_test.go") {
 			continue
 		}
-		f, err := parser.ParseFile(fset, name, nil, 0)
+		file, err := parser.ParseFile(fset, name, nil, 0)
 		if err != nil {
-			t.Fatal(err)
+			test.Fatal(err)
 		}
-		files = append(files, f)
-		for _, imp := range f.Imports {
+		files = append(files, file)
+		for _, imp := range file.Imports {
 			if imp.Path.Value == `"math"` || strings.HasPrefix(imp.Path.Value, `"math/`) {
-				t.Errorf("%s imports %s", name, imp.Path.Value)
+				test.Errorf("%s imports %s", name, imp.Path.Value)
 			}
 		}
 	}
 	if len(files) == 0 {
-		t.Fatal("no source files checked")
+		test.Fatal("no source files checked")
 	}
 	info := &types.Info{Types: map[ast.Expr]types.TypeAndValue{}, Uses: map[*ast.Ident]types.Object{}}
-	conf := types.Config{Importer: importer.ForCompiler(fset, "gc", exportData(t))}
+	conf := types.Config{Importer: importer.ForCompiler(fset, "gc", exportData(test))}
 	if _, err := conf.Check("game", fset, files, info); err != nil {
-		t.Fatalf("type-check: %v", err)
+		test.Fatalf("type-check: %v", err)
 	}
-	isFloat := func(e ast.Expr) bool {
-		tv, ok := info.Types[e]
+	isFloat := func(expr ast.Expr) bool {
+		tv, ok := info.Types[expr]
 		if !ok || tv.Type == nil {
 			return false
 		}
-		b, ok := tv.Type.Underlying().(*types.Basic)
-		return ok && b.Info()&types.IsFloat != 0
+		basic, ok := tv.Type.Underlying().(*types.Basic)
+		return ok && basic.Info()&types.IsFloat != 0
 	}
-	for _, f := range files {
-		ast.Inspect(f, func(n ast.Node) bool {
+	for _, file := range files {
+		ast.Inspect(file, func(node ast.Node) bool {
 			bad := false
-			switch n := n.(type) {
+			switch n := node.(type) {
 			case *ast.BasicLit:
 				bad = n.Kind == token.FLOAT
 			case *ast.BinaryExpr:
@@ -78,13 +78,13 @@ func TestNoFloatArithmetic(t *testing.T) {
 				bad = isFloat(n.X)
 			case *ast.AssignStmt:
 				if n.Tok != token.ASSIGN && n.Tok != token.DEFINE {
-					for _, l := range n.Lhs {
-						bad = bad || isFloat(l)
+					for _, lhs := range n.Lhs {
+						bad = bad || isFloat(lhs)
 					}
 				}
 			}
 			if bad {
-				t.Errorf("%s: floating-point arithmetic", fset.Position(n.Pos()))
+				test.Errorf("%s: floating-point arithmetic", fset.Position(node.Pos()))
 			}
 			return true
 		})
@@ -116,11 +116,11 @@ func floatCall(info *types.Info, call *ast.CallExpr, isFloat func(ast.Expr) bool
 
 // exportData finds the compiler's export data of the package's imports
 // through go list, which builds them, so the type check sees every type.
-func exportData(t *testing.T) func(path string) (io.ReadCloser, error) {
-	t.Helper()
+func exportData(test *testing.T) func(path string) (io.ReadCloser, error) {
+	test.Helper()
 	out, err := exec.Command("go", "list", "-export", "-deps", "-f", "{{.ImportPath}} {{.Export}}", ".").Output()
 	if err != nil {
-		t.Fatalf("go list: %v", err)
+		test.Fatalf("go list: %v", err)
 	}
 	files := map[string]string{}
 	sc := bufio.NewScanner(bytes.NewReader(out))

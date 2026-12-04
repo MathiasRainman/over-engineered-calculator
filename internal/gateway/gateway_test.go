@@ -16,13 +16,13 @@ import (
 
 type fakeDB struct{ err error }
 
-func (f fakeDB) Ping(context.Context) error { return f.err }
+func (fake fakeDB) Ping(context.Context) error { return fake.err }
 
-func TestReadyzChecksDatabase(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(`{"status":"ok"}`))
+func TestReadyzChecksDatabase(test *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(res http.ResponseWriter, _ *http.Request) {
+		_, _ = res.Write([]byte(`{"status":"ok"}`))
 	}))
-	t.Cleanup(srv.Close)
+	test.Cleanup(srv.Close)
 	calc, _ := calculateapi.NewClientWithResponses(srv.URL)
 	hist, _ := historyapi.NewClientWithResponses(srv.URL)
 	game, _ := gameapi.NewClientWithResponses(srv.URL)
@@ -34,14 +34,14 @@ func TestReadyzChecksDatabase(t *testing.T) {
 		{"database answers", nil, true},
 		{"database down", errors.New("refused"), false},
 	} {
-		t.Run(tt.name, func(t *testing.T) {
-			g := New(calc, hist, game, fakeDB{tt.err}, slog.New(slog.DiscardHandler))
-			got, err := g.GetReadyz(context.Background(), api.GetReadyzRequestObject{})
+		test.Run(tt.name, func(test *testing.T) {
+			gate := New(calc, hist, game, fakeDB{tt.err}, slog.New(slog.DiscardHandler))
+			got, err := gate.GetReadyz(context.Background(), api.GetReadyzRequestObject{})
 			if err != nil {
-				t.Fatal(err)
+				test.Fatal(err)
 			}
 			if _, ok := got.(api.GetReadyz200JSONResponse); ok != tt.ready {
-				t.Errorf("got %T, ready %v", got, tt.ready)
+				test.Errorf("got %T, ready %v", got, tt.ready)
 			}
 		})
 	}

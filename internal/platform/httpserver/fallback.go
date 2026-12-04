@@ -15,23 +15,23 @@ import (
 // "/" pattern alone would also swallow the 405s.
 func Fallback(mux *http.ServeMux) http.Handler {
 	methods := []string{http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete}
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	return http.HandlerFunc(func(res http.ResponseWriter, req *http.Request) {
 		var allowed []string
-		for _, m := range methods {
-			if m == r.Method {
+		for _, method := range methods {
+			if method == req.Method {
 				continue
 			}
-			probe := r.Clone(r.Context())
-			probe.Method = m
+			probe := req.Clone(req.Context())
+			probe.Method = method
 			if _, pattern := mux.Handler(probe); pattern != "" && pattern != "/" {
-				allowed = append(allowed, m)
+				allowed = append(allowed, method)
 			}
 		}
 		if len(allowed) == 0 {
-			problem.Write(w, r, http.StatusNotFound, "")
+			problem.Write(res, req, http.StatusNotFound, "")
 			return
 		}
-		w.Header().Set("Allow", strings.Join(allowed, ", "))
-		problem.Write(w, r, http.StatusMethodNotAllowed, "")
+		res.Header().Set("Allow", strings.Join(allowed, ", "))
+		problem.Write(res, req, http.StatusMethodNotAllowed, "")
 	})
 }

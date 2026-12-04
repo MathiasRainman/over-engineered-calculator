@@ -85,21 +85,21 @@ func Start(ctx context.Context, opts Options, ps *pubsub.Client, logger *slog.Lo
 	if err != nil {
 		return nil, fmt.Errorf("config client: %w", err)
 	}
-	c := &Client{opts: opts, api: api, ps: ps, logger: logger, subName: SubscriptionName(opts.Service), rejected: noVersion}
+	client := &Client{opts: opts, api: api, ps: ps, logger: logger, subName: SubscriptionName(opts.Service), rejected: noVersion}
 	startCtx, cancel := context.WithTimeout(ctx, opts.StartTimeout)
 	defer cancel()
-	if c.sub, err = ps.CreateSubscription(startCtx, events.ConfigTopic, c.subName, SubscriptionExpiry); err != nil {
+	if client.sub, err = ps.CreateSubscription(startCtx, events.ConfigTopic, client.subName, SubscriptionExpiry); err != nil {
 		return nil, err
 	}
-	snap, err := c.fetchAtStart(ctx, startCtx)
+	snap, err := client.fetchAtStart(ctx, startCtx)
 	if err != nil {
 		// ctx may be cancelled (SIGTERM) or startCtx expired; the delete
 		// gets its own time.
-		c.deleteSubscription(context.WithoutCancel(ctx))
+		client.deleteSubscription(context.WithoutCancel(ctx))
 		return nil, err
 	}
-	c.apply(ctx, snap, sourceStart)
-	return c, nil
+	client.apply(ctx, snap, sourceStart)
+	return client, nil
 }
 
 // SubscriptionName is a new name per replica: the topic, the service and a
@@ -109,13 +109,13 @@ func SubscriptionName(service string) string {
 }
 
 // Snapshot returns the current snapshot.
-func (c *Client) Snapshot() *Snapshot { return c.cur.Load() }
+func (cli *Client) Snapshot() *Snapshot { return cli.cur.Load() }
 
 // fetchAtStart asks until it gets an answer or ctx, bounded by StartTimeout,
 // is done; parent is the caller's context, to tell the two apart.
-func (c *Client) fetchAtStart(parent, ctx context.Context) (*Snapshot, error) {
+func (cli *Client) fetchAtStart(parent, ctx context.Context) (*Snapshot, error) {
 	for {
-		snap, err := c.fetch(ctx)
+		snap, err := cli.fetch(ctx)
 		var invalid *invalidError
 		switch {
 		case err == nil:
@@ -123,13 +123,13 @@ func (c *Client) fetchAtStart(parent, ctx context.Context) (*Snapshot, error) {
 		case errors.As(err, &invalid):
 			return nil, fmt.Errorf("invalid runtime settings, refusing to start: %w", err)
 		}
-		c.logger.WarnContext(ctx, "config service not reachable yet", logging.KeyError, err.Error())
+		cli.logger.WarnContext(ctx, "config service not reachable yet", logging.KeyError, err.Error())
 		select {
 		case <-ctx.Done():
 			if parent.Err() != nil {
 				return nil, fmt.Errorf("start stopped before runtime settings arrived: %w", err)
 			}
-			return nil, fmt.Errorf("no runtime settings from the config service within %s: %w", c.opts.StartTimeout, err)
+			return nil, fmt.Errorf("no runtime settings from the config service within %s: %w", cli.opts.StartTimeout, err)
 		case <-time.After(retryEvery):
 		}
 	}
@@ -142,11 +142,11 @@ type invalidError struct {
 	err     error
 }
 
-func (e *invalidError) Error() string { return e.err.Error() }
-func (e *invalidError) Unwrap() error { return e.err }
+func (err *invalidError) Error() string { return err.err.Error() }
+func (err *invalidError) Unwrap() error { return err.err }
 
-func (c *Client) fetch(ctx context.Context) (*Snapshot, error) {
-	resp, err := c.api.GetSettingsWithResponse(ctx)
+func (cli *Client) fetch(ctx context.Context) (*Snapshot, error) {
+	resp, err := cli.api.GetSettingsWithResponse(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("get settings: %w", err)
 	}
@@ -163,21 +163,21 @@ func (c *Client) fetch(ctx context.Context) (*Snapshot, error) {
 // apply makes snap current when it is newer than the current one. A refetch
 // is from the source of truth, so one with a lower version (the config
 // schema was restored) is applied too, with a warning.
-func (c *Client) apply(ctx context.Context, snap *Snapshot, source string) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if cur := c.cur.Load(); cur != nil && snap.Version() <= cur.Version() {
+func (cli *Client) apply(ctx context.Context, snap *Snapshot, source string) {
+	cli.mu.Lock()
+	defer cli.mu.Unlock()
+	if cur := cli.cur.Load(); cur != nil && snap.Version() <= cur.Version() {
 		if source != sourceRefetch || snap.Version() == cur.Version() {
 			return
 		}
-		c.logger.WarnContext(ctx, "config service holds an older settings version than this replica; applying it",
+		cli.logger.WarnContext(ctx, "config service holds an older settings version than this replica; applying it",
 			"settings_version", snap.Version(), "held_settings_version", cur.Version())
 	}
-	c.cur.Store(snap)
-	if c.opts.Level != nil {
-		c.opts.Level.Set(snap.Level())
+	cli.cur.Store(snap)
+	if cli.opts.Level != nil {
+		cli.opts.Level.Set(snap.Level())
 	}
-	c.logger.InfoContext(ctx, "settings applied", "settings_version", snap.Version(), "source", source)
+	cli.logger.InfoContext(ctx, "settings applied", "settings_version", snap.Version(), "source", source)
 }
 
 // The sources of a snapshot, as logged.
@@ -188,54 +188,54 @@ const (
 )
 
 // reject logs a refused version once and keeps the current snapshot.
-func (c *Client) reject(ctx context.Context, version int64, source string, err error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if version == c.rejected {
+func (cli *Client) reject(ctx context.Context, version int64, source string, err error) {
+	cli.mu.Lock()
+	defer cli.mu.Unlock()
+	if version == cli.rejected {
 		return
 	}
-	c.rejected = version
-	c.logger.ErrorContext(ctx, "settings rejected; keeping the last good snapshot",
-		"settings_version", version, "source", source, "kept_settings_version", c.cur.Load().Version(), logging.KeyError, err.Error())
+	cli.rejected = version
+	cli.logger.ErrorContext(ctx, "settings rejected; keeping the last good snapshot",
+		"settings_version", version, "source", source, "kept_settings_version", cli.cur.Load().Version(), logging.KeyError, err.Error())
 }
 
 // Run applies events from the subscription and refetches every RefetchEvery
 // until ctx is done, then deletes the subscription. It never fails: when the
 // config service or Pub/Sub is away the last good snapshot stays.
-func (c *Client) Run(ctx context.Context) {
-	defer c.deleteSubscription(context.WithoutCancel(ctx))
+func (cli *Client) Run(ctx context.Context) {
+	defer cli.deleteSubscription(context.WithoutCancel(ctx))
 	received := make(chan error, 1)
-	go func() { received <- c.sub.Receive(ctx, c.handle) }()
-	t := time.NewTicker(c.opts.RefetchEvery)
-	defer t.Stop()
+	go func() { received <- cli.sub.Receive(ctx, cli.handle) }()
+	ticker := time.NewTicker(cli.opts.RefetchEvery)
+	defer ticker.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			if received != nil {
 				if err := <-received; err != nil {
-					c.logger.WarnContext(context.WithoutCancel(ctx), "config events ended with an error", logging.KeyError, err.Error())
+					cli.logger.WarnContext(context.WithoutCancel(ctx), "config events ended with an error", logging.KeyError, err.Error())
 				}
 			}
 			return
 		case err := <-received:
 			received = nil
 			if err != nil && ctx.Err() == nil {
-				c.logger.ErrorContext(ctx, "config events stopped; only refetching from now on", logging.KeyError, err.Error())
+				cli.logger.ErrorContext(ctx, "config events stopped; only refetching from now on", logging.KeyError, err.Error())
 			}
-		case <-t.C:
-			c.refetch(ctx)
+		case <-ticker.C:
+			cli.refetch(ctx)
 		}
 	}
 }
 
 // Background runs Run until stop is called; stop waits until the
 // subscription is deleted. Call stop before closing the Pub/Sub client.
-func (c *Client) Background(ctx context.Context) (stop func()) {
+func (cli *Client) Background(ctx context.Context) (stop func()) {
 	ctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		c.Run(ctx)
+		cli.Run(ctx)
 	}()
 	return func() {
 		cancel()
@@ -243,27 +243,27 @@ func (c *Client) Background(ctx context.Context) (stop func()) {
 	}
 }
 
-func (c *Client) refetch(ctx context.Context) {
-	snap, err := c.fetch(ctx)
+func (cli *Client) refetch(ctx context.Context) {
+	snap, err := cli.fetch(ctx)
 	var invalid *invalidError
 	switch {
 	case errors.As(err, &invalid):
-		c.reject(ctx, invalid.version, sourceRefetch, err)
+		cli.reject(ctx, invalid.version, sourceRefetch, err)
 	case err != nil:
 		// Expected while config is down; the snapshot stays.
-		c.logger.WarnContext(ctx, "settings refetch failed; keeping the current snapshot", logging.KeyError, err.Error())
+		cli.logger.WarnContext(ctx, "settings refetch failed; keeping the current snapshot", logging.KeyError, err.Error())
 	default:
-		c.apply(ctx, snap, sourceRefetch)
+		cli.apply(ctx, snap, sourceRefetch)
 	}
 }
 
 // handle applies one ConfigChanged. Every message is acked: one that cannot
 // be used now never can.
-func (c *Client) handle(ctx context.Context, m *pubsub.Message) {
-	defer m.Ack()
+func (cli *Client) handle(ctx context.Context, msg *pubsub.Message) {
+	defer msg.Ack()
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), messageTimeout)
 	defer cancel()
-	_, ev, err := events.Decode(m.Attributes, m.Data)
+	_, ev, err := events.Decode(msg.Attributes, msg.Data)
 	if err == nil {
 		if _, ok := ev.(events.ConfigChanged); !ok {
 			err = fmt.Errorf("%w: %s", events.ErrUnknownType, ev.EventType())
@@ -271,26 +271,26 @@ func (c *Client) handle(ctx context.Context, m *pubsub.Message) {
 	}
 	if err != nil {
 		// No version to dedupe on, and the message is acked: log each one.
-		c.logger.ErrorContext(ctx, "config event malformed; keeping the current snapshot",
-			"message_id", m.ID, "kept_settings_version", c.cur.Load().Version(), logging.KeyError, err.Error())
+		cli.logger.ErrorContext(ctx, "config event malformed; keeping the current snapshot",
+			"message_id", msg.ID, "kept_settings_version", cli.cur.Load().Version(), logging.KeyError, err.Error())
 		return
 	}
 	cc := ev.(events.ConfigChanged)
 	snap, err := NewSnapshot(cc.Version, cc.Settings)
 	if err != nil {
-		c.reject(ctx, cc.Version, sourceEvent, err)
+		cli.reject(ctx, cc.Version, sourceEvent, err)
 		return
 	}
-	c.apply(ctx, snap, sourceEvent)
+	cli.apply(ctx, snap, sourceEvent)
 }
 
-func (c *Client) deleteSubscription(ctx context.Context) {
+func (cli *Client) deleteSubscription(ctx context.Context) {
 	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()
-	if err := c.ps.DeleteSubscription(ctx, c.subName); err != nil {
+	if err := cli.ps.DeleteSubscription(ctx, cli.subName); err != nil {
 		// Pub/Sub deletes it after its expiry; the emulator ignores expiry
 		// and keeps it until it restarts.
-		c.logger.WarnContext(ctx, "config subscription not deleted; Pub/Sub expires it after 24 h unused, the emulator keeps it until restarted",
-			"subscription", c.subName, logging.KeyError, err.Error())
+		cli.logger.WarnContext(ctx, "config subscription not deleted; Pub/Sub expires it after 24 h unused, the emulator keeps it until restarted",
+			"subscription", cli.subName, logging.KeyError, err.Error())
 	}
 }

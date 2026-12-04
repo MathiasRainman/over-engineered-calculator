@@ -9,10 +9,10 @@ import (
 // lexAll returns the input split into tokens, each written as its text, or
 // "EOF". It stops at the first error.
 func lexAll(input string) ([]string, error) {
-	l := lexer{src: input}
+	lex := lexer{src: input}
 	var out []string
 	for {
-		tok, err := l.next()
+		tok, err := lex.next()
 		if err != nil {
 			return out, err
 		}
@@ -26,7 +26,7 @@ func lexAll(input string) ([]string, error) {
 	}
 }
 
-func TestLexer(t *testing.T) {
+func TestLexer(test *testing.T) {
 	for _, tc := range []struct {
 		in   string
 		want string
@@ -47,11 +47,11 @@ func TestLexer(t *testing.T) {
 	} {
 		got, err := lexAll(tc.in)
 		if err != nil {
-			t.Errorf("%q: %v", tc.in, err)
+			test.Errorf("%q: %v", tc.in, err)
 			continue
 		}
-		if s := strings.Join(got, " "); s != tc.want {
-			t.Errorf("%q: got %q, want %q", tc.in, s, tc.want)
+		if str := strings.Join(got, " "); str != tc.want {
+			test.Errorf("%q: got %q, want %q", tc.in, str, tc.want)
 		}
 	}
 }

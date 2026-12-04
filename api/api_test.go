@@ -18,93 +18,93 @@ type stub struct {
 	err error
 }
 
-func (s stub) CreateCalculation(context.Context, CreateCalculationRequestObject) (CreateCalculationResponseObject, error) {
-	if s.err != nil {
-		return nil, s.err
+func (fake stub) CreateCalculation(context.Context, CreateCalculationRequestObject) (CreateCalculationResponseObject, error) {
+	if fake.err != nil {
+		return nil, fake.err
 	}
 	return CreateCalculation201JSONResponse{Body: Calculation{Result: "1"}}, nil
 }
 
-func (s stub) ListCalculations(context.Context, ListCalculationsRequestObject) (ListCalculationsResponseObject, error) {
+func (fake stub) ListCalculations(context.Context, ListCalculationsRequestObject) (ListCalculationsResponseObject, error) {
 	return ListCalculations200JSONResponse{Items: []Calculation{}}, nil
 }
 
-func (s stub) GetCalculation(ctx context.Context, _ GetCalculationRequestObject) (GetCalculationResponseObject, error) {
+func (fake stub) GetCalculation(ctx context.Context, _ GetCalculationRequestObject) (GetCalculationResponseObject, error) {
 	return GetCalculation404ApplicationProblemPlusJSONResponse{
 		NotFoundApplicationProblemPlusJSONResponse: NotFoundApplicationProblemPlusJSONResponse(NewProblem(ctx, http.StatusNotFound, "gone")),
 	}, nil
 }
 
-func (s stub) ClearCalculations(context.Context, ClearCalculationsRequestObject) (ClearCalculationsResponseObject, error) {
+func (fake stub) ClearCalculations(context.Context, ClearCalculationsRequestObject) (ClearCalculationsResponseObject, error) {
 	return ClearCalculations204Response{}, nil
 }
 
-func (s stub) GetHealthz(context.Context, GetHealthzRequestObject) (GetHealthzResponseObject, error) {
+func (fake stub) GetHealthz(context.Context, GetHealthzRequestObject) (GetHealthzResponseObject, error) {
 	return GetHealthz200JSONResponse{Status: "ok"}, nil
 }
 
-func (s stub) GetReadyz(context.Context, GetReadyzRequestObject) (GetReadyzResponseObject, error) {
+func (fake stub) GetReadyz(context.Context, GetReadyzRequestObject) (GetReadyzResponseObject, error) {
 	return GetReadyz200JSONResponse{Status: "ok"}, nil
 }
 
-func (s stub) GetGame(context.Context, GetGameRequestObject) (GetGameResponseObject, error) {
+func (fake stub) GetGame(context.Context, GetGameRequestObject) (GetGameResponseObject, error) {
 	return GetGame200JSONResponse{}, nil
 }
 
-func (s stub) PressEquals(context.Context, PressEqualsRequestObject) (PressEqualsResponseObject, error) {
+func (fake stub) PressEquals(context.Context, PressEqualsRequestObject) (PressEqualsResponseObject, error) {
 	return PressEquals200JSONResponse{}, nil
 }
 
-func (s stub) BuyItem(context.Context, BuyItemRequestObject) (BuyItemResponseObject, error) {
+func (fake stub) BuyItem(context.Context, BuyItemRequestObject) (BuyItemResponseObject, error) {
 	return BuyItem200JSONResponse{}, nil
 }
 
-func (s stub) RefactorGame(context.Context, RefactorGameRequestObject) (RefactorGameResponseObject, error) {
+func (fake stub) RefactorGame(context.Context, RefactorGameRequestObject) (RefactorGameResponseObject, error) {
 	return RefactorGame200JSONResponse{}, nil
 }
 
-func (s stub) GetLeaderboard(context.Context, GetLeaderboardRequestObject) (GetLeaderboardResponseObject, error) {
+func (fake stub) GetLeaderboard(context.Context, GetLeaderboardRequestObject) (GetLeaderboardResponseObject, error) {
 	return GetLeaderboard200JSONResponse{}, nil
 }
 
-func newServer(t *testing.T, si StrictServerInterface) (http.Handler, *bytes.Buffer) {
-	t.Helper()
+func newServer(test *testing.T, si StrictServerInterface) (http.Handler, *bytes.Buffer) {
+	test.Helper()
 	var logs bytes.Buffer
 	mux := http.NewServeMux()
 	Register(mux, si, slog.New(slog.NewJSONHandler(&logs, nil)))
 	return http.MaxBytesHandler(mux, 1024), &logs
 }
 
-func do(t *testing.T, h http.Handler, method, target, body string) *httptest.ResponseRecorder {
-	t.Helper()
+func do(test *testing.T, handler http.Handler, method, target, body string) *httptest.ResponseRecorder {
+	test.Helper()
 	req := httptest.NewRequest(method, target, strings.NewReader(body))
 	if method == http.MethodPost {
 		req.Header.Set("Content-Type", "application/json")
 	}
 	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, req)
+	handler.ServeHTTP(rec, req)
 	return rec
 }
 
-func TestSpecAndDocs(t *testing.T) {
-	h, _ := newServer(t, stub{})
+func TestSpecAndDocs(test *testing.T) {
+	handler, _ := newServer(test, stub{})
 
-	rec := do(t, h, http.MethodGet, SpecPath, "")
+	rec := do(test, handler, http.MethodGet, SpecPath, "")
 	if rec.Code != 200 || rec.Header().Get("Content-Type") != "application/yaml" || !bytes.Equal(rec.Body.Bytes(), spec) {
-		t.Errorf("spec: %d %q", rec.Code, rec.Header().Get("Content-Type"))
+		test.Errorf("spec: %d %q", rec.Code, rec.Header().Get("Content-Type"))
 	}
 	if !strings.HasPrefix(string(spec), "openapi: 3.") {
-		t.Error("embedded spec is not the contract")
+		test.Error("embedded spec is not the contract")
 	}
 
-	rec = do(t, h, http.MethodGet, DocsPath, "")
+	rec = do(test, handler, http.MethodGet, DocsPath, "")
 	body := rec.Body.String()
 	if rec.Code != 200 || !strings.Contains(body, "swagger") || !strings.Contains(body, SpecPath) {
-		t.Errorf("docs: %d %.200q", rec.Code, body)
+		test.Errorf("docs: %d %.200q", rec.Code, body)
 	}
 	for _, cdn := range []string{"unpkg.com", "cdn.jsdelivr", "cdnjs"} {
 		if strings.Contains(body, cdn) {
-			t.Errorf("docs page loads assets from %s", cdn)
+			test.Errorf("docs page loads assets from %s", cdn)
 		}
 	}
 }
@@ -117,23 +117,23 @@ type problemBody struct {
 	Errors   []FieldError `json:"errors"`
 }
 
-func decodeProblem(t *testing.T, rec *httptest.ResponseRecorder) problemBody {
-	t.Helper()
+func decodeProblem(test *testing.T, rec *httptest.ResponseRecorder) problemBody {
+	test.Helper()
 	if ct := rec.Header().Get("Content-Type"); ct != "application/problem+json" {
-		t.Errorf("Content-Type %q", ct)
+		test.Errorf("Content-Type %q", ct)
 	}
-	var p problemBody
-	if err := json.Unmarshal(rec.Body.Bytes(), &p); err != nil {
-		t.Fatalf("body %q: %v", rec.Body.String(), err)
+	var body problemBody
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		test.Fatalf("body %q: %v", rec.Body.String(), err)
 	}
-	if p.Status != rec.Code {
-		t.Errorf("problem status %d, response %d", p.Status, rec.Code)
+	if body.Status != rec.Code {
+		test.Errorf("problem status %d, response %d", body.Status, rec.Code)
 	}
-	return p
+	return body
 }
 
-func TestRequestErrors(t *testing.T) {
-	h, logs := newServer(t, stub{})
+func TestRequestErrors(test *testing.T) {
+	handler, logs := newServer(test, stub{})
 	for _, tt := range []struct {
 		name, body string
 		status     int
@@ -152,66 +152,66 @@ func TestRequestErrors(t *testing.T) {
 		{"fraction", `{"expression":"1","precision":1.5}`, 400, "precision"},
 		{"too large", `{"expression":"` + strings.Repeat("1", 2000) + `"}`, 413, ""},
 	} {
-		t.Run(tt.name, func(t *testing.T) {
-			rec := do(t, h, http.MethodPost, "/v1/calculations", tt.body)
+		test.Run(tt.name, func(test *testing.T) {
+			rec := do(test, handler, http.MethodPost, "/v1/calculations", tt.body)
 			if rec.Code != tt.status {
-				t.Fatalf("status %d, want %d: %s", rec.Code, tt.status, rec.Body)
+				test.Fatalf("status %d, want %d: %s", rec.Code, tt.status, rec.Body)
 			}
-			p := decodeProblem(t, rec)
-			if p.Instance != "/v1/calculations" {
-				t.Errorf("instance %q", p.Instance)
+			body := decodeProblem(test, rec)
+			if body.Instance != "/v1/calculations" {
+				test.Errorf("instance %q", body.Instance)
 			}
-			if tt.field != "" && (len(p.Errors) != 1 || p.Errors[0].Field != tt.field || p.Type != "urn:problem:calculator:validation") {
-				t.Errorf("problem %+v, want validation error on %s", p, tt.field)
+			if tt.field != "" && (len(body.Errors) != 1 || body.Errors[0].Field != tt.field || body.Type != "urn:problem:calculator:validation") {
+				test.Errorf("problem %+v, want validation error on %s", body, tt.field)
 			}
 		})
 	}
 	if logs.Len() != 0 {
-		t.Errorf("client errors were logged: %s", logs)
+		test.Errorf("client errors were logged: %s", logs)
 	}
 }
 
-func TestParamErrors(t *testing.T) {
-	h, _ := newServer(t, stub{})
-	rec := do(t, h, http.MethodGet, "/v1/calculations?limit=ten", "")
-	p := decodeProblem(t, rec)
-	if rec.Code != 400 || len(p.Errors) != 1 || p.Errors[0].Field != "limit" {
-		t.Errorf("got %d %+v", rec.Code, p)
+func TestParamErrors(test *testing.T) {
+	handler, _ := newServer(test, stub{})
+	rec := do(test, handler, http.MethodGet, "/v1/calculations?limit=ten", "")
+	body := decodeProblem(test, rec)
+	if rec.Code != 400 || len(body.Errors) != 1 || body.Errors[0].Field != "limit" {
+		test.Errorf("got %d %+v", rec.Code, body)
 	}
 }
 
-func TestStrictPathInContext(t *testing.T) {
-	h, _ := newServer(t, stub{})
-	rec := do(t, h, http.MethodGet, "/v1/calculations/abc", "")
-	if p := decodeProblem(t, rec); rec.Code != 404 || p.Instance != "/v1/calculations/abc" || p.Detail != "gone" {
-		t.Errorf("got %d %+v", rec.Code, p)
+func TestStrictPathInContext(test *testing.T) {
+	handler, _ := newServer(test, stub{})
+	rec := do(test, handler, http.MethodGet, "/v1/calculations/abc", "")
+	if body := decodeProblem(test, rec); rec.Code != 404 || body.Instance != "/v1/calculations/abc" || body.Detail != "gone" {
+		test.Errorf("got %d %+v", rec.Code, body)
 	}
 }
 
-func TestResponseError(t *testing.T) {
-	h, logs := newServer(t, stub{err: errors.New("insert history entry: connection reset")})
-	rec := do(t, h, http.MethodPost, "/v1/calculations", `{"expression":"1"}`)
-	p := decodeProblem(t, rec)
-	if rec.Code != 500 || strings.Contains(rec.Body.String(), "connection reset") || p.Type != "about:blank" {
-		t.Errorf("got %d %s", rec.Code, rec.Body)
+func TestResponseError(test *testing.T) {
+	handler, logs := newServer(test, stub{err: errors.New("insert history entry: connection reset")})
+	rec := do(test, handler, http.MethodPost, "/v1/calculations", `{"expression":"1"}`)
+	body := decodeProblem(test, rec)
+	if rec.Code != 500 || strings.Contains(rec.Body.String(), "connection reset") || body.Type != "about:blank" {
+		test.Errorf("got %d %s", rec.Code, rec.Body)
 	}
 	lines := strings.Split(strings.TrimSpace(logs.String()), "\n")
 	if len(lines) != 1 || !strings.Contains(lines[0], `"level":"ERROR"`) || !strings.Contains(lines[0], "connection reset") {
-		t.Errorf("want one error log with the cause, got %q", logs.String())
+		test.Errorf("want one error log with the cause, got %q", logs.String())
 	}
 }
 
-func TestEmptyExpressionReachesTheOperation(t *testing.T) {
-	h, _ := newServer(t, stub{})
+func TestEmptyExpressionReachesTheOperation(test *testing.T) {
+	handler, _ := newServer(test, stub{})
 	for _, body := range []string{`{"expression":""}`, `{"expression":"1"}` + "\n"} {
-		if rec := do(t, h, http.MethodPost, "/v1/calculations", body); rec.Code != 201 {
-			t.Errorf("%s: status %d: %s", body, rec.Code, rec.Body)
+		if rec := do(test, handler, http.MethodPost, "/v1/calculations", body); rec.Code != 201 {
+			test.Errorf("%s: status %d: %s", body, rec.Code, rec.Body)
 		}
 	}
 }
 
-func TestMediaType(t *testing.T) {
-	h, _ := newServer(t, stub{})
+func TestMediaType(test *testing.T) {
+	handler, _ := newServer(test, stub{})
 	for _, tt := range []struct {
 		contentType string
 		status      int
@@ -229,38 +229,38 @@ func TestMediaType(t *testing.T) {
 			req.Header.Set("Content-Type", tt.contentType)
 		}
 		rec := httptest.NewRecorder()
-		h.ServeHTTP(rec, req)
+		handler.ServeHTTP(rec, req)
 		if rec.Code != tt.status {
-			t.Errorf("%q: status %d, want %d: %s", tt.contentType, rec.Code, tt.status, rec.Body)
+			test.Errorf("%q: status %d, want %d: %s", tt.contentType, rec.Code, tt.status, rec.Body)
 			continue
 		}
 		if tt.status == 415 {
-			decodeProblem(t, rec)
+			decodeProblem(test, rec)
 		}
 	}
 }
 
-func TestTimeoutIsUnavailable(t *testing.T) {
-	h, logs := newServer(t, stub{err: fmt.Errorf("insert history entry: %w", context.DeadlineExceeded)})
-	rec := do(t, h, http.MethodPost, "/v1/calculations", `{"expression":"1"}`)
-	if p := decodeProblem(t, rec); rec.Code != 503 || p.Type != "about:blank" {
-		t.Errorf("got %d %+v", rec.Code, p)
+func TestTimeoutIsUnavailable(test *testing.T) {
+	handler, logs := newServer(test, stub{err: fmt.Errorf("insert history entry: %w", context.DeadlineExceeded)})
+	rec := do(test, handler, http.MethodPost, "/v1/calculations", `{"expression":"1"}`)
+	if body := decodeProblem(test, rec); rec.Code != 503 || body.Type != "about:blank" {
+		test.Errorf("got %d %+v", rec.Code, body)
 	}
 	if !strings.Contains(logs.String(), "deadline exceeded") {
-		t.Errorf("the cause was not logged: %q", logs)
+		test.Errorf("the cause was not logged: %q", logs)
 	}
 }
 
-func TestProblemMemberOrder(t *testing.T) {
-	h, _ := newServer(t, stub{})
-	rec := do(t, h, http.MethodPost, "/v1/calculations", "{}")
+func TestProblemMemberOrder(test *testing.T) {
+	handler, _ := newServer(test, stub{})
+	rec := do(test, handler, http.MethodPost, "/v1/calculations", "{}")
 	if !strings.HasPrefix(rec.Body.String(), `{"type":"urn:problem:calculator:validation","title":`) {
-		t.Errorf("body %s", rec.Body)
+		test.Errorf("body %s", rec.Body)
 	}
 }
 
-func TestGameBodies(t *testing.T) {
-	h, _ := newServer(t, stub{})
+func TestGameBodies(test *testing.T) {
+	handler, _ := newServer(test, stub{})
 	for _, tt := range []struct {
 		name, path, body string
 		status           int
@@ -277,16 +277,16 @@ func TestGameBodies(t *testing.T) {
 		{"purchase without kind", "/v1/game/purchases", `{"id":"add"}`, 400, "kind"},
 		{"refactor without body", "/v1/game/refactor", ``, 200, ""},
 	} {
-		t.Run(tt.name, func(t *testing.T) {
-			rec := do(t, h, http.MethodPost, tt.path, tt.body)
+		test.Run(tt.name, func(test *testing.T) {
+			rec := do(test, handler, http.MethodPost, tt.path, tt.body)
 			if rec.Code != tt.status {
-				t.Fatalf("status %d, want %d: %s", rec.Code, tt.status, rec.Body)
+				test.Fatalf("status %d, want %d: %s", rec.Code, tt.status, rec.Body)
 			}
 			if tt.field == "" {
 				return
 			}
-			if p := decodeProblem(t, rec); len(p.Errors) != 1 || p.Errors[0].Field != tt.field {
-				t.Errorf("problem %+v, want validation error on %s", p, tt.field)
+			if body := decodeProblem(test, rec); len(body.Errors) != 1 || body.Errors[0].Field != tt.field {
+				test.Errorf("problem %+v, want validation error on %s", body, tt.field)
 			}
 		})
 	}

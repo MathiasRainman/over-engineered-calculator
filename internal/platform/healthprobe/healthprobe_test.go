@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-func TestRequested(t *testing.T) {
+func TestRequested(test *testing.T) {
 	tests := []struct {
 		args []string
 		want bool
@@ -21,16 +21,16 @@ func TestRequested(t *testing.T) {
 	}
 	for _, tt := range tests {
 		if got := Requested(tt.args); got != tt.want {
-			t.Errorf("Requested(%v) = %v, want %v", tt.args, got, tt.want)
+			test.Errorf("Requested(%v) = %v, want %v", tt.args, got, tt.want)
 		}
 	}
 }
 
-func TestProbe(t *testing.T) {
+func TestProbe(test *testing.T) {
 	ok := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 	defer ok.Close()
-	bad := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusServiceUnavailable)
+	bad := httptest.NewServer(http.HandlerFunc(func(res http.ResponseWriter, _ *http.Request) {
+		res.WriteHeader(http.StatusServiceUnavailable)
 	}))
 	defer bad.Close()
 	gone := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
@@ -46,43 +46,43 @@ func TestProbe(t *testing.T) {
 		{"connection refused", gone.URL, true},
 	}
 	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
+		test.Run(tt.name, func(test *testing.T) {
 			err := probe(context.Background(), http.DefaultClient, tt.url)
 			if (err != nil) != tt.wantErr {
-				t.Fatalf("probe() error = %v, wantErr %v", err, tt.wantErr)
+				test.Fatalf("probe() error = %v, wantErr %v", err, tt.wantErr)
 			}
 		})
 	}
 }
 
-func TestRunUsesHTTPAddrPort(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/healthz" {
-			w.WriteHeader(http.StatusNotFound)
+func TestRunUsesHTTPAddrPort(test *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(res http.ResponseWriter, req *http.Request) {
+		if req.URL.Path != "/healthz" {
+			res.WriteHeader(http.StatusNotFound)
 		}
 	}))
 	defer srv.Close()
-	u, err := url.Parse(srv.URL)
+	parsed, err := url.Parse(srv.URL)
 	if err != nil {
-		t.Fatal(err)
+		test.Fatal(err)
 	}
-	env := func(v string) func(string) (string, bool) {
-		return func(k string) (string, bool) { return v, k == "HTTP_ADDR" }
+	env := func(val string) func(string) (string, bool) {
+		return func(key string) (string, bool) { return val, key == "HTTP_ADDR" }
 	}
 
 	var out bytes.Buffer
-	if err := Run(env(":"+u.Port()), &out); err != nil {
-		t.Errorf("listening port: %v", err)
+	if err := Run(env(":"+parsed.Port()), &out); err != nil {
+		test.Errorf("listening port: %v", err)
 	}
 	if out.Len() != 0 {
-		t.Errorf("success wrote %q, want nothing", out.String())
+		test.Errorf("success wrote %q, want nothing", out.String())
 	}
 
 	out.Reset()
 	if err := Run(env("nonsense"), &out); err == nil {
-		t.Error("bad HTTP_ADDR: want an error")
+		test.Error("bad HTTP_ADDR: want an error")
 	}
 	if got := out.String(); !strings.HasPrefix(got, "healthcheck: ") || strings.Count(got, "\n") != 1 {
-		t.Errorf("failure output = %q, want one healthcheck line", got)
+		test.Errorf("failure output = %q, want one healthcheck line", got)
 	}
 }

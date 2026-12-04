@@ -37,14 +37,14 @@ type Handler struct {
 var _ calculateapi.StrictServerInterface = (*Handler)(nil)
 
 // NewHandler returns a Handler that stores events in pool's outbox and takes
-// its limits from s.
-func NewHandler(pool *pgxpool.Pool, s Settings, logger *slog.Logger) *Handler {
-	return &Handler{pool: pool, settings: s, logger: logger}
+// its limits from settings.
+func NewHandler(pool *pgxpool.Pool, settings Settings, logger *slog.Logger) *Handler {
+	return &Handler{pool: pool, settings: settings, logger: logger}
 }
 
 // CreateCalculation evaluates one expression and, for a logged-in caller, stores its event in the outbox.
-func (h *Handler) CreateCalculation(ctx context.Context, req calculateapi.CreateCalculationRequestObject) (calculateapi.CreateCalculationResponseObject, error) {
-	c, err := evaluate(ctx, *req.Body, limits(h.settings.Snapshot()))
+func (handler *Handler) CreateCalculation(ctx context.Context, req calculateapi.CreateCalculationRequestObject) (calculateapi.CreateCalculationResponseObject, error) {
+	performed, err := evaluate(ctx, *req.Body, limits(handler.settings.Snapshot()))
 	var fieldErr *fieldError
 	var exprErr *expr.Error
 	switch {
@@ -65,46 +65,46 @@ func (h *Handler) CreateCalculation(ctx context.Context, req calculateapi.Create
 		return nil, err
 	}
 
-	if u, ok := auth.UserFrom(ctx); ok {
-		c.UserID = u.ID
-		payload, err := events.Encode(c)
+	if user, ok := auth.UserFrom(ctx); ok {
+		performed.UserID = user.ID
+		payload, err := events.Encode(performed)
 		if err != nil {
 			return nil, err
 		}
-		if err := calculatedb.New(h.pool).InsertOutbox(ctx, calculatedb.InsertOutboxParams{
-			ID: uuid.NewV7(), Type: c.EventType(), Payload: payload,
+		if err := calculatedb.New(handler.pool).InsertOutbox(ctx, calculatedb.InsertOutboxParams{
+			ID: uuid.NewV7(), Type: performed.EventType(), Payload: payload,
 		}); err != nil {
 			return nil, fmt.Errorf("store event: %w", err)
 		}
 	}
 	var steps []api.CalculationStep
-	for _, s := range c.Steps {
-		steps = append(steps, api.CalculationStep{Text: s.Text, Value: s.Value, Exact: s.Exact})
+	for _, step := range performed.Steps {
+		steps = append(steps, api.CalculationStep{Text: step.Text, Value: step.Value, Exact: step.Exact})
 	}
 	return calculateapi.CreateCalculation201JSONResponse{
-		Id:         c.ID.String(),
-		Expression: c.Expression,
-		Canonical:  c.Canonical,
-		Result:     c.Result,
-		Exact:      c.Exact,
-		AngleUnit:  api.AngleUnit(c.AngleUnit),
-		Precision:  c.Precision,
-		CreatedAt:  c.CreatedAt,
+		Id:         performed.ID.String(),
+		Expression: performed.Expression,
+		Canonical:  performed.Canonical,
+		Result:     performed.Result,
+		Exact:      performed.Exact,
+		AngleUnit:  api.AngleUnit(performed.AngleUnit),
+		Precision:  performed.Precision,
+		CreatedAt:  performed.CreatedAt,
 		Steps:      steps,
 	}, nil
 }
 
 // GetHealthz answers as long as the process serves HTTP.
-func (h *Handler) GetHealthz(context.Context, calculateapi.GetHealthzRequestObject) (calculateapi.GetHealthzResponseObject, error) {
+func (handler *Handler) GetHealthz(context.Context, calculateapi.GetHealthzRequestObject) (calculateapi.GetHealthzResponseObject, error) {
 	return calculateapi.GetHealthz200JSONResponse{Status: "ok"}, nil
 }
 
 // GetReadyz answers 200 when the database answers within two seconds, otherwise 503.
-func (h *Handler) GetReadyz(ctx context.Context, _ calculateapi.GetReadyzRequestObject) (calculateapi.GetReadyzResponseObject, error) {
+func (handler *Handler) GetReadyz(ctx context.Context, _ calculateapi.GetReadyzRequestObject) (calculateapi.GetReadyzResponseObject, error) {
 	pctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	if err := h.pool.Ping(pctx); err != nil {
-		h.logger.WarnContext(ctx, "not ready: database does not answer", logging.KeyError, err.Error())
+	if err := handler.pool.Ping(pctx); err != nil {
+		handler.logger.WarnContext(ctx, "not ready: database does not answer", logging.KeyError, err.Error())
 		return calculateapi.GetReadyz503ApplicationProblemPlusJSONResponse(
 			api.NewProblem(ctx, http.StatusServiceUnavailable, "the database does not answer")), nil
 	}
@@ -112,8 +112,8 @@ func (h *Handler) GetReadyz(ctx context.Context, _ calculateapi.GetReadyzRequest
 }
 
 // kindName maps expr's error kinds to the contract's enum; ok is false for the server's own faults.
-func kindName(k expr.Kind) (kind api.ExpressionProblemKind, ok bool) {
-	switch k {
+func kindName(exprKind expr.Kind) (kind api.ExpressionProblemKind, ok bool) {
+	switch exprKind {
 	case expr.KindSyntax:
 		return api.Syntax, true
 	case expr.KindUnknownName:
@@ -133,17 +133,17 @@ func kindName(k expr.Kind) (kind api.ExpressionProblemKind, ok bool) {
 	return "", false
 }
 
-// codePoints converts expr's byte range to whole code points of s, clamped to s.
-func codePoints(s string, pos, length int) (int32, int32) {
-	pos = min(max(pos, 0), len(s))
-	end := min(max(pos+length, pos), len(s))
-	for pos > 0 && pos < len(s) && !utf8.RuneStart(s[pos]) {
+// codePoints converts expr's byte range to whole code points of str, clamped to str.
+func codePoints(str string, pos, length int) (int32, int32) {
+	pos = min(max(pos, 0), len(str))
+	end := min(max(pos+length, pos), len(str))
+	for pos > 0 && pos < len(str) && !utf8.RuneStart(str[pos]) {
 		pos--
 	}
-	for end < len(s) && !utf8.RuneStart(s[end]) {
+	for end < len(str) && !utf8.RuneStart(str[end]) {
 		end++
 	}
-	p := utf8.RuneCountInString(s[:pos])
-	n := utf8.RuneCountInString(s[pos:end])
-	return int32(p), int32(n) //nolint:gosec // bounded by the 64 KiB body limit
+	points := utf8.RuneCountInString(str[:pos])
+	count := utf8.RuneCountInString(str[pos:end])
+	return int32(points), int32(count) //nolint:gosec // bounded by the 64 KiB body limit
 }

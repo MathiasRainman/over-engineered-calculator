@@ -20,17 +20,17 @@ type defaults struct{}
 func (defaults) Snapshot() *settings.Snapshot { return settings.Defaults() }
 
 // create calls the handler without a database; only requests that fail before the outbox write may use it.
-func create(t *testing.T, body api.CalculationRequest) calculateapi.CreateCalculationResponseObject {
-	t.Helper()
+func create(test *testing.T, body api.CalculationRequest) calculateapi.CreateCalculationResponseObject {
+	test.Helper()
 	ctx := logging.WithRequestID(context.Background(), "req-1")
 	resp, err := NewHandler(nil, defaults{}, nil).CreateCalculation(ctx, calculateapi.CreateCalculationRequestObject{Body: &body})
 	if err != nil {
-		t.Fatalf("CreateCalculation: %v", err)
+		test.Fatalf("CreateCalculation: %v", err)
 	}
 	return resp
 }
 
-func TestHandlerValidation(t *testing.T) {
+func TestHandlerValidation(test *testing.T) {
 	for _, tt := range []struct {
 		body  api.CalculationRequest
 		field string
@@ -39,18 +39,18 @@ func TestHandlerValidation(t *testing.T) {
 		{api.CalculationRequest{Expression: "1", Precision: new(int32(101))}, "precision"},
 		{api.CalculationRequest{Expression: "1", AngleUnit: new(api.AngleUnit("turns"))}, "angle_unit"},
 	} {
-		resp := create(t, tt.body)
+		resp := create(test, tt.body)
 		got, ok := resp.(calculateapi.CreateCalculation400ApplicationProblemPlusJSONResponse)
 		if !ok {
-			t.Fatalf("%+v: response %T, want 400", tt.body, resp)
+			test.Fatalf("%+v: response %T, want 400", tt.body, resp)
 		}
 		if len(got.Errors) != 1 || got.Errors[0].Field != tt.field || got.Status != 400 || got.RequestID != "req-1" {
-			t.Errorf("%+v: problem %+v", tt.body, got)
+			test.Errorf("%+v: problem %+v", tt.body, got)
 		}
 	}
 }
 
-func TestHandlerExpressionProblem(t *testing.T) {
+func TestHandlerExpressionProblem(test *testing.T) {
 	for _, tt := range []struct {
 		input       string
 		kind        api.ExpressionProblemKind
@@ -67,20 +67,20 @@ func TestHandlerExpressionProblem(t *testing.T) {
 		{"é + 1", api.Syntax, 0, 1},
 		{"1 + é", api.Syntax, 4, 1},
 	} {
-		resp := create(t, api.CalculationRequest{Expression: tt.input})
+		resp := create(test, api.CalculationRequest{Expression: tt.input})
 		got, ok := resp.(calculateapi.CreateCalculation422ApplicationProblemPlusJSONResponse)
 		if !ok {
-			t.Fatalf("%.20q: response %T, want 422", tt.input, resp)
+			test.Fatalf("%.20q: response %T, want 422", tt.input, resp)
 		}
 		if got.Kind != string(tt.kind) || got.Position != tt.pos || got.Length != tt.length || got.Status != 422 || got.Detail == "" {
-			t.Errorf("%.20q: got %+v, want %s %d %d", tt.input, got, tt.kind, tt.pos, tt.length)
+			test.Errorf("%.20q: got %+v, want %s %d %d", tt.input, got, tt.kind, tt.pos, tt.length)
 		}
 	}
 }
 
-func TestCodePoints(t *testing.T) {
+func TestCodePoints(test *testing.T) {
 	for _, tt := range []struct {
-		s            string
+		input        string
 		pos, length  int
 		wantP, wantN int32
 	}{
@@ -95,37 +95,37 @@ func TestCodePoints(t *testing.T) {
 		{"a€b", 1, 1, 1, 1},
 		{"a€b", 3, 5, 1, 2},
 	} {
-		p, n := codePoints(tt.s, tt.pos, tt.length)
-		if p != tt.wantP || n != tt.wantN {
-			t.Errorf("codePoints(%.20q, %d, %d) = %d, %d; want %d, %d", tt.s, tt.pos, tt.length, p, n, tt.wantP, tt.wantN)
+		start, count := codePoints(tt.input, tt.pos, tt.length)
+		if start != tt.wantP || count != tt.wantN {
+			test.Errorf("codePoints(%.20q, %d, %d) = %d, %d; want %d, %d", tt.input, tt.pos, tt.length, start, count, tt.wantP, tt.wantN)
 		}
 	}
 }
 
-func TestInvalidOptionsHasNoContractName(t *testing.T) {
+func TestInvalidOptionsHasNoContractName(test *testing.T) {
 	if _, ok := kindName(expr.KindInvalidOptions); ok {
-		t.Error("KindInvalidOptions is the server's fault, not the caller's")
+		test.Error("KindInvalidOptions is the server's fault, not the caller's")
 	}
 }
 
 // Anonymous calculations write no event, so this one needs no database.
-func TestHandlerAnonymousWritesNoEvent(t *testing.T) {
-	resp := create(t, api.CalculationRequest{Expression: "1 + 1"})
+func TestHandlerAnonymousWritesNoEvent(test *testing.T) {
+	resp := create(test, api.CalculationRequest{Expression: "1 + 1"})
 	if got, ok := resp.(calculateapi.CreateCalculation201JSONResponse); !ok || got.Result != "2" {
-		t.Fatalf("response %+v, want 201 with 2", resp)
+		test.Fatalf("response %+v, want 201 with 2", resp)
 	}
 }
 
-func TestHandlerSteps(t *testing.T) {
-	resp := create(t, api.CalculationRequest{Expression: "2*pi", Precision: new(int32(5))})
+func TestHandlerSteps(test *testing.T) {
+	resp := create(test, api.CalculationRequest{Expression: "2*pi", Precision: new(int32(5))})
 	got, ok := resp.(calculateapi.CreateCalculation201JSONResponse)
 	want := []api.CalculationStep{{Text: "pi", Value: "3.1416", Exact: false}, {Text: "2 * pi", Value: "6.2832", Exact: false}}
 	if !ok || !reflect.DeepEqual(got.Steps, want) {
-		t.Fatalf("response %+v, want steps %+v", resp, want)
+		test.Fatalf("response %+v, want steps %+v", resp, want)
 	}
 	// A bare number has no steps, and the body says nothing about them.
-	b, err := json.Marshal(create(t, api.CalculationRequest{Expression: "7"}))
-	if err != nil || strings.Contains(string(b), "steps") {
-		t.Errorf("body %s, %v: want no steps member", b, err)
+	buf, err := json.Marshal(create(test, api.CalculationRequest{Expression: "7"}))
+	if err != nil || strings.Contains(string(buf), "steps") {
+		test.Errorf("body %s, %v: want no steps member", buf, err)
 	}
 }

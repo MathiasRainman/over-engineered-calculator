@@ -37,52 +37,52 @@ type config struct {
 
 // loadConfig reads and validates the configuration; the error lists every problem.
 func loadConfig(lookup func(string) (string, bool)) (config, error) {
-	r := envconfig.New(lookup)
-	c := config{
-		Addr:         r.String("HTTP_ADDR", ":8080"),
-		CalculateURL: r.Required("CALCULATE_URL"),
-		HistoryURL:   r.Required("HISTORY_URL"),
-		GameURL:      r.Required("GAME_URL"),
-		LogLevel:     r.LogLevel("LOG_LEVEL", slog.LevelInfo),
-		Environment:  r.String("ENVIRONMENT", "local"),
-		DatabaseURL:  r.Required("DATABASE_URL"),
-		Auth:         auth.ReadConfig(r),
+	reader := envconfig.New(lookup)
+	cfg := config{
+		Addr:         reader.String("HTTP_ADDR", ":8080"),
+		CalculateURL: reader.Required("CALCULATE_URL"),
+		HistoryURL:   reader.Required("HISTORY_URL"),
+		GameURL:      reader.Required("GAME_URL"),
+		LogLevel:     reader.LogLevel("LOG_LEVEL", slog.LevelInfo),
+		Environment:  reader.String("ENVIRONMENT", "local"),
+		DatabaseURL:  reader.Required("DATABASE_URL"),
+		Auth:         auth.ReadConfig(reader),
 		Session: web.SessionConfig{
-			ClientID:     r.String("OIDC_CLIENT_ID", "calculator-web"),
-			ClientSecret: r.Required("OIDC_CLIENT_SECRET"),
-			PublicURL:    strings.TrimSuffix(r.Required("PUBLIC_URL"), "/"),
+			ClientID:     reader.String("OIDC_CLIENT_ID", "calculator-web"),
+			ClientSecret: reader.Required("OIDC_CLIENT_SECRET"),
+			PublicURL:    strings.TrimSuffix(reader.Required("PUBLIC_URL"), "/"),
 		},
-		ConfigURL:       r.RequiredURL("CONFIG_URL"),
-		PubSubProjectID: r.Required("PUBSUB_PROJECT_ID"),
+		ConfigURL:       reader.RequiredURL("CONFIG_URL"),
+		PubSubProjectID: reader.Required("PUBSUB_PROJECT_ID"),
 	}
-	if c.DatabaseURL != "" {
-		r.Check("DATABASE_URL", postgres.ParseURL(c.DatabaseURL))
+	if cfg.DatabaseURL != "" {
+		reader.Check("DATABASE_URL", postgres.ParseURL(cfg.DatabaseURL))
 	}
-	if c.Session.PublicURL != "" {
-		r.Check("PUBLIC_URL", checkURL(c.Session.PublicURL))
+	if cfg.Session.PublicURL != "" {
+		reader.Check("PUBLIC_URL", checkURL(cfg.Session.PublicURL))
 	}
-	if key := r.Required("SESSION_KEY"); key != "" {
-		k, err := base64.StdEncoding.DecodeString(key)
-		if err != nil || len(k) != 32 {
-			r.Check("SESSION_KEY", errors.New("must be 32 bytes in base64, as from openssl rand -base64 32"))
+	if key := reader.Required("SESSION_KEY"); key != "" {
+		raw, err := base64.StdEncoding.DecodeString(key)
+		if err != nil || len(raw) != 32 {
+			reader.Check("SESSION_KEY", errors.New("must be 32 bytes in base64, as from openssl rand -base64 32"))
 		}
-		c.Session.Key = k
+		cfg.Session.Key = raw
 	}
-	if c.CalculateURL != "" {
-		r.Check("CALCULATE_URL", checkURL(c.CalculateURL))
+	if cfg.CalculateURL != "" {
+		reader.Check("CALCULATE_URL", checkURL(cfg.CalculateURL))
 	}
-	if c.HistoryURL != "" {
-		r.Check("HISTORY_URL", checkURL(c.HistoryURL))
+	if cfg.HistoryURL != "" {
+		reader.Check("HISTORY_URL", checkURL(cfg.HistoryURL))
 	}
-	if c.GameURL != "" {
-		r.Check("GAME_URL", checkURL(c.GameURL))
+	if cfg.GameURL != "" {
+		reader.Check("GAME_URL", checkURL(cfg.GameURL))
 	}
-	return c, r.Err()
+	return cfg, reader.Err()
 }
 
-func checkURL(s string) error {
-	u, err := url.Parse(s)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+func checkURL(str string) error {
+	parsed, err := url.Parse(str)
+	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
 		return errors.New("must be an http or https URL")
 	}
 	return nil
