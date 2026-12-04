@@ -109,6 +109,12 @@ tool golangci-lint run
 step "openapi lint"
 (cd tools && go run ./speclint ../api/openapi.yaml ../api/calculateapi/openapi.yaml ../api/historyapi/openapi.yaml ../api/gameapi/openapi.yaml ../api/configapi/openapi.yaml ../api/deadletterapi/openapi.yaml)
 
+step "dashboards and alert rules parse and use registered metrics"
+# The services list their own series; obscheck reads every dashboard and rule
+# file in deploy/observability against that list (ADR 0012).
+go run ./internal/platform/telemetry/series >"$tmp/series"
+(cd tools && go run ./obscheck "$tmp/series" ../deploy/observability/dashboards ../deploy/observability/alerts)
+
 step "go test -race"
 # CI is set by GitHub Actions. Tests that need Postgres skip without Docker;
 # the count is reported at the end and is a failure when CI is set.
@@ -123,6 +129,14 @@ if [ "$rc" -ne 0 ]; then
 	exit 1
 fi
 grep -E '^(ok|\?|FAIL)[[:space:]]' "$tmp/test.log" || true
+# ADR 0012: one trace through the services, and the trace id in the logs.
+# Each must have run (a skip is counted and fails in CI, below).
+for name in TestOneTraceFollowsACalculation TestTraceFieldsInsideSpan; do
+	if ! grep -q -E "^[[:space:]]*--- (PASS|SKIP): $name " "$tmp/test.log"; then
+		printf 'check: %s did not run\n' "$name" >&2
+		exit 1
+	fi
+done
 skipped=$(grep -c -E '^[[:space:]]*--- SKIP:' "$tmp/test.log" || true)
 grep -E '^[[:space:]]*--- SKIP:' "$tmp/test.log" >"$tmp/skips" || true
 

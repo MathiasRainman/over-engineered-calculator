@@ -1,0 +1,16 @@
+# Added to the collector of the local stack: it reads the containers' log
+# files and sends the lines to Loki through the pipeline the image has
+# (ADR 0012). The services keep writing JSON to stdout; nothing in the code
+# ships logs.
+receivers:
+  filelog:
+    include: [/var/lib/docker/containers/*/*-json.log]
+    operators:
+      - type: container
+
+service:
+  pipelines:
+    logs:
+      receivers: [otlp, filelog]
+      processors: [batch]
+      exporters: [otlp_http/logs]
