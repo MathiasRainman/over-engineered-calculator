@@ -30,11 +30,6 @@ resource "random_password" "keycloak_admin" {
   special = false
 }
 
-resource "random_password" "demo_user" {
-  length  = 16
-  special = false
-}
-
 locals {
   secret_values = merge(
     {
@@ -42,7 +37,7 @@ locals {
       "gateway-session-key"     = random_bytes.session_key.base64
       "oidc-client-secret"      = random_password.oidc_client_secret.result
       "keycloak-admin-password" = random_password.keycloak_admin.result
-      "keycloak-demo-password"  = random_password.demo_user.result
+      "keycloak-demo-password"  = var.demo_password
     },
     { for role in local.database_roles : "database-password-${role}" => random_password.database[role].result },
   )
@@ -134,6 +129,6 @@ resource "kubernetes_secret_v1" "keycloak_setup" {
     KEYCLOAK_ADMIN_USERNAME = "admin"
     KEYCLOAK_ADMIN_PASSWORD = random_password.keycloak_admin.result
     OIDC_CLIENT_SECRET      = random_password.oidc_client_secret.result
-    DEMO_PASSWORD           = random_password.demo_user.result
+    DEMO_PASSWORD           = var.demo_password
   }
 }
