@@ -1,0 +1,3 @@
+go test fuzz v1
+string("Log10(1E3)")
+bool(false)
