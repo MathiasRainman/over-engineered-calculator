@@ -1,0 +1,146 @@
+openapi: 3.0.3
+info:
+  title: over-engineered-calculator calculate service
+  version: 0.1.0
+  description: |
+    The internal contract of the `calculate` service, called by the gateway.
+    It uses the public contract's path, bodies and problems, so the gateway
+    passes 4xx problems through unchanged. The schemas are those of the
+    public contract (`../openapi.yaml`), referenced rather than copied.
+servers:
+  - url: /
+tags:
+  - name: calculations
+    description: Evaluate expressions.
+  - name: health
+    description: Liveness and readiness probes.
+paths:
+  /v1/calculations:
+    post:
+      operationId: createCalculation
+      tags: [calculations]
+      security:
+        - {}
+        - bearer: []
+      summary: Evaluate an expression and store its event in the outbox
+      description: |
+        Evaluates the expression. With a token, it stores a
+        `CalculationPerformed` event carrying the token's user in the outbox
+        in one transaction, then answers; the calculation reaches that user's
+        history a moment later. Without a token it stores nothing.
+
+        The body is checked as strictly as by the public contract: another
+        media type is a 415; unknown members, trailing data or a missing
+        `expression` is a 400.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '../openapi.yaml#/components/schemas/CalculationRequest'
+      responses:
+        '201':
+          description: The calculation.
+          content:
+            application/json:
+              schema:
+                $ref: '../openapi.yaml#/components/schemas/Calculation'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          description: The expression cannot be evaluated.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi.yaml#/components/schemas/ExpressionProblem'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /healthz:
+    get:
+      operationId: getHealthz
+      tags: [health]
+      security: []
+      summary: Liveness; the process is running
+      responses:
+        '200':
+          description: Alive.
+          content:
+            application/json:
+              schema:
+                $ref: '../openapi.yaml#/components/schemas/Health'
+  /readyz:
+    get:
+      operationId: getReadyz
+      tags: [health]
+      security: []
+      summary: Readiness; Postgres answers
+      responses:
+        '200':
+          description: Ready to serve.
+          content:
+            application/json:
+              schema:
+                $ref: '../openapi.yaml#/components/schemas/Health'
+        '503':
+          description: Not ready; Postgres does not answer.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi.yaml#/components/schemas/Problem'
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: An access token of the issuer, with the audience `calculator-api`.
+  responses:
+    Unauthorized:
+      description: The token is not valid, or login is needed and there is none.
+      headers:
+        WWW-Authenticate:
+          description: The `Bearer` challenge.
+          schema:
+            type: string
+      content:
+        application/problem+json:
+          schema:
+            $ref: '../openapi.yaml#/components/schemas/Problem'
+    ValidationError:
+      description: The request does not match this contract.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '../openapi.yaml#/components/schemas/ValidationProblem'
+    TooLarge:
+      description: The request body is larger than 64 KiB.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '../openapi.yaml#/components/schemas/Problem'
+    UnsupportedMediaType:
+      description: The request body is not `application/json`.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '../openapi.yaml#/components/schemas/Problem'
+    InternalError:
+      description: The service failed; no event was stored.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '../openapi.yaml#/components/schemas/Problem'
+    Unavailable:
+      description: The request did not finish within the service's time limit.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '../openapi.yaml#/components/schemas/Problem'

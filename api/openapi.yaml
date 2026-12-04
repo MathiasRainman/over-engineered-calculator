@@ -1,0 +1,841 @@
+openapi: 3.0.3
+info:
+  title: over-engineered-calculator
+  version: 0.1.0
+  description: |
+    A calculator with history. Expressions are evaluated in decimal arithmetic
+    (34 significant digits by default) and every result is returned as a
+    decimal string, never as a JSON number.
+
+    Errors are problem details (RFC 9457) with the media type
+    `application/problem+json`. An expression that cannot be evaluated is a
+    422 response whose `kind`, `position` and `length` point at the fault.
+
+    The history is eventually consistent: a calculation is recorded shortly
+    after the POST that created it answers, so a read right after may not
+    show it yet.
+
+    Calculating is open to anyone. The history needs login: send an access
+    token of the issuer as `Authorization: Bearer <token>`. A token that is
+    not valid is a 401 on every route; a missing one only where login is
+    needed. Each user sees and clears only their own history.
+
+    The idle game "Carry the One" keeps its score on the server for
+    logged-in players (ADR 0008). Every game route needs login. Game amounts
+    are `Amount` objects, a mantissa and a power of ten with their display
+    text, never plain JSON numbers to compute with.
+servers:
+  - url: /
+tags:
+  - name: calculations
+    description: Evaluate expressions and read the history.
+  - name: game
+    description: The idle game's state, purchases and leaderboard.
+  - name: health
+    description: Liveness and readiness probes.
+paths:
+  /v1/calculations:
+    post:
+      operationId: createCalculation
+      tags: [calculations]
+      security:
+        - {}
+        - bearer: []
+      summary: Evaluate an expression and record it in the history
+      description: |
+        Evaluates the expression and answers at once. With a token, the
+        calculation is recorded in the caller's history shortly after, so a
+        GET of its `Location` or a list right after the 201 may not show it
+        yet. Without one, nothing is recorded and there is no `Location`.
+
+        Grammar: numbers such as `1.5e10`, `+ - * / ^`, unary signs, postfix
+        `!` and `%`, parentheses, the constants `pi` and `e`, and the
+        functions `sqrt exp ln log10 log abs sin cos tan asin acos atan
+        pow(x, y) root(x, n)`. There is no implicit multiplication.
+
+        The body must be sent as `application/json` and hold one JSON object
+        with no members other than those below; anything else is a 400, or a
+        415 for another media type.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CalculationRequest'
+            examples:
+              simple:
+                value:
+                  expression: 0.1 + 0.2
+              degrees:
+                value:
+                  expression: sin(30)
+                  angle_unit: degrees
+              precision:
+                value:
+                  expression: sqrt(2)
+                  precision: 10
+      responses:
+        '201':
+          description: The calculation.
+          headers:
+            Location:
+              description: |
+                URL the calculation can be read at once it is recorded; only
+                when the request carried a token.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Calculation'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          description: The expression cannot be evaluated.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ExpressionProblem'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+    get:
+      operationId: listCalculations
+      tags: [calculations]
+      security:
+        - bearer: []
+      summary: List the history, newest first
+      description: |
+        Returns at most `limit` calculations, newest first. When more exist,
+        `next_cursor` is set; pass it as `cursor` to get the next page. A
+        cursor is opaque. Calculations stored after the first page was read
+        do not appear on later pages.
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          description: Page size.
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: cursor
+          in: query
+          required: false
+          description: The `next_cursor` of the previous page.
+          schema:
+            type: string
+            maxLength: 200
+      responses:
+        '200':
+          description: One page of the history.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CalculationPage'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+    delete:
+      operationId: clearCalculations
+      tags: [calculations]
+      security:
+        - bearer: []
+      summary: Clear the history
+      responses:
+        '204':
+          description: The history is empty.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /v1/calculations/{id}:
+    get:
+      operationId: getCalculation
+      tags: [calculations]
+      security:
+        - bearer: []
+      summary: Get one calculation from the history
+      description: |
+        A 404 for the `id` of a calculation just created may mean it is not
+        recorded yet; retry shortly.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The `id` of a calculation.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The calculation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Calculation'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /v1/game:
+    get:
+      operationId: getGame
+      tags: [game]
+      security:
+        - bearer: []
+      summary: The caller's game, settled to now
+      description: |
+        Settles the production since the last settle first. Production is
+        full rate for 60 s after the player's last press, purchase or
+        refactor, half rate beyond, and stops 8 hours after it; reading the
+        game does not count as playing. A player who has never played gets a
+        new game.
+      responses:
+        '200':
+          description: The game.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GameState'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /v1/game/presses:
+    post:
+      operationId: pressEquals
+      tags: [game]
+      security:
+        - bearer: []
+      summary: Record a batch of presses of "="
+      description: |
+        At most 20 presses a second are accepted, counted from the previous
+        batch and from at most 10 s back; the rest are dropped. Each accepted
+        press pays the current press yield. The body is checked as strictly
+        as that of `createCalculation`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PressRequest'
+      responses:
+        '200':
+          description: How many presses counted, and the game after them.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PressResult'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /v1/game/purchases:
+    post:
+      operationId: buyItem
+      tags: [game]
+      security:
+        - bearer: []
+      summary: Buy an operator or an upgrade
+      description: |
+        Settles, checks the price against the balance and buys, in one
+        transaction. A 409 when the balance is short, or the upgrade is not
+        unlocked yet or already bought.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PurchaseRequest'
+      responses:
+        '200':
+          description: The game after the purchase.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GameState'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /v1/game/refactor:
+    post:
+      operationId: refactorGame
+      tags: [game]
+      security:
+        - bearer: []
+      summary: Refactor; reset the run for a permanent production multiplier
+      description: |
+        Needs `refactor.ready`: the digits produced in this run reach
+        `refactor.threshold`. Resets the balance, the operators, the upgrades
+        and the run's production, and doubles the multiplier, in one
+        transaction. Lifetime production, presses, calculations and
+        achievements stay. A 409 when not ready.
+      responses:
+        '200':
+          description: The game after the refactor.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GameState'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /v1/game/leaderboard:
+    get:
+      operationId: getLeaderboard
+      tags: [game]
+      security:
+        - bearer: []
+      summary: The players who produced the most digits
+      description: |
+        Ranked by digits produced over all runs. Shows the username only;
+        players appear once they have opened their game while logged in.
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          description: Number of entries.
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            maximum: 100
+            default: 10
+      responses:
+        '200':
+          description: The leaderboard, best first.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Leaderboard'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /healthz:
+    get:
+      operationId: getHealthz
+      tags: [health]
+      security: []
+      summary: Liveness; the process is running
+      responses:
+        '200':
+          description: Alive.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+  /readyz:
+    get:
+      operationId: getReadyz
+      tags: [health]
+      security: []
+      summary: Readiness; the services and database behind the API are ready
+      responses:
+        '200':
+          description: Ready to serve.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+        '503':
+          description: Not ready; the calculate, history or game service, or the gateway database, is not ready.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: An access token of the issuer, with the audience `calculator-api`.
+  responses:
+    Unauthorized:
+      description: The token is not valid, or login is needed and there is none.
+      headers:
+        WWW-Authenticate:
+          description: The `Bearer` challenge.
+          schema:
+            type: string
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    ValidationError:
+      description: The request does not match this contract.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ValidationProblem'
+    TooLarge:
+      description: The request body is larger than 64 KiB.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    NotFound:
+      description: No such resource.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    InternalError:
+      description: The server failed; the cause is logged, not returned.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    UnsupportedMediaType:
+      description: The request body is not `application/json`.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Conflict:
+      description: Not possible in the game's current state.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Unavailable:
+      description: |
+        A service or database behind the API could not be reached in time. A
+        POST or DELETE may still have taken effect.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+  schemas:
+    AngleUnit:
+      type: string
+      enum: [radians, degrees]
+      description: Unit of trigonometric arguments and of inverse results.
+    CalculationRequest:
+      type: object
+      required: [expression]
+      additionalProperties: false
+      properties:
+        expression:
+          type: string
+          description: |
+            The expression, at most 1024 bytes of UTF-8. An empty string is
+            a 422 syntax problem; leaving the member out is a 400.
+          example: 2 * (3 + 4)^2
+        angle_unit:
+          $ref: '#/components/schemas/AngleUnit'
+        precision:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 100
+          default: 34
+          description: Significant digits of the result. Intermediate values carry 10 more.
+    Calculation:
+      type: object
+      required: [id, expression, canonical, result, exact, angle_unit, precision, created_at]
+      properties:
+        id:
+          type: string
+          description: Opaque identifier.
+          example: 019ad9c4-5f0e-7b3a-9c41-0d2e6f1a8b77
+        expression:
+          type: string
+          description: The expression as submitted.
+          example: 2*(3+4)^2
+        canonical:
+          type: string
+          description: The expression in canonical form; it evaluates to the same result.
+          example: 2 * (3 + 4)^2
+        result:
+          type: string
+          description: |
+            The value as a decimal string, either plain (`1234.5`) or in
+            scientific notation (`1.5e30`). It is valid input to the calculator.
+          example: '98'
+        exact:
+          type: boolean
+          description: False when any step rounded, for example `1/3` or `sqrt(2)`.
+        angle_unit:
+          $ref: '#/components/schemas/AngleUnit'
+        precision:
+          type: integer
+          format: int32
+          example: 34
+        created_at:
+          type: string
+          format: date-time
+        steps:
+          type: array
+          x-go-type-skip-optional-pointer: true
+          maxItems: 32
+          description: |
+            How the result came about: each operation, function call,
+            constant and sign, innermost first, in the order evaluated; the
+            last is the whole expression. Number literals, signed or not,
+            are not steps. Absent when there are none,
+            when there are more than 32, and for calculations stored before
+            steps were recorded.
+          items:
+            $ref: '#/components/schemas/CalculationStep'
+    CalculationStep:
+      type: object
+      required: [text, value, exact]
+      properties:
+        text:
+          type: string
+          description: The sub-expression in canonical form.
+          example: 3 + 4
+        value:
+          type: string
+          description: |
+            Its value rounded to the calculation's precision, formatted as
+            `result` is.
+          example: '7'
+        exact:
+          type: boolean
+          description: |
+            False when `value` is rounded, so differs from the true value of
+            the sub-expression.
+    CalculationPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Calculation'
+        next_cursor:
+          type: string
+          description: Present when more calculations exist.
+    Amount:
+      type: object
+      description: |
+        A game amount, `mantissa` times ten to the `exponent`, computed by
+        `magnitude` to about 15 significant digits. The mantissa is 1 to under
+        10 by absolute value, or 0 with exponent 0. `display` is magnitude's
+        suffix style with 3 places. Show it; never compute with the parts.
+      required: [mantissa, exponent, display]
+      properties:
+        mantissa:
+          type: number
+          format: double
+          example: 1.5
+        exponent:
+          type: integer
+          format: int32
+          example: 3
+        display:
+          type: string
+          example: 1.500K
+    GameState:
+      type: object
+      description: A player's game, settled to `settled_at`.
+      required: [balance, produced, total_produced, rate, rate_now, presence, press_yield, multiplier, refactors, presses, calculations, operators, upgrades, achievements, refactor, settled_at]
+      properties:
+        balance:
+          $ref: '#/components/schemas/Amount'
+        produced:
+          $ref: '#/components/schemas/Amount'
+        total_produced:
+          $ref: '#/components/schemas/Amount'
+        rate:
+          $ref: '#/components/schemas/Amount'
+        rate_now:
+          $ref: '#/components/schemas/Amount'
+        presence:
+          type: string
+          enum: [active, idle, away]
+          description: |
+            `rate_now` is `rate` after this rule. `active` pays `rate` (60 s after the last press, purchase or
+            refactor), `idle` half of it, `away` nothing (from 8 hours after).
+        press_yield:
+          $ref: '#/components/schemas/Amount'
+        multiplier:
+          $ref: '#/components/schemas/Amount'
+        refactors:
+          type: integer
+          format: int64
+        presses:
+          type: integer
+          format: int64
+        calculations:
+          type: integer
+          format: int64
+        operators:
+          type: array
+          description: Every operator, in shop order.
+          items:
+            $ref: '#/components/schemas/GameOperator'
+        upgrades:
+          type: array
+          description: Every upgrade, in shop order.
+          items:
+            $ref: '#/components/schemas/GameUpgrade'
+        achievements:
+          type: array
+          description: The achievements earned, oldest first.
+          items:
+            $ref: '#/components/schemas/GameAchievement'
+        refactor:
+          $ref: '#/components/schemas/GameRefactor'
+        settled_at:
+          type: string
+          format: date-time
+    GameOperator:
+      type: object
+      required: [id, owned, price, rate_each, rate, discovered, discover_at, affordable]
+      properties:
+        id:
+          type: string
+          enum: [add, mul, pow, fac, relay, topic, svc, adr]
+        owned:
+          type: integer
+          format: int32
+        price:
+          $ref: '#/components/schemas/Amount'
+        rate_each:
+          $ref: '#/components/schemas/Amount'
+        rate:
+          $ref: '#/components/schemas/Amount'
+        discovered:
+          type: boolean
+          description: Shown in the shop; it can be bought only then.
+        discover_at:
+          $ref: '#/components/schemas/Amount'
+        affordable:
+          type: boolean
+    GameUpgrade:
+      type: object
+      required: [id, price, state, affordable]
+      properties:
+        id:
+          type: string
+          enum: [carry, exact, contract, prec, rassoc, bignum, skip, idem]
+        price:
+          $ref: '#/components/schemas/Amount'
+        state:
+          type: string
+          enum: [locked, available, owned]
+        affordable:
+          type: boolean
+    GameAchievement:
+      type: object
+      required: [id, title, earned_at]
+      properties:
+        id:
+          type: string
+          example: first_calculation
+        title:
+          type: string
+          example: Hello, world
+        earned_at:
+          type: string
+          format: date-time
+    GameRefactor:
+      type: object
+      required: [ready, threshold, next_multiplier]
+      properties:
+        ready:
+          type: boolean
+        threshold:
+          $ref: '#/components/schemas/Amount'
+        next_multiplier:
+          $ref: '#/components/schemas/Amount'
+    PressRequest:
+      type: object
+      required: [count]
+      additionalProperties: false
+      properties:
+        count:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 1000
+          description: Presses since the previous batch.
+    PressResult:
+      type: object
+      required: [accepted, game]
+      properties:
+        accepted:
+          type: integer
+          format: int32
+          description: The presses that counted.
+        game:
+          $ref: '#/components/schemas/GameState'
+    PurchaseRequest:
+      type: object
+      required: [kind, id]
+      additionalProperties: false
+      properties:
+        kind:
+          type: string
+          enum: [operator, upgrade]
+        id:
+          type: string
+          description: An operator or upgrade id of `GameState`.
+          example: add
+    Leaderboard:
+      type: object
+      required: [entries]
+      properties:
+        entries:
+          type: array
+          items:
+            $ref: '#/components/schemas/LeaderboardEntry'
+    LeaderboardEntry:
+      type: object
+      required: [rank, username, total_produced]
+      properties:
+        rank:
+          type: integer
+          format: int32
+          example: 1
+        username:
+          type: string
+          example: demo
+        total_produced:
+          $ref: '#/components/schemas/Amount'
+    Health:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          example: ok
+    Problem:
+      type: object
+      description: Problem details as defined by RFC 9457.
+      # The problem schemas are Go types of internal/platform/problem, so
+      # bodies written by middleware and by operations serialize alike.
+      x-go-type: problem.Problem
+      x-go-type-import:
+        path: github.com/MathiasRainman/over-engineered-calculator/internal/platform/problem
+      required: [type, title, status]
+      properties:
+        type:
+          type: string
+          description: |
+            `about:blank` for plain HTTP errors, otherwise one of
+            `urn:problem:calculator:expression` and
+            `urn:problem:calculator:validation`.
+          example: about:blank
+        title:
+          type: string
+          example: Not Found
+        status:
+          type: integer
+          format: int32
+          example: 404
+        detail:
+          type: string
+        instance:
+          type: string
+          description: The request path.
+        request_id:
+          type: string
+          description: The `X-Request-Id` of the request, also found in the server log.
+    ExpressionProblem:
+      x-go-type: problem.ExpressionProblem
+      x-go-type-import:
+        path: github.com/MathiasRainman/over-engineered-calculator/internal/platform/problem
+      allOf:
+        - $ref: '#/components/schemas/Problem'
+        - type: object
+          required: [kind, position, length]
+          properties:
+            kind:
+              $ref: '#/components/schemas/ExpressionProblemKind'
+            position:
+              type: integer
+              format: int32
+              description: |
+                Index of the first character of the fault in `expression`,
+                counted in Unicode code points from 0.
+              example: 1
+            length:
+              type: integer
+              format: int32
+              description: Number of code points the fault covers; 0 when it concerns the whole input.
+              example: 2
+    ExpressionProblemKind:
+      type: string
+      enum: [syntax, unknown_name, argument_count, division_by_zero, domain, limit, overflow]
+    ValidationProblem:
+      x-go-type: problem.ValidationProblem
+      x-go-type-import:
+        path: github.com/MathiasRainman/over-engineered-calculator/internal/platform/problem
+      allOf:
+        - $ref: '#/components/schemas/Problem'
+        - type: object
+          required: [errors]
+          properties:
+            errors:
+              type: array
+              items:
+                $ref: '#/components/schemas/FieldError'
+    FieldError:
+      type: object
+      x-go-type: problem.FieldError
+      x-go-type-import:
+        path: github.com/MathiasRainman/over-engineered-calculator/internal/platform/problem
+      required: [field, detail]
+      properties:
+        field:
+          type: string
+          description: The field, query parameter or `body` that is wrong.
+          example: precision
+        detail:
+          type: string
+          example: must be between 1 and 100

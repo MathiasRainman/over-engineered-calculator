@@ -1,0 +1,185 @@
+openapi: 3.0.3
+info:
+  title: over-engineered-calculator history service
+  version: 0.1.0
+  description: |
+    The internal contract of the `history` service, called by the gateway.
+    It uses the public contract's paths, parameters, bodies and problems, so
+    the gateway passes 4xx problems through unchanged. The schemas are those
+    of the public contract (`../openapi.yaml`), referenced rather than
+    copied.
+
+    Every calculations operation needs a token and sees only the history of
+    the token's user; another user's calculation is a 404.
+servers:
+  - url: /
+tags:
+  - name: calculations
+    description: Read and clear the history.
+  - name: health
+    description: Liveness and readiness probes.
+paths:
+  /v1/calculations:
+    get:
+      operationId: listCalculations
+      tags: [calculations]
+      security:
+        - bearer: []
+      summary: List the history, newest first
+      description: |
+        Returns at most `limit` calculations, newest first, ordered by
+        calculation time. When more exist, `next_cursor` is set; pass it as
+        `cursor` to get the next page. A cursor is opaque.
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          description: Page size.
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: cursor
+          in: query
+          required: false
+          description: The `next_cursor` of the previous page.
+          schema:
+            type: string
+            maxLength: 200
+      responses:
+        '200':
+          description: One page of the history.
+          content:
+            application/json:
+              schema:
+                $ref: '../openapi.yaml#/components/schemas/CalculationPage'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+    delete:
+      operationId: clearCalculations
+      tags: [calculations]
+      security:
+        - bearer: []
+      summary: Clear the stored history
+      description: |
+        Deletes the caller's entries that have arrived. Processed event ids stay, so a
+        redelivered event never brings a cleared entry back.
+      responses:
+        '204':
+          description: The stored history is empty.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /v1/calculations/{id}:
+    get:
+      operationId: getCalculation
+      tags: [calculations]
+      security:
+        - bearer: []
+      summary: Get one calculation from the history
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The `id` of a calculation.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The calculation.
+          content:
+            application/json:
+              schema:
+                $ref: '../openapi.yaml#/components/schemas/Calculation'
+        '404':
+          description: No such calculation, or it is not recorded yet.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi.yaml#/components/schemas/Problem'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /healthz:
+    get:
+      operationId: getHealthz
+      tags: [health]
+      security: []
+      summary: Liveness; the process is running
+      responses:
+        '200':
+          description: Alive.
+          content:
+            application/json:
+              schema:
+                $ref: '../openapi.yaml#/components/schemas/Health'
+  /readyz:
+    get:
+      operationId: getReadyz
+      tags: [health]
+      security: []
+      summary: Readiness; Postgres answers
+      responses:
+        '200':
+          description: Ready to serve.
+          content:
+            application/json:
+              schema:
+                $ref: '../openapi.yaml#/components/schemas/Health'
+        '503':
+          description: Not ready; Postgres does not answer or the consumer is not running.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi.yaml#/components/schemas/Problem'
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: An access token of the issuer, with the audience `calculator-api`.
+  responses:
+    Unauthorized:
+      description: The token is not valid, or login is needed and there is none.
+      headers:
+        WWW-Authenticate:
+          description: The `Bearer` challenge.
+          schema:
+            type: string
+      content:
+        application/problem+json:
+          schema:
+            $ref: '../openapi.yaml#/components/schemas/Problem'
+    ValidationError:
+      description: The request does not match this contract.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '../openapi.yaml#/components/schemas/ValidationProblem'
+    InternalError:
+      description: The service failed.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '../openapi.yaml#/components/schemas/Problem'
+    Unavailable:
+      description: The request did not finish within the service's time limit.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '../openapi.yaml#/components/schemas/Problem'
