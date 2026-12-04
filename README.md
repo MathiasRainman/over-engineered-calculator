@@ -1,59 +1,61 @@
 # over-engineered-calculator
 
-A calculator with history, written in Go as six services: `gateway`,
-`calculate`, `history`, `config`, which holds the runtime settings,
-`game`, which keeps the idle game's score, and `deadletter`, which keeps the
-messages no consumer could handle. It is built larger than the problem needs, to show
-clear service boundaries, contracts, events, tests and decision records.
+A calculator with history, written in Go as six services. It is built larger
+than the problem needs, to show clear service boundaries, contracts, events,
+tests and decision records. The arithmetic is exact decimal, and a calculation
+is kept in a history that fills in through events.
 
 ## Run
 
-From the repository root:
+You need Docker with Compose. From the repository root:
 
 ```sh
 docker compose up --build
 ```
 
-Then open <http://127.0.0.1:8080/> for the web page (its idle game is at
-`/game`; logged in, the `game` service keeps it and real calculations pay
-into it), or
+Then open <http://127.0.0.1:8080/> for the web page, or
 <http://127.0.0.1:8080/docs/> for the API in Swagger UI. Both work offline.
-Calculating needs no login; the history does. Log in on the page as `demo` /
-`demo`, or sign up (sign-ups are kept across restarts). `demo` also has the
-realm role `config-writer`, so it sees the runtime settings page at
-`/settings` (the calculator's limits, the game's decimal places and its
-timings, the log level); a user who signs up does not. Keycloak, which handles login, runs on <http://localhost:8180/>. The ports
-are published on 127.0.0.1 only, so other machines cannot reach them. The
-passwords in `compose.yaml` are written in the open and are for this local demo
-only.
+Calculating needs no login; the history does. Keycloak, which handles login,
+is on <http://localhost:8180/>.
 
-## The brief
+| Login | Password | Can |
+| --- | --- | --- |
+| `demo` | `demo` | Keep history and play the server game. Has the realm roles `config-writer` (the `/settings` page) and `deadletter-operator` (the dead-letter API). |
+| Sign up on the page | your own | Keep history and play the server game. Sign-ups survive a restart. |
 
-| Must-have | Where |
+The ports are published on 127.0.0.1 only: `8080` gateway, `8081` config,
+`8082` deadletter, `8180` Keycloak. The passwords in `compose.yaml` are written
+in the open and are for this local demo only.
+
+## What to look at
+
+| Where | What |
 | --- | --- |
-| A calculator with history | `POST /v1/calculations` evaluates; `GET` and `DELETE /v1/calculations` read and clear the history. |
-| Clear separation of logic | Six services with their own contracts and schemas; the arithmetic is a pure package, `internal/expr`. See [architecture](docs/architecture.md). |
-| All logic covered by unit tests | [Tests](#tests). |
-| A REST interface that runs with one command | `docker compose up --build`. |
-| The API documented and easy to test | `api/openapi.yaml`, Swagger UI at `/docs/`, the [example](#api-example) below, `scripts/smoke.sh`. |
-| Public source with a README | This file. |
-| A note on Go experience | [Go experience](#go-experience). |
-
-Optional parts:
-
-| Part | Status |
-| --- | --- |
-| Microservices joined by Pub/Sub | built |
-| A web page (server-rendered, htmx) | built |
-| CI running the full gate | built |
-| Login (Keycloak) | built |
-| Runtime settings (`config` service) | built |
-| Idle game kept on the server (`game` service, [ADR 0008](docs/adr/0008-a-game-service-that-keeps-the-score.md)) | built |
-| Dead letters stored, listed and replayed (`deadletter` service, [ADR 0011](docs/adr/0011-a-dead-letter-service-for-messages-that-cannot-be-consumed.md)) | built; metrics, alerts and a page planned |
-| Cloud deploy and telemetry | planned |
+| `/` | The calculator: keypad, radians or degrees, precision, a "How" block with the steps, and the newest 20 history entries (when logged in). |
+| `/docs/` | Swagger UI for `api/openapi.yaml`. See also the [API example](#api-example) and [`postman/`](postman/). |
+| `/game` | An idle game. Logged out it runs in the browser; logged in, the `game` service keeps it and real calculations pay into it. |
+| `/settings` | Runtime settings (calculator limits, the game's decimal places and timings, the log level). Only for `demo`. |
+| `127.0.0.1:8082/v1/dead-letters` | Messages that history or game gave up on, with `POST /v1/dead-letters/{id}/replay`. REST on `deadletter` only, with `demo`'s token from `scripts/token.sh`. |
 
 History is eventually consistent: a calculation answers at once and appears in
 the history a moment later. [Why, and what that means](docs/architecture.md#eventual-consistency).
+
+## Architecture in brief
+
+| Service | Does |
+| --- | --- |
+| `gateway` | Public API, Swagger UI, the web page and sessions. |
+| `calculate` | Evaluates expressions with the pure package `internal/expr` and publishes an event. |
+| `history` | Consumes the events; lists, gets and clears entries. |
+| `game` | Keeps the idle game's score. Runs [`magnitude/`](magnitude/README.md) as WebAssembly. |
+| `config` | Holds the runtime settings and publishes changes. |
+| `deadletter` | Stores messages no consumer could handle and replays one on request. |
+
+Each service has its own contract (`api/`), its own Postgres schema and no
+imports from another service. Events go through an outbox and Pub/Sub. Read
+[architecture](docs/architecture.md) first, then the
+[decision records](docs/adr/README.md) for the reasons and the
+[diagrams](docs/diagrams/README.md).
 
 ## Expressions
 
@@ -124,8 +126,8 @@ A Postman collection with every route is in [`postman/`](postman/).
 ## Tests
 
 ```sh
-go test ./...        # all tests
 scripts/check.sh     # the gate; CI runs the same script
+scripts/smoke.sh     # a running system, from outside, with curl
 ```
 
 - Unit tests cover the calculator core (table, property, fuzz, and reference
@@ -135,31 +137,33 @@ scripts/check.sh     # the gate; CI runs the same script
   acceptance tests run against a real Postgres: the one in `TEST_DATABASE_URL`, or a
   container if Docker is running. With neither, they are skipped
   ([ADR 0006](docs/adr/0006-tests-against-a-real-postgres.md)).
-- `scripts/smoke.sh` checks a running system from outside with curl, as
-  anonymous and as the demo user.
+- `scripts/smoke.sh` needs the stack up. It runs as anonymous and as the demo
+  user, changes two settings and puts them back, and sends one undecodable
+  message to check that it reaches the dead letters.
 
 The gate runs gofmt, `go vet`, golangci-lint, govulncheck and the tests with
 the race detector and without the test cache. It checks that generated code is
 up to date, builds `magnitude` as WebAssembly for `game`, lints every OpenAPI
 contract, checks that the two copies of the Invariants list match, and runs
-actionlint. For `magnitude/` it runs `cargo fmt`, `clippy` and `test`. In CI, a
-skipped test fails the gate.
+actionlint. For `magnitude/` it runs `cargo fmt`, `clippy` and `test`. In CI
+(`.github/workflows/check.yml`), a skipped test fails the gate.
 
-CI (`.github/workflows/check.yml`) keeps three things between runs: the Go
-modules and build output, which include the linters built from `tools/`;
-golangci-lint's results; and the Rust crates with their build output. It pulls the two test images in the background while the
-linters run. The caches only save time: a run with empty caches does the same
-checks.
+A plain `go test ./...` needs `scripts/wasm.sh` run once first. Prerequisites
+and every command: [getting started](docs/handbook/getting-started.md).
 
-Prerequisites and every command: [getting started](docs/handbook/getting-started.md).
+## Not done
 
-## `magnitude/`
+- Kubernetes manifests. `deploy/k8s` does not exist yet.
+- No `tofu apply` has been run. `deploy/tofu` holds the Google Cloud
+  resources ([ADR 0009](docs/adr/0009-deploy-to-gke-autopilot-with-opentofu.md));
+  its README says which timings are estimates.
+- Telemetry ([ADR 0012](docs/adr/0012-opentelemetry-in-every-service-with-dashboards-from-the-repo.md)),
+  and metrics and alerts for dead letters.
+- Dead letters on the web page, and bulk replay after a long outage: replay is
+  one message at a time, and a long outage fills the list.
+- Implicit multiplication in expressions (`2pi`).
 
-A Rust crate with a big-number type for the idle game's amounts and for
-displaying very large results. It never computes a calculator result. The
-`game` service runs it as WebAssembly: `scripts/wasm.sh` builds it into
-`internal/game/magwasm/` (not tracked by git), and the image builds its own. See
-[magnitude/README.md](magnitude/README.md).
+The full list is in [planned](docs/architecture-planned.md).
 
 ## Documentation
 
@@ -167,6 +171,8 @@ displaying very large results. It never computes a calculator result. The
 - [Planned](docs/architecture-planned.md): what is not built yet.
 - [Decisions](docs/adr/README.md) and [diagrams](docs/diagrams/README.md).
 - [Handbook](docs/handbook/README.md): how to work here, for people and coding agents.
+- [`magnitude/`](magnitude/README.md): the Rust big-number crate behind the
+  idle game. It never computes a calculator result.
 
 ## Go experience
 
