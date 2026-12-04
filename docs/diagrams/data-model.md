@@ -104,8 +104,35 @@ erDiagram
   }
 ```
 
+```mermaid
+erDiagram
+  DEAD_LETTER ||--o| DL_OUTBOX : "a replay, same transaction"
+  DEAD_LETTER["deadletter.messages"] {
+    uuid id PK "UUIDv7"
+    text message_id "Pub/Sub's; unique with source_subscription"
+    text source_subscription "history-calculations or game-calculations"
+    text event_id "attribute as sent; NULL when missing"
+    text type "attribute as sent; NULL when missing"
+    integer delivery_attempts "Pub/Sub's count"
+    timestamptz published_at
+    timestamptz received_at "newest first, with id"
+    bytea payload "never logged or listed"
+    text status "dead or replayed"
+    timestamptz replayed_at
+    text replayed_by "the token's sub"
+  }
+  DL_OUTBOX["deadletter.outbox"] {
+    uuid id PK "UUIDv7"
+    text event_id "the dead letter's"
+    text type "the dead letter's"
+    bytea payload "the dead letter's, as it arrived"
+    timestamptz created_at "relay order, with id"
+  }
+```
+
 The current version is the highest in `config.changes`; 0 when empty.
 Expired logins and sessions are deleted at each new login.
 The relay deletes an outbox row once Pub/Sub accepts it.
 A game event id, its bonus and its achievements commit in one transaction.
+Dead letters are deleted 30 days after a replay, or 90 days after arrival when never replayed.
 A clear deletes `history.entries` only; processed event ids stay, so a redelivery cannot bring an entry back.

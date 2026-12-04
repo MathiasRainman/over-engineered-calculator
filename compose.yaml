@@ -128,6 +128,21 @@ services:
     healthcheck: *healthcheck
     depends_on: *store-depends
 
+  # The dead letters (ADR 0011): schema `deadletter`, one subscription per
+  # dead-letter topic. Not routed by the gateway; the port is for operators
+  # and scripts/smoke.sh on this machine only.
+  deadletter:
+    build:
+      context: .
+      args:
+        CMD: deadletter
+        VERSION: ${VERSION:-devel}
+    ports:
+      - "127.0.0.1:8082:8080"
+    environment: *settings-env
+    healthcheck: *healthcheck
+    depends_on: *settings-depends
+
   postgres:
     # Keep the tag and digest equal to pgtest.Image (scripts/check.sh compares them).
     image: &postgres-image postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
@@ -161,9 +176,11 @@ services:
       start_period: 10s
       retries: 20
 
-  # One-shot: creates the topics and the subscriptions of history and game through the
-  # emulator's REST API. A PUT on an existing resource answers 409, which
-  # counts as done, so running it again is harmless.
+  # One-shot: creates the topics and the subscriptions of history, game and
+  # deadletter through the emulator's REST API. A PUT on an existing resource
+  # answers 409, which counts as done, so running it again is harmless; it
+  # also leaves an existing subscription as it is, and the emulator keeps
+  # everything in memory, so a changed policy needs a new emulator.
   pubsub-setup:
     image: curlimages/curl:8.11.1@sha256:c1fe1679c34d9784c1b0d1e5f62ac0a79fca01fb6377cdd33e90473c6f9f9a69
     restart: "no"
@@ -183,8 +200,14 @@ services:
           esac
         }
         put "$$api/topics/calculations" '{}'
-        put "$$api/subscriptions/history-calculations" '{"topic":"projects/calculator-local/topics/calculations","ackDeadlineSeconds":30}'
-        put "$$api/subscriptions/game-calculations" '{"topic":"projects/calculator-local/topics/calculations","ackDeadlineSeconds":30}'
+        # ADR 0011: after the fifth delivery, 10 s to 10 min apart, a message
+        # goes to the subscription's own dead-letter topic, which only the
+        # deadletter service reads; its subscriptions have no policy.
+        for sub in history-calculations game-calculations; do
+          put "$$api/topics/$$sub-dead" '{}'
+          put "$$api/subscriptions/$$sub" '{"topic":"projects/calculator-local/topics/calculations","ackDeadlineSeconds":30,"deadLetterPolicy":{"deadLetterTopic":"projects/calculator-local/topics/'"$$sub"'-dead","maxDeliveryAttempts":5},"retryPolicy":{"minimumBackoff":"10s","maximumBackoff":"600s"}}'
+          put "$$api/subscriptions/deadletter-$$sub-dead" '{"topic":"projects/calculator-local/topics/'"$$sub"'-dead","ackDeadlineSeconds":30}'
+        done
         # Each replica's config client creates its own subscription on it.
         put "$$api/topics/config-changed" '{}'
 
@@ -233,9 +256,9 @@ services:
       retries: 30
 
   # One-shot: sets the web client's secret and the demo user (demo / demo),
-  # which realm.json leaves out, and gives demo the realm role config-writer
-  # (ADR 0010), which a realm imported before it existed lacks. Running it
-  # again is harmless.
+  # which realm.json leaves out, and gives demo the realm roles config-writer
+  # (ADR 0010) and deadletter-operator (ADR 0011), which a realm imported
+  # before they existed lacks. Running it again is harmless.
   keycloak-setup:
     image: quay.io/keycloak/keycloak:26.8.2@sha256:7e66a96e4739239070aeaf72e4c5decf0f7f682cfc725b9f7ea2b336eaba38b3
     restart: "no"
@@ -259,7 +282,11 @@ services:
           $$kc create roles -r calculator -s name=config-writer -s 'description=May change the runtime settings in the config service'
         fi
         $$kc add-roles -r calculator --uusername demo --rolename config-writer
-        echo "ok: client secret, demo user and its role config-writer"
+        if [ -z "$$($$kc get roles -r calculator -q search=deadletter-operator --fields name --format csv --noquotes | grep -x deadletter-operator || true)" ]; then
+          $$kc create roles -r calculator -s name=deadletter-operator -s 'description=May list and replay the dead letters in the deadletter service'
+        fi
+        $$kc add-roles -r calculator --uusername demo --rolename deadletter-operator
+        echo "ok: client secret, demo user and its roles config-writer and deadletter-operator"
 
 volumes:
   postgres-data:

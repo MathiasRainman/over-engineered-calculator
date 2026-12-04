@@ -91,6 +91,9 @@ retried forever. Nobody is told, and nothing can replay a lost one.
   contract, the realm role and `deadletter` in `scripts/smoke.sh` must exist
   before the consumers change.
 - Dead letters hold personal data for up to 90 days.
-- Whether the Pub/Sub emulator forwards to dead-letter topics is not known.
-  If it does not, the forwarding is checked in the cloud only, and locally a
-  test posts to the dead-letter topic by hand.
+- The Pub/Sub emulator forwards to dead-letter topics: measured with the
+  pinned emulator image, a message nacked five times with a 10 s to 10 min
+  backoff arrived on the dead-letter topic about 90 s after it was published,
+  under a new message id, with its attributes and the
+  `CloudPubSubDeadLetterSource*` attributes. `scripts/smoke.sh` checks it
+  locally end to end.

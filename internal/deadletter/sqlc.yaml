@@ -1,0 +1,36 @@
+# sqlc configuration for the deadletter service; run through scripts/generate.sh.
+version: "2"
+sql:
+  - engine: postgresql
+    # sqlc_schema.sql declares the schema that postgres.Migrate creates at
+    # run time, so the migrations can use it without creating it.
+    schema: [sqlc_schema.sql, migrations]
+    queries: queries.sql
+    gen:
+      go:
+        package: deadletterdb
+        out: deadletterdb
+        sql_package: pgx/v5
+        # A nullable column is a pointer, nil for NULL.
+        emit_pointers_for_null_types: true
+        overrides:
+          - db_type: uuid
+            go_type:
+              import: uuid
+              type: UUID
+          - db_type: timestamptz
+            go_type:
+              import: time
+              type: Time
+          - db_type: uuid
+            nullable: true
+            go_type:
+              import: uuid
+              type: UUID
+              pointer: true
+          - db_type: timestamptz
+            nullable: true
+            go_type:
+              import: time
+              type: Time
+              pointer: true

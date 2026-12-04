@@ -20,6 +20,14 @@ const (
 	// ConfigTopic carries ConfigChanged. Each replica of each service has its
 	// own subscription to it, which the config client creates with an expiry.
 	ConfigTopic = "config-changed"
+	// Dead-letter topics (ADR 0011): Pub/Sub forwards a message there after
+	// its fifth failed delivery on the subscription the name starts with.
+	// The deadletter service has one subscription on each.
+	HistoryDeadLetterTopic        = HistorySubscription + "-dead"
+	GameDeadLetterTopic           = GameSubscription + "-dead"
+	HistoryDeadLetterSubscription = "deadletter-" + HistoryDeadLetterTopic
+	GameDeadLetterSubscription    = "deadletter-" + GameDeadLetterTopic
+
 	AttrEventID = "event_id"
 	AttrType    = "type"
 )

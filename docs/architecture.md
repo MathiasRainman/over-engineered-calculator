@@ -7,13 +7,13 @@ the reasons are in the [ADRs](adr/README.md).
 
 ## Services
 
-`docker compose up --build` starts five services, Postgres 18.7, the Pub/Sub
+`docker compose up --build` starts six services, Postgres 18.7, the Pub/Sub
 emulator, Keycloak 26.8, and three one-shot containers: `pubsub-setup` creates
-the topics and the subscriptions of history and game, `keycloak-schema` creates the Postgres schema
+the topics and the subscriptions of history, game and deadletter, `keycloak-schema` creates the Postgres schema
 Keycloak keeps its data in (sign-ups survive a restart), `keycloak-setup` sets
-the web client's secret and the demo user `demo` / `demo`, who has the role
-`config-writer`. The gateway is published on `127.0.0.1:8080`, `config` on
-`127.0.0.1:8081` and Keycloak on `127.0.0.1:8180`, loopback only because the
+the web client's secret and the demo user `demo` / `demo`, who has the roles
+`config-writer` and `deadletter-operator`. The gateway is published on `127.0.0.1:8080`, `config` on
+`127.0.0.1:8081`, `deadletter` on `127.0.0.1:8082` and Keycloak on `127.0.0.1:8180`, loopback only because the
 credentials are inline.
 
 | Service | Does | Keeps |
@@ -23,6 +23,7 @@ credentials are inline.
 | `history` | Consumes the events. Lists, gets and clears entries. | Schema `history`: entries and processed event ids. |
 | `game` | Keeps each logged-in player's idle game ([ADR 0008](adr/0008-a-game-service-that-keeps-the-score.md)): settles production, takes presses, purchases and refactors, credits a bonus and achievements for each calculation from its own subscription, ranks a leaderboard. Amounts through `magnitude` as WebAssembly. | Schema `game`: players, owned operators, upgrades, achievements and processed event ids. |
 | `config` | Serves the runtime settings and stores changes; its relay publishes `ConfigChanged`. Not behind the gateway. | Schema `config`: current values, the change log and the outbox. |
+| `deadletter` | Stores the messages history and game gave up on, lists them to an operator and replays one ([ADR 0011](adr/0011-a-dead-letter-service-for-messages-that-cannot-be-consumed.md)); its relay publishes a replay to `calculations`. Not behind the gateway. | Schema `deadletter`: the dead letters and the outbox. |
 
 The gateway calls `calculate`, `history` and `game` over HTTP/JSON, each through its
 own contract and generated client ([ADR 0002](adr/0002-contract-first-http-apis-with-generated-code.md)).
@@ -43,8 +44,10 @@ No service imports another's packages.
 4. `history` receives from the subscription `history-calculations`. In one
    transaction it inserts the event id into `history.processed_events` and the
    entry into `history.entries`, then acks. A known event id is acked with no
-   write. A message that cannot be decoded is logged at error level and acked.
-   Any other failure is nacked, and Pub/Sub redelivers it.
+   write. Any other outcome is nacked, and Pub/Sub redelivers it 10 s to
+   10 min later; a message that cannot be decoded is logged at error level as
+   `rejected`. After the fifth delivery Pub/Sub moves it to the dead-letter
+   topic (see [Dead letters](#dead-letters)).
 5. For a logged-in user, `game` receives the same event from
    `game-calculations` and, in one transaction, records the event id, settles
    the player, credits the bonus and any achievement. It acks and nacks as
@@ -85,7 +88,7 @@ values and secrets stay in the environment.
 
 - The catalogue is `internal/platform/settings`: each key with its type, range,
   default and the services that read it. `log_level` (gateway, calculate,
-  history, game) and `calculate.max_length`, `max_depth`, `max_exponent`,
+  history, game, deadletter) and `calculate.max_length`, `max_depth`, `max_exponent`,
   `max_factorial` (the limits under [Expressions](../README.md#expressions)).
 - `GET /v1/settings` (`api/configapi/openapi.yaml`) answers the snapshot,
   `{"version": n, "settings": {...}, "stored": [...]}` with every key,
@@ -117,6 +120,37 @@ values and secrets stay in the environment.
   `LOG_LEVEL`.
 - `precision` stays a request field with its default of 34 in the public
   contract, so it is not a setting.
+
+## Dead letters
+
+[ADR 0011](adr/0011-a-dead-letter-service-for-messages-that-cannot-be-consumed.md).
+A message a consumer cannot handle is not acked and lost; it ends up in
+`deadletter`, where an operator can see and replay it.
+
+- `history-calculations` and `game-calculations` carry a dead-letter policy:
+  5 delivery attempts, a retry backoff of 10 s to 10 min, then the message
+  goes to `<subscription>-dead`. Each consumer logs `delivery_attempt` on its
+  line. The config subscriptions have no policy.
+- `deadletter` reads one subscription per dead-letter topic,
+  `deadletter-<subscription>-dead`, which has no policy of its own. It stores
+  each message once, keyed by the source subscription and message id, with
+  the event id, type, delivery count, publish time and payload, and acks; a
+  failed write is nacked. A redelivery is a no-op.
+- `GET /v1/dead-letters` (`api/deadletterapi/openapi.yaml`) pages through
+  them, newest first, without the payload. `POST /v1/dead-letters/{id}/replay`
+  marks the row replayed and puts its event in the outbox in one transaction
+  (202); a second replay is 409, since a message that fails again comes back
+  as a new row. The relay publishes the replay to `calculations` with the
+  original attributes and data, so a consumer that had handled the event
+  counts it a duplicate. Both need the realm role `deadletter-operator` (401
+  without a token, 403 without the role).
+- Every hour it deletes replayed rows 30 days after the replay and the rest
+  90 days after they arrived.
+- Its log lines carry ids, type, source subscription, outcome and counts;
+  never the payload or the user.
+- Locally, Pub/Sub moves the message after about 90 s of backoff; the
+  emulator forwards like Pub/Sub, with the
+  `CloudPubSubDeadLetterSource*` attributes and a new message id.
 
 ## Game
 
@@ -294,7 +328,7 @@ problem and exits with status 2 when any is wrong. Runtime settings are under
 | `LOG_LEVEL` | all | `info`; the fallback until the runtime `log_level` arrives |
 | `ENVIRONMENT` | all | `local`; a log label only |
 | `CALCULATE_URL`, `HISTORY_URL`, `GAME_URL` | gateway | required |
-| `CONFIG_URL` | gateway, calculate, history, game | required |
+| `CONFIG_URL` | gateway, calculate, history, game, deadletter | required |
 | `PUBSUB_PROJECT_ID` | all | required |
 | `PUBSUB_EMULATOR_HOST` | all | unset in the cloud |
 | `OIDC_ISSUER_URL`, `OIDC_AUDIENCE` | all | required |
@@ -312,7 +346,7 @@ problem and exits with status 2 when any is wrong. Runtime settings are under
   is ready when Postgres answers; `history` when Postgres answers and its
   consumer runs; `game` likewise; the gateway when
   `calculate`, `history`, `game` and its own Postgres are ready; `config` when
-  Postgres answers. `calculate` stays ready while Pub/Sub is down, and no
+  Postgres answers; `deadletter` when Postgres answers and its consumers run. `calculate` stays ready while Pub/Sub is down, and no
 service's readiness depends on `config` once it has started.
 - Logs are JSON from `log/slog` on stdout with `severity`, `message`,
   `service`, `version`, `environment` and `request_id`. One access line per

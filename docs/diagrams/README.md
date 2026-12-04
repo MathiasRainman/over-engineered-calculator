@@ -2,7 +2,7 @@
 
 ![Overview](overview.svg)
 
-[`overview.svg`](overview.svg) shows the five services as built, with the
+[`overview.svg`](overview.svg) shows the six services as built, with the
 planned parts dashed around them. [`overview.txt`](overview.txt) is its text
 source; change both together.
 

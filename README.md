@@ -1,8 +1,9 @@
 # over-engineered-calculator
 
-A calculator with history, written in Go as five services: `gateway`,
-`calculate`, `history`, `config`, which holds the runtime settings, and
-`game`, which keeps the idle game's score. It is built larger than the problem needs, to show
+A calculator with history, written in Go as six services: `gateway`,
+`calculate`, `history`, `config`, which holds the runtime settings,
+`game`, which keeps the idle game's score, and `deadletter`, which keeps the
+messages no consumer could handle. It is built larger than the problem needs, to show
 clear service boundaries, contracts, events, tests and decision records.
 
 ## Run
@@ -29,7 +30,7 @@ demo only.
 | Must-have | Where |
 | --- | --- |
 | A calculator with history | `POST /v1/calculations` evaluates; `GET` and `DELETE /v1/calculations` read and clear the history. |
-| Clear separation of logic | Five services with their own contracts and schemas; the arithmetic is a pure package, `internal/expr`. See [architecture](docs/architecture.md). |
+| Clear separation of logic | Six services with their own contracts and schemas; the arithmetic is a pure package, `internal/expr`. See [architecture](docs/architecture.md). |
 | All logic covered by unit tests | [Tests](#tests). |
 | A REST interface that runs with one command | `docker compose up --build`. |
 | The API documented and easy to test | `api/openapi.yaml`, Swagger UI at `/docs/`, the [example](#api-example) below, `scripts/smoke.sh`. |
@@ -46,6 +47,7 @@ Optional parts:
 | Login (Keycloak) | built |
 | Runtime settings (`config` service) | built |
 | Idle game kept on the server (`game` service, [ADR 0008](docs/adr/0008-a-game-service-that-keeps-the-score.md)) | built |
+| Dead letters stored, listed and replayed (`deadletter` service, [ADR 0011](docs/adr/0011-a-dead-letter-service-for-messages-that-cannot-be-consumed.md)) | built; metrics, alerts and a page planned |
 | Cloud deploy and telemetry | planned |
 
 History is eventually consistent: a calculation answers at once and appears in

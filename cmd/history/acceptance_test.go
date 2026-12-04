@@ -13,12 +13,14 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 	"uuid"
 
+	"cloud.google.com/go/pubsub/v2/apiv1/pubsubpb"
 	"cloud.google.com/go/pubsub/v2/pstest"
 	"github.com/jackc/pgx/v5"
 
@@ -130,6 +132,25 @@ func (h *harness) waitFor(id string, cond func(*pstest.Message) bool) {
 
 func acked(m *pstest.Message) bool { return m.Acks > 0 }
 
+// deadLettered holds once the message was delivered as often as the
+// dead-letter policy allows and never acked.
+func deadLettered(m *pstest.Message) bool {
+	return m.Deliveries >= pubsubtest.MaxDeliveryAttempts && m.Acks == 0
+}
+
+// rejected is the outcomes of a message that can never be consumed: one per delivery.
+var rejected = slices.Repeat([]string{"rejected"}, pubsubtest.MaxDeliveryAttempts)
+
+// waitForOutcomes waits until n messages were consumed.
+func (h *harness) waitForOutcomes(n int) {
+	h.t.Helper()
+	for deadline := time.Now().Add(10 * time.Second); len(h.outcomes()) < n; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			h.t.Fatalf("outcomes %v, want %d", h.outcomes(), n)
+		}
+	}
+}
+
 // outcomes returns the outcome of each consumed message, in log order.
 func (h *harness) outcomes() []string {
 	var out []string
@@ -140,7 +161,7 @@ func (h *harness) outcomes() []string {
 			h.t.Fatalf("log line %q: %v", sc.Text(), err)
 		}
 		if line["message"] == "message consumed" {
-			if line["service"] != "history" || line[events.AttrEventID] == nil || line[events.AttrType] == nil {
+			if line["service"] != "history" || line[events.AttrEventID] == nil || line[events.AttrType] == nil || line["delivery_attempt"] == nil {
 				h.t.Errorf("log line without its fields: %v", line)
 			}
 			out = append(out, fmt.Sprint(line["outcome"]))
@@ -304,17 +325,27 @@ func TestAcceptanceMessages(t *testing.T) {
 	}{
 		{"new", []msg{{ok, valid}}, 1, []string{"recorded"}},
 		{"same event twice", []msg{{ok, valid}, {ok, valid}}, 1, []string{"recorded", "duplicate"}},
+		// The deadletter service replays a dead letter with its event id, type
+		// and payload only; history handled it before, so it is a duplicate.
+		{"replay of a handled event", []msg{{ok, valid}, {map[string]string{events.AttrEventID: eventID.String(), events.AttrType: events.TypeCalculationPerformed}, valid}}, 1, []string{"recorded", "duplicate"}},
 		{"same calculation, new event id", []msg{{ok, valid}, {events.Attributes(uuid.NewV7(), events.TypeCalculationPerformed), valid}}, 1, []string{"recorded", "recorded"}},
-		{"malformed data", []msg{{ok, []byte(`{"id":`)}}, 0, []string{"rejected"}},
-		{"missing event id", []msg{{map[string]string{events.AttrType: events.TypeCalculationPerformed}, valid}}, 0, []string{"rejected"}},
-		{"unknown type", []msg{{events.Attributes(eventID, "Other"), valid}}, 0, []string{"rejected"}},
+		// A rejected message is nacked until the dead-letter policy forwards it (ADR 0011).
+		{"malformed data", []msg{{ok, []byte(`{"id":`)}}, 0, rejected},
+		{"missing event id", []msg{{map[string]string{events.AttrType: events.TypeCalculationPerformed}, valid}}, 0, rejected},
+		{"unknown type", []msg{{events.Attributes(eventID, "Other"), valid}}, 0, rejected},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			h := startHistory(t)
 			// One at a time, so the outcomes are in order.
 			for _, m := range tt.msgs {
-				h.waitFor(h.publish(m.attrs, m.data), acked)
+				id := h.publish(m.attrs, m.data)
+				if tt.outcomes[0] == "rejected" {
+					h.waitFor(id, deadLettered)
+					h.waitForOutcomes(len(tt.outcomes))
+					continue
+				}
+				h.waitFor(id, acked)
 			}
 			if ids := h.ids(); len(ids) != tt.entries {
 				t.Errorf("%d entries, want %d", len(ids), tt.entries)
@@ -323,6 +354,49 @@ func TestAcceptanceMessages(t *testing.T) {
 				t.Errorf("outcomes %v, want %v", got, tt.outcomes)
 			}
 		})
+	}
+}
+
+// A message history cannot consume is delivered five times, each logged with
+// its attempt, and then forwarded to history's dead-letter topic.
+func TestAcceptanceRejectedReachesTheDeadLetterTopic(t *testing.T) {
+	h := startHistory(t)
+	const watch = "watch-dead"
+	if _, err := h.ps.GServer.CreateSubscription(t.Context(), &pubsubpb.Subscription{
+		Name: pubsubtest.SubscriptionName(watch), Topic: pubsubtest.TopicName(events.HistoryDeadLetterTopic), AckDeadlineSeconds: 10,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	eventID := uuid.NewV7().String()
+	h.waitFor(h.publish(map[string]string{events.AttrEventID: eventID, events.AttrType: events.TypeCalculationPerformed}, []byte("not json")), deadLettered)
+	h.waitForOutcomes(pubsubtest.MaxDeliveryAttempts)
+
+	var attempts []string
+	for line := range strings.Lines(h.logs.String()) {
+		var m map[string]any
+		if json.Unmarshal([]byte(line), &m) == nil && m["message"] == "message consumed" {
+			if m["severity"] != "ERROR" || m[events.AttrEventID] != eventID {
+				t.Errorf("log line %v", m)
+			}
+			attempts = append(attempts, fmt.Sprint(m["delivery_attempt"]))
+		}
+	}
+	if strings.Join(attempts, ",") != "1,2,3,4,5" {
+		t.Errorf("delivery attempts %v, want 1 to 5", attempts)
+	}
+	if strings.Contains(h.logs.String(), "not json") {
+		t.Error("the payload is in the logs")
+	}
+
+	resp, err := h.ps.GServer.Pull(t.Context(), &pubsubpb.PullRequest{Subscription: pubsubtest.SubscriptionName(watch), MaxMessages: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(resp.ReceivedMessages) == 0 {
+		t.Fatal("nothing on the dead-letter topic")
+	}
+	if m := resp.ReceivedMessages[0].Message; m.Attributes[events.AttrEventID] != eventID || string(m.Data) != "not json" {
+		t.Errorf("dead letter %v", m)
 	}
 }
 

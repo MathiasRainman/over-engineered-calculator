@@ -1,0 +1,261 @@
+openapi: 3.0.3
+info:
+  title: over-engineered-calculator deadletter service
+  version: 0.1.0
+  description: |
+    The internal contract of the `deadletter` service (ADR 0011). It is not
+    routed by the gateway.
+
+    `deadletter` stores every message that Pub/Sub forwards to a dead-letter
+    topic, `<subscription>-dead`, after its fifth failed delivery. An
+    operator lists them and replays one to the topic it came from. Both
+    operations need a token whose user has the realm role
+    `deadletter-operator`.
+
+    The list holds metadata only, never the payload: the payload holds the
+    expression and the user id. Pub/Sub does not forward the consumer's
+    error; to see why a message failed, find the log line of its `event_id`
+    in the consumer named by `source_subscription`. The problem schemas are
+    those of the public contract (`../openapi.yaml`).
+servers:
+  - url: /
+tags:
+  - name: dead-letters
+    description: List and replay the messages that could not be consumed.
+  - name: health
+    description: Liveness and readiness probes.
+paths:
+  /v1/dead-letters:
+    get:
+      operationId: listDeadLetters
+      tags: [dead-letters]
+      security:
+        - bearer: []
+      summary: List the dead letters, newest first
+      description: |
+        Returns at most `limit` dead letters, the latest to arrive first,
+        whatever their status. When more exist, `next_cursor` is set; pass it
+        as `cursor` to get the next page. A cursor is opaque.
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          description: Page size.
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: cursor
+          in: query
+          required: false
+          description: The `next_cursor` of the previous page.
+          schema:
+            type: string
+            maxLength: 200
+      responses:
+        '200':
+          description: One page of dead letters.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeadLetterPage'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /v1/dead-letters/{id}/replay:
+    post:
+      operationId: replayDeadLetter
+      tags: [dead-letters]
+      security:
+        - bearer: []
+      summary: Publish a dead letter again to the topic it came from
+      description: |
+        Marks the dead letter `replayed`, with who and when, and puts its
+        original event id, type and payload in the outbox in the same
+        transaction; the relay then publishes it to `calculations`. Every
+        consumer of that topic receives it, and one that handled the event
+        before acks it as a duplicate. A message that fails again arrives as
+        a new dead letter. A dead letter is replayed at most once.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The `id` of a dead letter.
+          schema:
+            type: string
+      responses:
+        '202':
+          description: Accepted; the event is in the outbox and is published shortly.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeadLetter'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: No dead letter has this id.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi.yaml#/components/schemas/Problem'
+        '409':
+          description: The dead letter was replayed before.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi.yaml#/components/schemas/Problem'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /healthz:
+    get:
+      operationId: getHealthz
+      tags: [health]
+      security: []
+      summary: Liveness; the process is running
+      responses:
+        '200':
+          description: Alive.
+          content:
+            application/json:
+              schema:
+                $ref: '../openapi.yaml#/components/schemas/Health'
+  /readyz:
+    get:
+      operationId: getReadyz
+      tags: [health]
+      security: []
+      summary: Readiness; Postgres answers
+      responses:
+        '200':
+          description: Ready to serve.
+          content:
+            application/json:
+              schema:
+                $ref: '../openapi.yaml#/components/schemas/Health'
+        '503':
+          description: Not ready; Postgres does not answer or the consumers are not running.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi.yaml#/components/schemas/Problem'
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: An access token of the issuer, with the audience `calculator-api`.
+  schemas:
+    DeadLetter:
+      type: object
+      description: |
+        One stored dead letter, metadata only. `event_id` and `type` are the
+        message's attributes and are absent when the message had none.
+      required: [id, message_id, source_subscription, published_at, received_at, status]
+      properties:
+        id:
+          type: string
+          description: The dead letter's own id.
+          example: 0193a4f2-7c1e-7d2a-9b3c-4d5e6f708192
+        message_id:
+          type: string
+          description: The Pub/Sub message id on the dead-letter topic.
+          example: '4'
+        event_id:
+          type: string
+          description: The attribute `event_id`, as sent.
+          example: 0193a4f2-6b0d-7c19-8a2b-3c4d5e6f7081
+        type:
+          type: string
+          description: The attribute `type`, as sent.
+          example: CalculationPerformed
+        source_subscription:
+          type: string
+          description: The subscription whose consumer could not handle it.
+          example: history-calculations
+        delivery_attempts:
+          type: integer
+          format: int32
+          description: |
+            How often the source subscription delivered it, as Pub/Sub
+            reports; absent when the message reached the dead-letter topic
+            some other way.
+          example: 5
+        published_at:
+          type: string
+          format: date-time
+          description: When Pub/Sub put it on the dead-letter topic.
+        received_at:
+          type: string
+          format: date-time
+          description: When this service stored it.
+        status:
+          type: string
+          enum: [dead, replayed]
+        replayed_at:
+          type: string
+          format: date-time
+          description: Present once replayed.
+        replayed_by:
+          type: string
+          description: The user id of who replayed it; present once replayed.
+    DeadLetterPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/DeadLetter'
+        next_cursor:
+          type: string
+          description: Present when more dead letters exist.
+  responses:
+    Unauthorized:
+      description: The token is not valid, or login is needed and there is none.
+      headers:
+        WWW-Authenticate:
+          description: The `Bearer` challenge.
+          schema:
+            type: string
+      content:
+        application/problem+json:
+          schema:
+            $ref: '../openapi.yaml#/components/schemas/Problem'
+    Forbidden:
+      description: The user lacks the role `deadletter-operator`.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '../openapi.yaml#/components/schemas/Problem'
+    ValidationError:
+      description: The request does not match this contract.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '../openapi.yaml#/components/schemas/ValidationProblem'
+    InternalError:
+      description: The service failed; nothing was changed.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '../openapi.yaml#/components/schemas/Problem'
+    Unavailable:
+      description: The request did not finish within the service's time limit.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '../openapi.yaml#/components/schemas/Problem'
