@@ -4,6 +4,6 @@ domain     = "example.com"
 
 # Defaults; change only if needed.
 # region              = "europe-north1"
-# github_repository   = "MathiasRainman/oec-mathias-test"
+# github_repository   = "MathiasRainman/over-engineered-calculator"
 # deletion_protection = false
 # database_tier       = "db-g1-small"
