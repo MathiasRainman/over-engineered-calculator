@@ -38,12 +38,16 @@ type Options struct {
 	Service     string
 	Version     string
 	Environment string
+	// TraceProject, when set, is the Google project that traces are named
+	// under: the trace field becomes projects/<it>/traces/<id>, the form Cloud
+	// Logging links to Cloud Trace. Empty writes the bare trace id.
+	TraceProject string
 }
 
 // New returns a logger that writes JSON lines to out.
 func New(out io.Writer, opts Options) *slog.Logger {
 	handler := slog.NewJSONHandler(out, &slog.HandlerOptions{Level: opts.Level, ReplaceAttr: cloudNames})
-	return slog.New(contextHandler{handler}).With(
+	return slog.New(contextHandler{Handler: handler, traceProject: opts.TraceProject}).With(
 		slog.String(KeyService, opts.Service),
 		slog.String(KeyVersion, opts.Version),
 		slog.String(KeyEnvironment, opts.Environment),
@@ -106,15 +110,22 @@ func RequestID(ctx context.Context) string {
 }
 
 // contextHandler adds the request id and the span from the context to each record.
-type contextHandler struct{ slog.Handler }
+type contextHandler struct {
+	slog.Handler
+	traceProject string
+}
 
 func (handler contextHandler) Handle(ctx context.Context, record slog.Record) error {
 	if id := RequestID(ctx); id != "" {
 		record.AddAttrs(slog.String(KeyRequestID, id))
 	}
 	if span := trace.SpanContextFromContext(ctx); span.IsValid() {
+		traceName := span.TraceID().String()
+		if handler.traceProject != "" {
+			traceName = "projects/" + handler.traceProject + "/traces/" + traceName
+		}
 		record.AddAttrs(
-			slog.String(KeyTrace, span.TraceID().String()),
+			slog.String(KeyTrace, traceName),
 			slog.String(KeySpanID, span.SpanID().String()),
 			slog.Bool(KeyTraceSampled, span.IsSampled()),
 		)
@@ -123,9 +134,9 @@ func (handler contextHandler) Handle(ctx context.Context, record slog.Record) er
 }
 
 func (handler contextHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
-	return contextHandler{handler.Handler.WithAttrs(attrs)}
+	return contextHandler{Handler: handler.Handler.WithAttrs(attrs), traceProject: handler.traceProject}
 }
 
 func (handler contextHandler) WithGroup(name string) slog.Handler {
-	return contextHandler{handler.Handler.WithGroup(name)}
+	return contextHandler{Handler: handler.Handler.WithGroup(name), traceProject: handler.traceProject}
 }

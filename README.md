@@ -164,9 +164,11 @@ and every command: [getting started](docs/handbook/getting-started.md).
 - A deploy from CI. `deploy/tofu` and `deploy/k8s` were applied by hand, once
   ([ADR 0009](docs/adr/0009-deploy-to-gke-autopilot-with-opentofu.md)).
 - From [ADR 0012](docs/adr/0012-opentelemetry-in-every-service-with-dashboards-from-the-repo.md):
-  dashboards, alert rules, the gate's dashboard checks and the collector in
-  the cloud; and metrics and alerts for dead letters. Traces and metrics are
-  built, see [observability](docs/handbook/observability.md).
+  dashboards, alert rules, the gate's dashboard checks, tail sampling in the
+  cloud collector (a trace with an error is not always kept), the alert rules
+  applied by OpenTofu and the measured cost; and metrics and alerts for dead
+  letters. Traces and metrics are built, and the collector runs in the
+  cloud, see [observability](docs/handbook/observability.md).
 - Dead letters on the web page, and bulk replay after a long outage: replay is
   one message at a time, and a long outage fills the list.
 - Implicit multiplication in expressions (`2pi`).

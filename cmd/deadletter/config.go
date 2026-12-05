@@ -20,6 +20,8 @@ type config struct {
 	PubSubProjectID string
 	LogLevel        slog.Level
 	Environment     string
+	// LogTraceProject, when set, makes log lines name traces projects/<it>/traces/<id>.
+	LogTraceProject string
 	Auth            auth.Config
 	Telemetry       telemetry.Config
 	ConfigURL       string
@@ -40,6 +42,7 @@ func loadConfig(lookup func(string) (string, bool)) (config, error) {
 		PubSubProjectID: env.Required("PUBSUB_PROJECT_ID"),
 		LogLevel:        env.LogLevel("LOG_LEVEL", slog.LevelInfo),
 		Environment:     env.String("ENVIRONMENT", "local"),
+		LogTraceProject: env.String("LOG_TRACE_PROJECT", ""),
 		Auth:            auth.ReadConfig(env),
 		Telemetry:       telemetry.ReadConfig(env),
 		ConfigURL:       env.RequiredURL("CONFIG_URL"),
