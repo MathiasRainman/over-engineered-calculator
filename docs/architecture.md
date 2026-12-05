@@ -382,6 +382,7 @@ problem and exits with status 2 when any is wrong. Runtime settings are under
 | `OIDC_CLIENT_ID` | gateway | `calculator-web` |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | all | unset: telemetry off; the OTLP/HTTP base URL of a collector |
 | `OTEL_TRACES_SAMPLER_ARG` | all | `1`; the share of new traces kept |
+| `LOG_TRACE_PROJECT` | all | unset: the trace field is the bare trace id; set to a Google project id it is `projects/<id>/traces/<trace id>`, which Cloud Logging links to Cloud Trace |
 
 ## Runtime
 

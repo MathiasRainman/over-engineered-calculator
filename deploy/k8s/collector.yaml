@@ -1,0 +1,179 @@
+# The OpenTelemetry collector of ADR 0012: the services export OTLP over HTTP
+# to it; it sends traces to Cloud Trace and metrics to Managed Service for
+# Prometheus. Bound to Google service account calc-collector
+# (deploy/tofu/telemetry.tf), which creates the Kubernetes ServiceAccount.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: collector
+  labels:
+    app.kubernetes.io/name: collector
+data:
+  # A change here does not restart the pod: run kubectl rollout restart.
+  config.yaml: |
+    extensions:
+      health_check:
+        endpoint: 0.0.0.0:13133
+
+    receivers:
+      otlp:
+        protocols:
+          http:
+            endpoint: 0.0.0.0:4318
+
+    processors:
+      memory_limiter:
+        check_interval: 1s
+        limit_percentage: 75
+        spike_limit_percentage: 20
+      # Cluster, location and project of the pod, read from the metadata server.
+      resourcedetection:
+        detectors: [gcp]
+        timeout: 10s
+        override: false
+      # The namespace is the one part of the Prometheus target that the
+      # detector does not know.
+      resource/namespace:
+        attributes:
+          - key: k8s.namespace.name
+            value: ${env:POD_NAMESPACE}
+            action: upsert
+      # Managed Prometheus reserves these labels and rejects a metric that has
+      # them; none of ours does today, so this only guards a future label.
+      transform/reserved_labels:
+        metric_statements:
+          - context: datapoint
+            statements:
+              - set(attributes["exported_location"], attributes["location"]) where attributes["location"] != nil
+              - delete_key(attributes, "location") where attributes["exported_location"] != nil
+              - set(attributes["exported_cluster"], attributes["cluster"]) where attributes["cluster"] != nil
+              - delete_key(attributes, "cluster") where attributes["exported_cluster"] != nil
+              - set(attributes["exported_namespace"], attributes["namespace"]) where attributes["namespace"] != nil
+              - delete_key(attributes, "namespace") where attributes["exported_namespace"] != nil
+              - set(attributes["exported_job"], attributes["job"]) where attributes["job"] != nil
+              - delete_key(attributes, "job") where attributes["exported_job"] != nil
+              - set(attributes["exported_instance"], attributes["instance"]) where attributes["instance"] != nil
+              - delete_key(attributes, "instance") where attributes["exported_instance"] != nil
+              - set(attributes["exported_project_id"], attributes["project_id"]) where attributes["project_id"] != nil
+              - delete_key(attributes, "project_id") where attributes["exported_project_id"] != nil
+      batch:
+        send_batch_size: 200
+        send_batch_max_size: 200
+        timeout: 5s
+
+    exporters:
+      # Traces only; the project comes from the metadata server.
+      googlecloud: {}
+      googlemanagedprometheus:
+        metric:
+          # service.name and service.instance.id already become job and
+          # instance; keep them under their own names too, with
+          # service.version, so a dashboard can group by service_name.
+          resource_filters:
+            - prefix: service.
+
+    service:
+      extensions: [health_check]
+      telemetry:
+        metrics:
+          level: none
+      pipelines:
+        traces:
+          receivers: [otlp]
+          processors: [memory_limiter, resourcedetection, resource/namespace, batch]
+          exporters: [googlecloud]
+        metrics:
+          receivers: [otlp]
+          processors: [memory_limiter, resourcedetection, resource/namespace, transform/reserved_labels, batch]
+          exporters: [googlemanagedprometheus]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: collector
+  labels:
+    app.kubernetes.io/name: collector
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: collector
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: collector
+    spec:
+      # Bound to Google service account calc-collector (deploy/tofu/telemetry.tf).
+      serviceAccountName: collector
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: collector
+          # The contrib build, which has the Google exporters.
+          image: otel/opentelemetry-collector-contrib:0.160.0@sha256:799dc6cf12c96192af37b5bdba804da8c10b3bc563b43cb90c3f3c58d9572ad6
+          args: ["--config=/etc/collector/config.yaml"]
+          ports:
+            - name: otlp-http
+              containerPort: 4318
+            - name: health
+              containerPort: 13133
+          env:
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+          volumeMounts:
+            - name: config
+              mountPath: /etc/collector
+              readOnly: true
+          startupProbe:
+            httpGet:
+              path: /
+              port: health
+            periodSeconds: 5
+            failureThreshold: 24
+          livenessProbe:
+            httpGet:
+              path: /
+              port: health
+            periodSeconds: 10
+            timeoutSeconds: 5
+          readinessProbe:
+            httpGet:
+              path: /
+              port: health
+            periodSeconds: 10
+            timeoutSeconds: 5
+          resources:
+            requests:
+              cpu: 250m
+              memory: 256Mi
+            limits:
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+      volumes:
+        - name: config
+          configMap:
+            name: collector
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: collector
+  labels:
+    app.kubernetes.io/name: collector
+spec:
+  selector:
+    app.kubernetes.io/name: collector
+  ports:
+    - name: otlp-http
+      port: 4318
+      targetPort: otlp-http

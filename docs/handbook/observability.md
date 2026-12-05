@@ -149,6 +149,41 @@ only, in review.
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | unset: telemetry off. The collector's OTLP/HTTP base URL; `/v1/traces` and `/v1/metrics` are added. |
 | `OTEL_TRACES_SAMPLER_ARG` | `1`: the share of new traces kept, 0 to 1. A trace started upstream keeps the caller's decision. |
 
+## In the cloud
+
+`deploy/k8s/collector.yaml` runs an OpenTelemetry collector (the contrib
+build, pinned by digest) in the `calculator` namespace. Every service gets
+`OTEL_EXPORTER_OTLP_ENDPOINT=http://collector:4318` from the `services`
+ConfigMap, so only that variable and the collector's configuration differ
+from the local stack.
+
+- **Traces** go to Cloud Trace (Console, Trace explorer). Sampling is a head
+  ratio in the SDK, `OTEL_TRACES_SAMPLER_ARG=0.1`: 10 % of new traces.
+- **Metrics** go to Managed Service for Prometheus (Console, Metrics
+  Explorer, PromQL). Names and labels are as in the table above. The service
+  is `job` and also `service_name`, the replica `instance` and also
+  `service_instance_id`, so a query can group by either.
+- **Logs** stay on stdout and reach Cloud Logging. `LOG_TRACE_PROJECT` is set
+  to the project id, so the trace field is `projects/<id>/traces/<trace id>`
+  and Cloud Logging links each line to its trace.
+- The collector's Google service account, `calc-collector`, holds
+  `roles/cloudtrace.agent` and `roles/monitoring.metricWriter`, bound to the
+  Kubernetes service account `collector` by Workload Identity
+  (`deploy/tofu/telemetry.tf`).
+
+Not done:
+
+- **Tail sampling.** ADR 0012 wants a trace kept always when an error is
+  recorded in it. That needs the collector to decide after the trace ends, and
+  a head ratio in the SDK has already dropped 90 % of the traces by then. The
+  two do not combine; doing it means SDK ratio 1 and a `tail_sampling`
+  processor, with the collector holding every span in memory until its trace
+  is done. Not built: today an error is kept with 10 % probability.
+- **Alert rules applied by OpenTofu.** The rule files are in
+  `deploy/observability`; `deploy/tofu` does not apply them yet.
+- **Measured cost.** The ADR promises the cost after a week of running. It
+  has not run for a week; no figure is stated.
+
 ## In tests
 
 `telemetrytest.Start(test)` turns telemetry on for one test and records spans

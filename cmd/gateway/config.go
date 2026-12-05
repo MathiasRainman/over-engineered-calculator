@@ -24,9 +24,11 @@ type config struct {
 	DatabaseURL  string // holds a password; never logged
 	LogLevel     slog.Level
 	Environment  string
-	Auth         auth.Config
-	Telemetry    telemetry.Config
-	Session      web.SessionConfig
+	// LogTraceProject, when set, makes log lines name traces projects/<it>/traces/<id>.
+	LogTraceProject string
+	Auth            auth.Config
+	Telemetry       telemetry.Config
+	Session         web.SessionConfig
 	// The runtime settings: the config service, and the Pub/Sub project of
 	// its config-changed topic.
 	ConfigURL       string
@@ -41,15 +43,16 @@ type config struct {
 func loadConfig(lookup func(string) (string, bool)) (config, error) {
 	reader := envconfig.New(lookup)
 	cfg := config{
-		Addr:         reader.String("HTTP_ADDR", ":8080"),
-		CalculateURL: reader.Required("CALCULATE_URL"),
-		HistoryURL:   reader.Required("HISTORY_URL"),
-		GameURL:      reader.Required("GAME_URL"),
-		LogLevel:     reader.LogLevel("LOG_LEVEL", slog.LevelInfo),
-		Environment:  reader.String("ENVIRONMENT", "local"),
-		DatabaseURL:  reader.Required("DATABASE_URL"),
-		Auth:         auth.ReadConfig(reader),
-		Telemetry:    telemetry.ReadConfig(reader),
+		Addr:            reader.String("HTTP_ADDR", ":8080"),
+		CalculateURL:    reader.Required("CALCULATE_URL"),
+		HistoryURL:      reader.Required("HISTORY_URL"),
+		GameURL:         reader.Required("GAME_URL"),
+		LogLevel:        reader.LogLevel("LOG_LEVEL", slog.LevelInfo),
+		Environment:     reader.String("ENVIRONMENT", "local"),
+		LogTraceProject: reader.String("LOG_TRACE_PROJECT", ""),
+		DatabaseURL:     reader.Required("DATABASE_URL"),
+		Auth:            auth.ReadConfig(reader),
+		Telemetry:       telemetry.ReadConfig(reader),
 		Session: web.SessionConfig{
 			ClientID:     reader.String("OIDC_CLIENT_ID", "calculator-web"),
 			ClientSecret: reader.Required("OIDC_CLIENT_SECRET"),

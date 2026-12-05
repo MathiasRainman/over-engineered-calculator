@@ -37,6 +37,32 @@ kubectl apply -k deploy/k8s
 A Job cannot be changed in place, so the old `keycloak-setup` is deleted
 first. Running it again is harmless.
 
+## Telemetry
+
+`collector.yaml` is an OpenTelemetry collector that receives OTLP over HTTP
+on port 4318 and sends traces to Cloud Trace and metrics to Managed Service
+for Prometheus ([ADR 0012](../../docs/adr/0012-opentelemetry-in-every-service-with-dashboards-from-the-repo.md)).
+Its image is the contrib build, pinned by digest. It acts as Google service
+account `calc-collector`, which `deploy/tofu` creates with the Kubernetes
+service account `collector`; run `deploy/tofu` first.
+
+The `services` ConfigMap gives every service `OTEL_EXPORTER_OTLP_ENDPOINT`,
+`OTEL_TRACES_SAMPLER_ARG=0.1` (10 % of new traces; tail sampling is not
+built) and `LOG_TRACE_PROJECT` (from `PROJECT_ID`, so Cloud Logging links log
+lines to traces). Environment variables are read at start: after the first
+apply, restart the services (`kubectl -n calculator rollout restart
+deployment gateway calculate history game config deadletter`).
+
+The collector's configuration is a ConfigMap and a change does not restart
+it: `kubectl -n calculator rollout restart deployment collector`.
+
+`network-policy.yaml` lets only the six services reach the collector, and
+lets the collector reach DNS, the metadata server and port 443 outside the
+private ranges, which is where the Google APIs are.
+
+If nothing arrives, read `kubectl -n calculator logs deploy/collector`: a
+permission error means the Workload Identity binding or the APIs are missing.
+
 ## Watch it come up
 
 ```sh

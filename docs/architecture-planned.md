@@ -52,8 +52,11 @@ Traces, metrics, the dashboards, the alert rule files and the gate's checks
 are built, see [Telemetry](architecture.md#telemetry). Still to come from
 [ADR 0012](adr/0012-opentelemetry-in-every-service-with-dashboards-from-the-repo.md):
 
-- **decided**: a collector in the cluster sending to Cloud Trace and Cloud
-  Monitoring, with traces sampled at 10 %.
+- **decided**: tail sampling in the cloud collector, so a trace with an error
+  is always kept. The collector, Cloud Trace, Managed Service for Prometheus
+  and 10 % head sampling are built, see
+  [observability](handbook/observability.md#in-the-cloud); head and tail
+  sampling do not combine, so this replaces the SDK ratio.
 - **decided**: OpenTofu applying the alert rules in `deploy/observability/alerts/`
   as Cloud Monitoring alerting.
 
