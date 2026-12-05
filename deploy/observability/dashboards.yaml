@@ -1,0 +1,11 @@
+# Grafana provisioning for the local stack: reads the dashboards in
+# deploy/observability/dashboards, which compose.yaml mounts below.
+apiVersion: 1
+
+providers:
+  - name: calculator
+    folder: Calculator
+    type: file
+    allowUiUpdates: false
+    options:
+      path: /otel-lgtm/dashboards/calculator

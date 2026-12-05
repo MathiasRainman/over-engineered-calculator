@@ -1,0 +1,35 @@
+# Prometheus rule file (ADR 0012 and ADR 0011). Applied in the cloud by
+# OpenTofu; locally it only has to parse. scripts/check.sh checks every
+# metric it names.
+groups:
+  - name: calculator-events
+    rules:
+      - alert: OutboxOldestRowTooOld
+        # The relay publishes a row within a poll; a minute means it is stuck.
+        expr: max by (service_name) (outbox_oldest_age_seconds) > 60
+        for: 1m
+        labels:
+          severity: page
+        annotations:
+          summary: "The oldest {{ $labels.service_name }} outbox row is older than a minute"
+
+      - alert: ConsumerMessagesFailed
+        # A failed message is nacked and redelivered until it succeeds or is dead-lettered.
+        expr: sum by (service_name, subscription) (increase(consumer_messages_total{outcome="failed"}[5m])) > 0
+        labels:
+          severity: ticket
+        annotations:
+          summary: "{{ $labels.subscription }} failed to handle a message in the last 5 minutes"
+
+      - alert: MessageReachedLastDeliveryAttempt
+        # Attempt 5 is the last before Pub/Sub forwards the message to the
+        # dead-letter topic (ADR 0011): handled attempts minus those up to 4.
+        expr: |
+          sum by (service_name, subscription) (increase(consumer_delivery_attempt_count[5m]))
+            -
+          sum by (service_name, subscription) (increase(consumer_delivery_attempt_bucket{le="4"}[5m]))
+            > 0
+        labels:
+          severity: ticket
+        annotations:
+          summary: "A message of {{ $labels.subscription }} reached its last delivery attempt; it goes to the dead letters next"

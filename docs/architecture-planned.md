@@ -48,20 +48,17 @@ cluster. Secrets in Secret Manager, never in the repository.
 
 ## Telemetry
 
-Traces and metrics are built, see [Telemetry](architecture.md#telemetry).
-Still to come from
+Traces, metrics, the dashboards, the alert rule files and the gate's checks
+are built, see [Telemetry](architecture.md#telemetry). Still to come from
 [ADR 0012](adr/0012-opentelemetry-in-every-service-with-dashboards-from-the-repo.md):
 
-- **decided**: Grafana dashboards and alert rules as files in
-  `deploy/observability/`, and the gate's checks that they parse and use only
-  registered metrics.
 - **decided**: tail sampling in the cloud collector, so a trace with an error
   is always kept. The collector, Cloud Trace, Managed Service for Prometheus
   and 10 % head sampling are built, see
   [observability](handbook/observability.md#in-the-cloud); head and tail
   sampling do not combine, so this replaces the SDK ratio.
-- **decided**: the alert rules applied by OpenTofu in the cloud.
-- **decided**: container logs into the local Loki through the collector.
+- **decided**: OpenTofu applying the alert rules in `deploy/observability/alerts/`
+  as Cloud Monitoring alerting.
 
 ## Other
 
