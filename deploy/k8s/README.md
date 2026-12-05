@@ -37,6 +37,14 @@ kubectl apply -k deploy/k8s
 A Job cannot be changed in place, so the old `keycloak-setup` is deleted
 first. Running it again is harmless.
 
+After new images are pushed under the same tag, restart the services; each
+pod pulls its image when it starts:
+
+```sh
+kubectl -n calculator rollout restart deployment \
+  gateway calculate history game config deadletter
+```
+
 ## Telemetry
 
 `collector.yaml` is an OpenTelemetry collector that receives OTLP over HTTP
