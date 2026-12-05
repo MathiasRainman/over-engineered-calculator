@@ -26,6 +26,7 @@ spec:
         - name: app
           # Registry and tag are set from params.env.
           image: REGISTRY/calculate:IMAGE_TAG
+          imagePullPolicy: Always
           ports:
             - name: http
               containerPort: 8080
