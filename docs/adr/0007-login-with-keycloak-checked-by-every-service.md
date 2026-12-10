@@ -80,3 +80,7 @@ have checked the caller. ADR 0005 left the web session to this record.
 - **What changes.** The wait is two minutes: longer than Keycloak's start,
   shorter than the three minutes the startup probe allows. A wrong issuer URL
   stops the start two minutes later.
+- **Found by evicting a node's pods.** Each `cmd` wrapped the wait in its own
+  60 seconds for start-up connections, so three services gave up before
+  Keycloak was back. The issuer wait now stands alone; the 60 seconds bound
+  the database only.
