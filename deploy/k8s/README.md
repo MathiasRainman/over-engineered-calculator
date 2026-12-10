@@ -45,6 +45,10 @@ kubectl -n calculator rollout restart deployment \
   gateway calculate history game config deadletter
 ```
 
+Every service runs two replicas, one per zone, and a PodDisruptionBudget in
+`disruption.yaml` lets one of them be evicted at a time. A rollout starts a
+new pod before it stops an old one.
+
 ## Telemetry
 
 `collector.yaml` is an OpenTelemetry collector that receives OTLP over HTTP

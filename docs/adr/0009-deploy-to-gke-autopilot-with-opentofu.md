@@ -75,3 +75,32 @@ demo, so it must be cheap to keep and gone in one command.
   during a move, as before.
 - **Consequence.** A settings change reaches one gateway replica at once and
   the other at its next refetch, within five minutes (ADR 0010).
+
+## Addition (proposed, 2026-12-10): a node can go away
+
+- **Why.** Minutes after a deploy Autopilot removed a node that held Keycloak
+  and one replica of everything. The public address of Keycloak answered 503
+  until it was back, no service could start, and calculating answered 503 for
+  about 100 seconds. Both gateway replicas then ran on one node.
+- **Two replicas of every service**, one per zone (a topology spread
+  constraint that must hold), and a PodDisruptionBudget that lets one replica
+  of a service be evicted at a time. This replaces "the other services stay at
+  one" above.
+- **A pause before stopping.** A pod keeps answering for 5 seconds after it is
+  told to stop (15 for the gateway, which the load balancer must drop first),
+  so requests sent to it meanwhile are not refused.
+- **Requests sized to use.** A service asked for 250m and 512Mi and peaked at
+  12m and 27Mi over five days. It now asks for 50m and 128Mi: twelve pods ask
+  for less than six did.
+- **Pods reach Keycloak inside the cluster.** `OIDC_DISCOVERY_URL` is
+  `http://keycloak:8080/realms/calculator` and Keycloak answers such a request
+  with endpoints on that address (`KC_HOSTNAME_BACKCHANNEL_DYNAMIC`), as under
+  compose. A start or a key fetch no longer depends on public DNS and the load
+  balancer. The issuer in every token stays the public address. This replaces
+  "the pods use the same address" above.
+- **Not changed.** Keycloak and the collector stay at one replica. While
+  Keycloak moves, nobody can sign in and a starting service waits (ADR 0007);
+  running services keep answering. While the collector moves, telemetry of
+  those seconds is lost.
+- **Not chosen.** Spreading over nodes only: cheaper to satisfy, but one zone
+  failing could still take both replicas.

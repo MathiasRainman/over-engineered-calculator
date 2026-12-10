@@ -71,3 +71,12 @@ have checked the caller. ADR 0005 left the web session to this record.
   the process handles it.
 - **Not changed.** A wrong issuer URL still stops the start, 30 seconds later.
   After the start, the keys are fetched on demand as before.
+
+## Addition (proposed, 2026-12-10): the wait is two minutes
+
+- **Why.** On 2026-12-10 a node was removed with Keycloak and one replica of
+  every service on it. Keycloak needed about 90 seconds to start; each service
+  gave up after 30, twice, and calculating answered 503 for about 100 seconds.
+- **What changes.** The wait is two minutes: longer than Keycloak's start,
+  shorter than the three minutes the startup probe allows. A wrong issuer URL
+  stops the start two minutes later.
