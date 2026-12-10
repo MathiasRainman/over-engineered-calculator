@@ -157,13 +157,15 @@ As an operator, I want `history.processed_events` and
 - The period is longer than the longest redelivery Pub/Sub can make, and a
   test shows a redelivery inside it is still recognised.
 
-### B-12 An alert when a service restarts in a loop (2 points)
+### B-12 An alert when a service restarts in a loop (2 points, rule written)
 
 As an operator, I want to be told about the crash loop of B-1 the next time
 something like it happens.
 
 - An alert rule file for restarts per pod, checked by the gate like the
   others.
+- Written: `deploy/observability/alerts/restarts.yaml`. Like the other
+  rules it is not evaluated anywhere until OpenTofu applies them.
 
 ### B-13 The game page shows the rate that applies (3 points, needs a decision)
 

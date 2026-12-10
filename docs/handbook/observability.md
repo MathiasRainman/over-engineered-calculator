@@ -61,10 +61,17 @@ evaluates them; OpenTofu applies them in the cloud, which is not done yet.
 | `OutboxOldestRowTooOld` | `outbox_oldest_age_seconds` is over 60 s for a minute |
 | `ConsumerMessagesFailed` | a subscription has a `failed` outcome in the last 5 minutes |
 | `MessageReachedLastDeliveryAttempt` | a message was handled on delivery attempt 5, the last before the dead-letter topic (ADR 0011) |
+| `ContainerRestartsInALoop` | a container in the `calculator` namespace restarted three times or more in 15 minutes |
 
 `OutboxOldestRowTooOld` reads a gauge that the relay sets at each poll; if
 the relay itself stops, the series goes stale after 5 minutes and the alert
 resolves, so a missing series is its own signal in the cloud.
+
+`ContainerRestartsInALoop` reads `kubernetes_io:container_restart_count`,
+which GKE reports and the services do not. One or two restarts are a
+dependency that came up late (ADR 0007); on 2026-12-10 a wrong setting made
+Keycloak restart six times in 15 minutes, which this rule would have paged
+for, while the services that restarted twice beside it would not.
 
 ## The gate
 
@@ -78,6 +85,8 @@ resolves, so a missing series is its own signal in the cloud.
   the one place that maps a registered name to what Prometheus shows;
   `TestMetricsAreRegistered` keeps that list equal to what the instruments
   register. Add a metric to `metrics.go` and to `Metrics()`, then use it.
+  A series the platform reports is allowed when
+  `deploy/observability/platform-series` lists it.
 - `internal/flow` `TestOneTraceFollowsACalculation` makes a calculation
   through the gateway, `calculate`, the relay, `history` and `game`, and finds
   the request trace and the linked spans of the relay and both consumers.
