@@ -34,7 +34,7 @@ spec:
       containers:
         - name: app
           # Registry and tag are set from params.env.
-          image: REGISTRY/game:IMAGE_TAG
+          image: REGISTRY/game
           imagePullPolicy: Always
           ports:
             - name: http

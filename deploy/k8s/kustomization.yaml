@@ -58,6 +58,16 @@ configMapGenerator:
     files:
       - keycloak/setup.sh
 
+# The tag of the six service images. The deploy workflow replaces each with
+# the digest it built (ADR 0009); the registry is filled in below.
+images:
+  - {name: REGISTRY/gateway, newTag: demo}
+  - {name: REGISTRY/calculate, newTag: demo}
+  - {name: REGISTRY/history, newTag: demo}
+  - {name: REGISTRY/game, newTag: demo}
+  - {name: REGISTRY/config, newTag: demo}
+  - {name: REGISTRY/deadletter, newTag: demo}
+
 replacements:
   - source: {kind: ConfigMap, name: params, fieldPath: data.REGISTRY}
     targets:
@@ -68,15 +78,6 @@ replacements:
         fieldPaths:
           - spec.template.spec.containers.[name=app].image
         options: {delimiter: "/", index: 0}
-  - source: {kind: ConfigMap, name: params, fieldPath: data.IMAGE_TAG}
-    targets:
-      - select: {kind: Deployment}
-        reject:
-          - name: keycloak
-          - name: collector
-        fieldPaths:
-          - spec.template.spec.containers.[name=app].image
-        options: {delimiter: ":", index: 1}
   - source: {kind: ConfigMap, name: params, fieldPath: data.PROJECT_ID}
     targets:
       - select: {kind: ConfigMap, name: services}

@@ -1,0 +1,136 @@
+name: deploy
+
+# Builds the six service images from a commit of main that passed the gate,
+# shows what would change in the cluster, and changes it after a person
+# approves (ADR 0009). It signs in to Google Cloud with the workflow's OIDC
+# token; there is no key.
+
+on:
+  workflow_run:
+    workflows: [check]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One deploy at a time; a newer one waits instead of stopping a rollout.
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+env:
+  COMMIT: ${{ github.event.workflow_run.head_sha || github.sha }}
+  CLUSTER: calculator
+  LOCATION: europe-north1
+  NAMESPACE: calculator
+  WORKLOAD_IDENTITY_PROVIDER: projects/776826056776/locations/global/workloadIdentityPools/github/providers/github
+  SERVICE_ACCOUNT: calc-deploy@oec-mathias-test.iam.gserviceaccount.com
+  SERVICES: gateway calculate history game config deadletter
+
+jobs:
+  build:
+    # Google accepts the token only for main, so nothing else is tried.
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.COMMIT }}
+          persist-credentials: false
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          workload_identity_provider: ${{ env.WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ env.SERVICE_ACCOUNT }}
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+      - uses: google-github-actions/get-gke-credentials@3da1e46a907576cefaa90c484278bb5b259dd395 # v3.0.0
+        with:
+          cluster_name: ${{ env.CLUSTER }}
+          location: ${{ env.LOCATION }}
+      - name: Build and push the images
+        # The tag is the commit, and so is the version each service reports
+        # as service.version. The digest of each push is what gets deployed.
+        run: |
+          . deploy/k8s/params.env
+          gcloud auth configure-docker "${REGISTRY%%/*}" --quiet
+          for service in $SERVICES; do
+            docker buildx build --platform linux/amd64 \
+              --build-arg "CMD=$service" --build-arg "VERSION=$COMMIT" \
+              -t "$REGISTRY/$service:$COMMIT" --push \
+              --metadata-file "$RUNNER_TEMP/$service.json" .
+            echo "$service $(jq -r '."containerimage.digest"' "$RUNNER_TEMP/$service.json")" >> digests
+          done
+          cat digests
+      - name: Render the manifests with the digests
+        run: scripts/pin-images.sh digests > rendered.yaml
+      - name: Show what would change
+        # kubectl diff exits 1 when there is a difference; only more is an error.
+        run: |
+          status=0
+          kubectl diff --server-side --field-manager=apply --force-conflicts -f rendered.yaml > change.diff || status=$?
+          [ "$status" -le 1 ] || exit "$status"
+          {
+            echo "### Change to the cluster for ${COMMIT}"
+            echo
+            echo '```diff'
+            cat change.diff
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rendered
+          path: |
+            rendered.yaml
+            digests
+            change.diff
+          if-no-files-found: error
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # The environment has a required reviewer: the job waits for a person.
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: rendered
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          workload_identity_provider: ${{ env.WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ env.SERVICE_ACCOUNT }}
+      - uses: google-github-actions/get-gke-credentials@3da1e46a907576cefaa90c484278bb5b259dd395 # v3.0.0
+        with:
+          cluster_name: ${{ env.CLUSTER }}
+          location: ${{ env.LOCATION }}
+      - name: Apply
+        # A Job cannot be changed in place, so the old one is deleted first;
+        # running the Keycloak set-up again is harmless.
+        run: |
+          kubectl -n "$NAMESPACE" delete job keycloak-setup --ignore-not-found
+          kubectl apply --server-side --field-manager=apply --force-conflicts -f rendered.yaml
+      - name: Wait for the rollouts
+        run: |
+          for service in $SERVICES; do
+            kubectl -n "$NAMESPACE" rollout status "deployment/$service" --timeout=10m
+          done
+      - name: Check the public address
+        # Not scripts/smoke.sh: that needs the compose stack and the config
+        # service, which is not public here. One page and one calculation.
+        run: |
+          host=$(grep -m1 -E '^ +- calc\.' rendered.yaml | sed 's/^ *- //')
+          curl -fsS -o /dev/null --retry 5 --retry-all-errors "https://$host/"
+          result=$(curl -fsS --retry 5 --retry-all-errors -H 'Content-Type: application/json' \
+            -d '{"expression":"(1+2)*3!"}' "https://$host/v1/calculations" | jq -r .result)
+          [ "$result" = 18 ] || { echo "(1+2)*3! gave '$result', not 18" >&2; exit 1; }

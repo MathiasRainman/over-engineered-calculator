@@ -18,7 +18,7 @@
 | `internal/platform/` | HTTP server and middleware, Postgres and migrations, Pub/Sub, bearer-token checks (`auth`, with a test issuer in `authtest`), the runtime settings catalogue and client (`settings`, with a fake config service in `settingstest`), logging, telemetry (traces and metrics, with an in-memory recorder in `telemetrytest`), problems, startup config, process start and signals, test databases. |
 | `deploy/observability/` | Grafana dashboards (JSON, provisioned into the local stack), Prometheus alert rule files for the cloud, and the collector's log reader for the local stack. |
 | `internal/flow/` | The one test that runs several services together: a calculation through the gateway, `calculate`, the relay, `history` and `game`, and its trace. |
-| `scripts/` | `check.sh`, `generate.sh`, `smoke.sh`, `setup.sh`, `token.sh`, `wasm.sh`. POSIX sh, no Makefile. |
+| `scripts/` | `check.sh`, `generate.sh`, `smoke.sh`, `setup.sh`, `token.sh`, `wasm.sh`, `pin-images.sh`. POSIX sh, no Makefile. |
 | `.githooks/` | `pre-commit`, `commit-msg`, `pre-push`. Plain sh, no hook manager. |
 | `tools/` | Go module pinning the developer tools; `speclint` checks the contracts and `obscheck` the dashboards and alert rules. |
 | `magnitude/` | Rust big-number crate; no calculator arithmetic. |

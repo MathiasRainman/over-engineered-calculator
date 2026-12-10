@@ -6,11 +6,21 @@ Run `deploy/tofu` first: it creates the namespace, the Secrets, the service
 accounts, the address and the certificate map these manifests use.
 
 Everything that differs per installation is in `params.env`: project, image
-registry, image tag and the two host names. `kustomization.yaml` copies the
-values into the manifests.
+registry and the two host names. `kustomization.yaml` copies the
+values into the manifests. The image tag for a deploy by hand is in its
+`images` list.
 
 `keycloak/realm.json` is a copy of the one at the repository root, because
 kustomize reads no file outside this directory. Change both together.
+
+## From GitHub Actions
+
+`.github/workflows/deploy.yml` is the usual way. After the gate passes on
+`main` it builds the images, tags them with the commit, and shows in the
+run's summary what would change in the cluster. The job that applies the
+change waits until a reviewer of the environment `production` approves it.
+The images are deployed by digest. The rest of this page is the same by
+hand, which uses the tag `demo` instead.
 
 ## Build and push the images
 

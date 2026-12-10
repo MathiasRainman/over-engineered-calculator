@@ -110,3 +110,34 @@ demo, so it must be cheap to keep and gone in one command.
   disk quota allows four nodes, no node in the missing zone had room, and a
   gateway rollout stood still with the new pod unschedulable. A node that
   fails without warning can therefore take both replicas of a service.
+
+## Addition (proposed, 2026-12-10): the deploy workflow as built
+
+`.github/workflows/deploy.yml` runs when the gate has passed on a push to
+`main`, or by hand. It differs from the plan above in three places.
+
+- Two jobs. The first builds and pushes the six images, tagged with the
+  commit, which is also the version each service reports. It renders the
+  manifests with the digests of those pushes (`scripts/pin-images.sh`) and
+  writes the difference against the cluster to the run's summary. The second
+  applies exactly that rendering, waits for the rollouts, and asks the public
+  address for the page and one calculation.
+- The second job runs in the GitHub environment `production`, which has a
+  required reviewer and accepts only `main`. The environment is a repository
+  setting, not code: without it GitHub would create one with no reviewer and
+  the job would not wait.
+- It does not run `tofu apply`. Infrastructure changes are rare and are
+  still applied by hand. It does not run `scripts/smoke.sh` either: that
+  script publishes to the Pub/Sub emulator through compose and calls the
+  config service directly, and neither exists at the public address.
+
+The first job already signs in to Google Cloud, before any approval, because
+pushing images and reading the cluster for the difference need it. What the
+approval guards is the change to the cluster, not the identity: any workflow
+on `main` can use the deploy account, which is why only reviewed changes
+should reach `main`.
+
+The image tag is no longer in `params.env`. It is in the `images` list of
+`kustomization.yaml`, because kustomize sets images before it runs the
+replacements, and a digest put through the old tag replacement came out
+wrong.
