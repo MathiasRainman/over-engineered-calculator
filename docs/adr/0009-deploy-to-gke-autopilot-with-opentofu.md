@@ -90,7 +90,8 @@ demo, so it must be cheap to keep and gone in one command.
   keep their last settings and messages wait in Pub/Sub. This replaces "the
   other services stay at one" above.
 - **A pause before stopping.** A pod keeps answering for 5 seconds after it is
-  told to stop (15 for the gateway, which the load balancer must drop first),
+  told to stop (40 for the gateway: the load balancer still sent it requests
+  23 seconds after a deletion),
   so requests sent to it meanwhile are not refused.
 - **Requests sized to use.** A service asked for 250m and 512Mi and peaked at
   12m and 27Mi over five days. It now asks for 50m and 128Mi: ten pods ask
