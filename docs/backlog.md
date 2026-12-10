@@ -128,7 +128,7 @@ The dead-letter service is built and merged. Its ADR was accepted on
 Goal: a merge to `main` can become the hosted copy, and the event path is
 shown to hold when parts of it die.
 
-### B-9 Deploy from CI, by digest (5 points)
+### B-9 Deploy from CI, by digest (5 points, written, not yet run)
 
 As a developer, I want a merged change deployed by the pipeline, so that the
 hosted copy always matches a commit.
@@ -137,6 +137,8 @@ hosted copy always matches a commit.
   exists.
 - Images are deployed by digest, and `service.version` is the commit.
 - The step that changes the cluster waits for a person's approval.
+- Written: `.github/workflows/deploy.yml`. It can only run from `main`, so
+  its first run is the test; the story is done when that run has rolled out.
 
 ### B-10 Tests for a relay killed mid-batch and a slow consumer (3 points)
 
