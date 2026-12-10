@@ -34,7 +34,7 @@ spec:
       containers:
         - name: app
           # Registry and tag are set from params.env.
-          image: REGISTRY/history:IMAGE_TAG
+          image: REGISTRY/history
           imagePullPolicy: Always
           ports:
             - name: http
