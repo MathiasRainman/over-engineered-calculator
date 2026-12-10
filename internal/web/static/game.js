@@ -37,7 +37,10 @@
     { id: "relay", cost: 140000, rate: 800 },
     { id: "topic", cost: 1.5e6, rate: 4500 },
     { id: "svc", cost: 2e7, rate: 26000 },
-    { id: "adr", cost: 3.3e8, rate: 150000 }
+    { id: "adr", cost: 3.3e8, rate: 150000 },
+    { id: "dlq", cost: 5.1e9, rate: 900000 },
+    { id: "otel", cost: 7.5e10, rate: 5400000 },
+    { id: "gke", cost: 1.1e12, rate: 33000000 }
   ];
 
   var UPGRADES = [
@@ -48,10 +51,15 @@
     { id: "rassoc", cost: 25000, ready: function (s) { return s.owned.pow >= 5; } },
     { id: "bignum", cost: 250000, ready: function (s) { return s.owned.fac >= 5; } },
     { id: "skip", cost: 2.5e6, ready: function (s) { return s.owned.relay >= 5; } },
-    { id: "idem", cost: 1e7, ready: function (s) { return s.owned.topic >= 3; } }
+    { id: "idem", cost: 1e7, ready: function (s) { return s.owned.topic >= 3; } },
+    { id: "redeliver", cost: 2.5e7, ready: function (s) { return s.owned.topic >= 5; } },
+    { id: "replica", cost: 3e8, ready: function (s) { return s.owned.svc >= 5; } },
+    { id: "accepted", cost: 5e9, ready: function (s) { return s.owned.adr >= 5; } },
+    { id: "replay", cost: 8e10, ready: function (s) { return s.owned.dlq >= 5; } }
   ];
 
-  var GEN_UPGRADE = { add: "exact", mul: "prec", pow: "rassoc", fac: "bignum", relay: "skip" };
+  var GEN_UPGRADE = { add: "exact", mul: "prec", pow: "rassoc", fac: "bignum", relay: "skip",
+    topic: "redeliver", svc: "replica", adr: "accepted", dlq: "replay" };
 
   // --------------------------------------------------------------- format
 

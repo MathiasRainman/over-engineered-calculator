@@ -29,9 +29,12 @@ var Operators = []Operator{
 	{"pow", amt(1200, 0), amt(25, 0), "rassoc"},
 	{"fac", amt(13000, 0), amt(140, 0), "bignum"},
 	{"relay", amt(140000, 0), amt(800, 0), "skip"},
-	{"topic", amt(15, 5), amt(4500, 0), ""},
-	{"svc", amt(2, 7), amt(26000, 0), ""},
-	{"adr", amt(33, 7), amt(150000, 0), ""},
+	{"topic", amt(15, 5), amt(4500, 0), "redeliver"},
+	{"svc", amt(2, 7), amt(26000, 0), "replica"},
+	{"adr", amt(33, 7), amt(150000, 0), "accepted"},
+	{"dlq", amt(51, 8), amt(9, 5), "replay"},
+	{"otel", amt(75, 9), amt(54, 5), ""},
+	{"gke", amt(11, 11), amt(33, 6), ""},
 }
 
 // Upgrade is a one-off multiplier that unlocks as the player plays.
@@ -51,6 +54,10 @@ var Upgrades = []Upgrade{
 	{"bignum", amt(250000, 0), func(player *Player) bool { return player.Owned["fac"] >= 5 }},
 	{"skip", amt(25, 5), func(player *Player) bool { return player.Owned["relay"] >= 5 }},
 	{"idem", amt(1, 7), func(player *Player) bool { return player.Owned["topic"] >= 3 }}, // everything ×1.5
+	{"redeliver", amt(25, 6), func(player *Player) bool { return player.Owned["topic"] >= 5 }},
+	{"replica", amt(3, 8), func(player *Player) bool { return player.Owned["svc"] >= 5 }},
+	{"accepted", amt(5, 9), func(player *Player) bool { return player.Owned["adr"] >= 5 }},
+	{"replay", amt(8, 10), func(player *Player) bool { return player.Owned["dlq"] >= 5 }},
 }
 
 var (

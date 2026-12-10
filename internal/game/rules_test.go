@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -413,6 +414,58 @@ func TestDecimalExponent(test *testing.T) {
 	} {
 		if got := decimalExponent(in); got != want {
 			test.Errorf("decimalExponent(%q) = %d, want %d", in, got, want)
+		}
+	}
+}
+
+// Every operator's upgrade is in the shop, and no two operators share one.
+func TestOperatorUpgradesExist(test *testing.T) {
+	seen := map[string]string{}
+	for _, op := range Operators {
+		if op.Upgrade == "" {
+			continue
+		}
+		if _, ok := upgrade(op.Upgrade); !ok {
+			test.Errorf("operator %s names upgrade %s, which is not in Upgrades", op.ID, op.Upgrade)
+		}
+		if other, taken := seen[op.Upgrade]; taken {
+			test.Errorf("operators %s and %s share upgrade %s", other, op.ID, op.Upgrade)
+		}
+		seen[op.Upgrade] = op.ID
+	}
+}
+
+func TestOperatorUpgradeDoubles(test *testing.T) {
+	engine, player := newCalc(), newPlayer()
+	player.Owned["dlq"] = 2
+	is(test, "two dead-letter queues", engine.rate(player), 18, 5)
+	player.Upgrades = []string{"replay"}
+	is(test, "with replay", engine.rate(player), 36, 5)
+	if engine.err != nil {
+		test.Fatal(engine.err)
+	}
+}
+
+func TestAchievementsOfTheResult(test *testing.T) {
+	cases := []struct {
+		name string
+		ev   events.CalculationPerformed
+		want []string
+	}{
+		{"zero", events.CalculationPerformed{Result: "0", Exact: true}, []string{"zero_result"}},
+		{"zero with places", events.CalculationPerformed{Result: "0.00", Exact: true}, []string{"zero_result"}},
+		{"negative zero", events.CalculationPerformed{Result: "-0", Exact: true}, []string{"zero_result"}},
+		{"negative", events.CalculationPerformed{Result: "-0.5", Exact: true}, []string{"negative_result"}},
+		{"ten to a power", events.CalculationPerformed{Result: "1e10", Exact: true}, nil},
+		{"factorial", events.CalculationPerformed{Result: "6", Canonical: "3!", Exact: true}, []string{"factorial"}},
+		{"long", events.CalculationPerformed{Result: "2", Expression: strings.Repeat("1+", 30) + "1", Exact: true}, []string{"long_expression"}},
+		{"short", events.CalculationPerformed{Result: "2", Expression: "1+1", Exact: true}, nil},
+	}
+	for _, tc := range cases {
+		got := earnedBy(newPlayer(), tc.ev)
+		got = slices.DeleteFunc(got, func(id string) bool { return id == "exact_result" })
+		if !slices.Equal(got, tc.want) {
+			test.Errorf("%s: got %v, want %v", tc.name, got, tc.want)
 		}
 	}
 }
