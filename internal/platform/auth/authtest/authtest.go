@@ -33,8 +33,11 @@ type Issuer struct {
 	RefuseRefresh bool
 	// Refreshes counts the refresh grants answered.
 	Refreshes int
+	// DiscoveryTimeout, when set, shortens how long a service waits for this issuer.
+	DiscoveryTimeout time.Duration
 
 	mu     sync.Mutex
+	down   bool
 	signer jose.Signer
 	key    *rsa.PrivateKey
 	nonces map[string]string // code -> nonce
@@ -65,7 +68,7 @@ func Start(test *testing.T) *Issuer {
 
 // Config is the services' configuration for this issuer.
 func (iss *Issuer) Config() auth.Config {
-	return auth.Config{IssuerURL: iss.URL, DiscoveryURL: iss.URL, Audience: Audience}
+	return auth.Config{IssuerURL: iss.URL, DiscoveryURL: iss.URL, Audience: Audience, DiscoveryTimeout: iss.DiscoveryTimeout}
 }
 
 // Verifier returns a verifier of this issuer's access tokens.
@@ -114,7 +117,22 @@ func (iss *Issuer) claims(sub, name, aud string, exp time.Time) map[string]any {
 	}
 }
 
+// SetDown makes discovery answer 503 while down is true, like an issuer that
+// has not started yet.
+func (iss *Issuer) SetDown(down bool) {
+	iss.mu.Lock()
+	defer iss.mu.Unlock()
+	iss.down = down
+}
+
 func (iss *Issuer) discovery(res http.ResponseWriter, _ *http.Request) {
+	iss.mu.Lock()
+	down := iss.down
+	iss.mu.Unlock()
+	if down {
+		http.Error(res, "not started yet", http.StatusServiceUnavailable)
+		return
+	}
 	writeJSON(res, http.StatusOK, map[string]any{
 		"issuer":                                iss.URL,
 		"authorization_endpoint":                iss.URL + "/authorize",
