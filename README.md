@@ -161,6 +161,8 @@ and every command: [getting started](docs/handbook/getting-started.md).
 
 ## Not done
 
+The work in order, cut into two-week sprints, is in the [backlog](docs/backlog.md).
+
 - A deploy from CI. `deploy/tofu` and `deploy/k8s` were applied by hand, once
   ([ADR 0009](docs/adr/0009-deploy-to-gke-autopilot-with-opentofu.md)).
 - From [ADR 0012](docs/adr/0012-opentelemetry-in-every-service-with-dashboards-from-the-repo.md):
