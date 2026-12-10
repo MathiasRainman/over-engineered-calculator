@@ -20,7 +20,7 @@ import (
 // The timings of discovery at start (ADR 0007).
 const (
 	// DefaultDiscoveryTimeout is how long Provider retries the issuer.
-	DefaultDiscoveryTimeout = 30 * time.Second
+	DefaultDiscoveryTimeout = 2 * time.Minute
 
 	discoveryRetryEvery = time.Second
 	discoveryAttempt    = 5 * time.Second

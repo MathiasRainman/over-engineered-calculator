@@ -5,7 +5,7 @@ metadata:
   labels:
     app.kubernetes.io/name: calculate
 spec:
-  replicas: 1
+  replicas: 2
   selector:
     matchLabels:
       app.kubernetes.io/name: calculate
@@ -16,6 +16,15 @@ spec:
     spec:
       # Bound to Google service account calc-calculate (deploy/tofu/identities.tf).
       serviceAccountName: calculate
+      # One replica per zone, so a node or a zone going away takes one (ADR 0009).
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: DoNotSchedule
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: calculate
+          matchLabelKeys: [pod-template-hash]
       securityContext:
         runAsNonRoot: true
         runAsUser: 65532
@@ -54,12 +63,18 @@ spec:
               port: http
             periodSeconds: 10
             timeoutSeconds: 5
+          # Keeps answering while the pod is taken out of the endpoints.
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: 5
+          # Measured peak over five days: 12m and 27Mi.
           resources:
             requests:
-              cpu: 250m
-              memory: 512Mi
+              cpu: 50m
+              memory: 128Mi
             limits:
-              memory: 512Mi
+              memory: 128Mi
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
