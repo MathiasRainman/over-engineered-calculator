@@ -83,9 +83,9 @@ demo, so it must be cheap to keep and gone in one command.
   until it was back, no service could start, and calculating answered 503 for
   about 100 seconds. Both gateway replicas then ran on one node.
 - **Two replicas of `calculate`, `history` and `game`**, as of the gateway,
-  one per zone (a topology spread constraint that must hold), and a
-  PodDisruptionBudget that lets one replica of a service be evicted at a
-  time. The gateway is ready only while all three answer, so one of them
+  preferably one per zone (a topology spread constraint that is a preference),
+  and a PodDisruptionBudget that lets one replica of a service be evicted at
+  a time, so two replicas on one node still leave it one after the other. The gateway is ready only while all three answer, so one of them
   moving took the page away. `config` and `deadletter` stay at one: services
   keep their last settings and messages wait in Pub/Sub. This replaces "the
   other services stay at one" above.
@@ -106,5 +106,7 @@ demo, so it must be cheap to keep and gone in one command.
   Keycloak moves, nobody can sign in and a starting service waits (ADR 0007);
   running services keep answering. While the collector moves, telemetry of
   those seconds is lost.
-- **Not chosen.** Spreading over nodes only: cheaper to satisfy, but one zone
-  failing could still take both replicas.
+- **Not chosen.** A spread that must hold. It was tried first: the project's
+  disk quota allows four nodes, no node in the missing zone had room, and a
+  gateway rollout stood still with the new pod unschedulable. A node that
+  fails without warning can therefore take both replicas of a service.

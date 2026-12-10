@@ -45,7 +45,8 @@ kubectl -n calculator rollout restart deployment \
   gateway calculate history game config deadletter
 ```
 
-`gateway`, `calculate`, `history` and `game` run two replicas, one per zone,
+`gateway`, `calculate`, `history` and `game` run two replicas, in two zones
+when there is room,
 and a PodDisruptionBudget in `disruption.yaml` lets one of them be evicted at
 a time. A rollout starts a
 new pod before it stops an old one.
