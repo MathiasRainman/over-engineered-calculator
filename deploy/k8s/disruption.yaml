@@ -38,23 +38,3 @@ spec:
   selector:
     matchLabels:
       app.kubernetes.io/name: game
----
-apiVersion: policy/v1
-kind: PodDisruptionBudget
-metadata:
-  name: config
-spec:
-  maxUnavailable: 1
-  selector:
-    matchLabels:
-      app.kubernetes.io/name: config
----
-apiVersion: policy/v1
-kind: PodDisruptionBudget
-metadata:
-  name: deadletter
-spec:
-  maxUnavailable: 1
-  selector:
-    matchLabels:
-      app.kubernetes.io/name: deadletter

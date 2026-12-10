@@ -83,6 +83,7 @@ replacements:
         fieldPaths:
           - data.PUBSUB_PROJECT_ID
           - data.LOG_TRACE_PROJECT
+  # A name in brackets is matched as a pattern: anchor it, or KC_HOSTNAME_* match too.
   - source: {kind: ConfigMap, name: params, fieldPath: data.AUTH_HOST}
     targets:
       - select: {kind: ConfigMap, name: services}
@@ -91,7 +92,7 @@ replacements:
         options: {delimiter: "/", index: 2}
       - select: {kind: Deployment, name: keycloak}
         fieldPaths:
-          - spec.template.spec.containers.[name=keycloak].env.[name=KC_HOSTNAME].value
+          - spec.template.spec.containers.[name=keycloak].env.[name=^KC_HOSTNAME$].value
         options: {delimiter: "/", index: 2}
       - select: {kind: HTTPRoute, name: auth}
         fieldPaths:
