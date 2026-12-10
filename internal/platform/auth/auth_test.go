@@ -1,10 +1,12 @@
 package auth_test
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -78,8 +80,33 @@ func TestHasRole(test *testing.T) {
 func TestProviderUnreachable(test *testing.T) {
 	srv := httptest.NewServer(http.NotFoundHandler())
 	srv.Close()
-	if _, err := auth.Provider(test.Context(), auth.Config{IssuerURL: srv.URL, DiscoveryURL: srv.URL}); err == nil {
-		test.Fatal("no error for an unreachable issuer")
+	cfg := auth.Config{IssuerURL: srv.URL, DiscoveryURL: srv.URL, DiscoveryTimeout: 1500 * time.Millisecond}
+	if _, err := auth.Provider(test.Context(), cfg); err == nil || !strings.Contains(err.Error(), "no answer within 1.5s") {
+		test.Fatalf("err = %v, want the timeout named", err)
+	}
+}
+
+// An issuer that starts after the service is waited for.
+func TestProviderWaitsForIssuer(test *testing.T) {
+	iss := authtest.Start(test)
+	iss.SetDown(true)
+	time.AfterFunc(500*time.Millisecond, func() { iss.SetDown(false) })
+	if _, err := auth.Provider(test.Context(), iss.Config()); err != nil {
+		test.Fatalf("an issuer that came up late: %v", err)
+	}
+}
+
+func TestProviderStopsWithContext(test *testing.T) {
+	iss := authtest.Start(test)
+	iss.SetDown(true)
+	ctx, cancel := context.WithTimeout(test.Context(), 200*time.Millisecond)
+	defer cancel()
+	started := time.Now()
+	if _, err := auth.Provider(ctx, iss.Config()); err == nil || !strings.Contains(err.Error(), "stopped before it answered") {
+		test.Fatalf("err = %v, want a stop", err)
+	}
+	if waited := time.Since(started); waited > 5*time.Second {
+		test.Fatalf("waited %s after the context ended", waited)
 	}
 }
 

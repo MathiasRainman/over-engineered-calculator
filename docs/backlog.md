@@ -117,10 +117,10 @@ a library already in use provides, so that there is less to read and defend.
   the sentence about one sum crossing "three services" is checked against
   the request diagram.
 
-### B-8 ADR 0011 says what was decided (needs a decision)
+### B-8 ADR 0011 says what was decided (done)
 
-The dead-letter service is built and merged, and its ADR still says
-"Proposed". A person accepts it, or names what is still open.
+The dead-letter service is built and merged. Its ADR was accepted on
+2026-12-10.
 
 ## Sprint 2 (proposed): changes reach the cloud without hands
 

@@ -1,6 +1,6 @@
 # 0011. A dead-letter service for messages that cannot be consumed
 
-Status: Proposed. Date: 2026-12-03.
+Status: Accepted. Date: 2026-12-03.
 
 ## Context
 

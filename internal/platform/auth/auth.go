@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
 
@@ -16,11 +17,22 @@ import (
 	"github.com/MathiasRainman/over-engineered-calculator/internal/platform/problem"
 )
 
+// The timings of discovery at start (ADR 0007).
+const (
+	// DefaultDiscoveryTimeout is how long Provider retries the issuer.
+	DefaultDiscoveryTimeout = 30 * time.Second
+
+	discoveryRetryEvery = time.Second
+	discoveryAttempt    = 5 * time.Second
+)
+
 // Config names the issuer and the audience its access tokens must carry.
 type Config struct {
 	IssuerURL    string
 	DiscoveryURL string
 	Audience     string
+	// DiscoveryTimeout defaults to DefaultDiscoveryTimeout when zero.
+	DiscoveryTimeout time.Duration
 }
 
 // ReadConfig reads OIDC_ISSUER_URL, OIDC_DISCOVERY_URL (default: the issuer URL) and OIDC_AUDIENCE.
@@ -66,16 +78,40 @@ func UserFrom(ctx context.Context) (user User, ok bool) {
 
 // Provider discovers the issuer at cfg.DiscoveryURL, which differs from
 // cfg.IssuerURL when this process reaches the issuer by another host than the
-// browser does. It fails when the issuer cannot be reached.
+// browser does. It retries for cfg.DiscoveryTimeout, since the issuer may
+// start after this process, and fails when no attempt succeeded by then or
+// ctx ended first.
 func Provider(ctx context.Context, cfg Config) (*oidc.Provider, error) {
+	timeout := cfg.DiscoveryTimeout
+	if timeout == 0 {
+		timeout = DefaultDiscoveryTimeout
+	}
 	if cfg.DiscoveryURL != cfg.IssuerURL {
 		ctx = oidc.InsecureIssuerURLContext(ctx, cfg.IssuerURL)
 	}
-	provider, err := oidc.NewProvider(ctx, cfg.DiscoveryURL)
-	if err != nil {
-		return nil, fmt.Errorf("discover the issuer: %w", err)
+	waitCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	for {
+		provider, err := discover(waitCtx, cfg.DiscoveryURL)
+		if err == nil {
+			return provider, nil
+		}
+		select {
+		case <-waitCtx.Done():
+			if ctx.Err() != nil {
+				return nil, fmt.Errorf("discover the issuer: stopped before it answered: %w", err)
+			}
+			return nil, fmt.Errorf("discover the issuer: no answer within %s: %w", timeout, err)
+		case <-time.After(discoveryRetryEvery):
+		}
 	}
-	return provider, nil
+}
+
+// discover makes one attempt. The provider keeps no reference to ctx.
+func discover(ctx context.Context, discoveryURL string) (*oidc.Provider, error) {
+	ctx, cancel := context.WithTimeout(ctx, discoveryAttempt)
+	defer cancel()
+	return oidc.NewProvider(ctx, discoveryURL)
 }
 
 // Verifier checks access tokens: signature from the issuer's keys, issuer, audience and expiry.

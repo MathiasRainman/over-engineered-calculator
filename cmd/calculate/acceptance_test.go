@@ -224,8 +224,25 @@ func TestAcceptanceIssuerUnreachable(test *testing.T) {
 	srv := httptest.NewServer(http.NotFoundHandler())
 	srv.Close()
 	svc.iss.URL = srv.URL
-	if err := svc.start(); err == nil || !strings.Contains(err.Error(), "discover the issuer") {
+	svc.iss.DiscoveryTimeout = 2 * time.Second
+	if err := svc.start(); err == nil || !strings.Contains(err.Error(), "discover the issuer: no answer within 2s") {
 		test.Errorf("start: %v, want an issuer error", err)
+	}
+}
+
+// A replica that starts before its issuer waits for it.
+func TestAcceptanceIssuerLate(test *testing.T) {
+	svc := newService(test)
+	svc.iss.SetDown(true)
+	time.AfterFunc(1500*time.Millisecond, func() { svc.iss.SetDown(false) })
+	if err := svc.start(); err != nil {
+		test.Fatalf("start: %v", err)
+	}
+	if status := svc.get("/readyz"); status != http.StatusOK {
+		test.Errorf("GET /readyz = %d, want 200", status)
+	}
+	if strings.Contains(svc.logs.String(), "discover the issuer") {
+		test.Errorf("a failed attempt was logged: %s", svc.logs.String())
 	}
 }
 

@@ -42,7 +42,7 @@ sequenceDiagram
   participant S as calculate, history, game or config
   participant L as login (Keycloak)
 
-  Note over G,L: at start each service reads the issuer's<br/>description and exits without it
+  Note over G,L: at start each service reads the issuer's<br/>description, retries for 30 s, then exits
   C->>G: request with a bearer token
   G->>G: check signature, issuer,<br/>audience calculator-api, expiry
   break bad token
