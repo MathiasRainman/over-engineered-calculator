@@ -247,7 +247,8 @@ the page only shows and sends.
   `GET /openapi.yaml`, `GET /docs/`.
 - Login ([ADR 0007](adr/0007-login-with-keycloak-checked-by-every-service.md)):
   every service checks the bearer token itself (issuer, audience
-  `calculator-api`, expiry) and the gateway forwards it. Calculating works
+  `calculator-api`, expiry) and the gateway forwards it. At start a service
+  waits up to 30 s for the issuer, then exits. Calculating works
   without one; the history routes answer 401 and show only the caller's
   entries. A bad token is a 401 everywhere. `scripts/token.sh` prints a demo
   token. The libraries `go-oidc` and `x/oauth2` handle the protocol, so no JWT

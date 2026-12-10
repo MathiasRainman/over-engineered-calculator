@@ -56,3 +56,18 @@ have checked the caller. ADR 0005 left the web session to this record.
 - `history` trusts the `user_id` in an event: only `calculate` may publish to the topic.
 - Keycloak is slow to start; compose waits for its health check.
 - Logging out of Keycloak elsewhere ends our session at the next refresh. One realm role, `config-writer` (ADR 0010).
+
+## Addition (accepted, 2026-12-10): a service waits for the issuer at start
+
+- **Why.** In the hosted copy every pod started at the same time as Keycloak,
+  twice. Discovery got a 503, each service exited at once, and Kubernetes
+  restarted them 26 times before the issuer answered.
+- **What changes.** A service retries discovery for 30 seconds, one second
+  apart, each attempt bounded to five seconds: the timings of the settings
+  client (ADR 0010). It exits only after that, and the error names the wait
+  and the last answer. This replaces "fails at startup when the issuer cannot
+  be reached" above.
+- **Logging.** A failed attempt is not logged; the exit is logged once, where
+  the process handles it.
+- **Not changed.** A wrong issuer URL still stops the start, 30 seconds later.
+  After the start, the keys are fetched on demand as before.

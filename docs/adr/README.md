@@ -19,5 +19,5 @@ add a row here, in the same change as the code.
 | [0008](0008-a-game-service-that-keeps-the-score.md) | A `game` service that keeps the score | Accepted |
 | [0009](0009-deploy-to-gke-autopilot-with-opentofu.md) | Deploy to GKE Autopilot, infrastructure in OpenTofu | Accepted |
 | [0010](0010-a-config-service-and-one-way-for-settings-to-reach-services.md) | A config service and one way for settings to reach services | Accepted |
-| [0011](0011-a-dead-letter-service-for-messages-that-cannot-be-consumed.md) | A dead-letter service for messages that cannot be consumed | Proposed |
+| [0011](0011-a-dead-letter-service-for-messages-that-cannot-be-consumed.md) | A dead-letter service for messages that cannot be consumed | Accepted |
 | [0012](0012-opentelemetry-in-every-service-with-dashboards-from-the-repo.md) | OpenTelemetry in every service, dashboards from the repo | Accepted |
