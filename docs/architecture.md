@@ -402,7 +402,8 @@ problem and exits with status 2 when any is wrong. Runtime settings are under
 - Logs are JSON from `log/slog` on stdout with `severity`, `message`,
   `service`, `version`, `environment` and `request_id`, and inside a span
   `logging.googleapis.com/trace`, `logging.googleapis.com/spanId` and
-  `logging.googleapis.com/trace_sampled`. One access line per request; one
+  `logging.googleapis.com/trace_sampled`. One access line per request, except a
+  probe (`/healthz`, `/readyz`) that answers 200; one
   line per consumed message with the event id and outcome.
 - On SIGTERM a service stops accepting, finishes requests and messages in
   flight, and exits within 10 s.
