@@ -55,8 +55,8 @@ func TestRoutesWithoutDatabase(test *testing.T) {
 			test.Errorf("%s %s: %d %q %v, want %d %q and a request id", tt.method, tt.path, rec.Code, rec.Header().Get("Content-Type"), rec.Header(), tt.want, tt.contentType)
 		}
 	}
-	if !strings.Contains(logs.String(), `"message":"request"`) || !strings.Contains(logs.String(), `"route":"GET /healthz"`) {
-		test.Errorf("no access log with the route: %s", logs.String())
+	if !strings.Contains(logs.String(), `"message":"request"`) || !strings.Contains(logs.String(), `"requestUrl":"/nope"`) || strings.Contains(logs.String(), `"route":"GET /healthz"`) {
+		test.Errorf("want an access line for /nope and none for the healthy /healthz: %s", logs.String())
 	}
 }
 
