@@ -82,15 +82,18 @@ demo, so it must be cheap to keep and gone in one command.
   and one replica of everything. The public address of Keycloak answered 503
   until it was back, no service could start, and calculating answered 503 for
   about 100 seconds. Both gateway replicas then ran on one node.
-- **Two replicas of every service**, one per zone (a topology spread
-  constraint that must hold), and a PodDisruptionBudget that lets one replica
-  of a service be evicted at a time. This replaces "the other services stay at
-  one" above.
+- **Two replicas of `calculate`, `history` and `game`**, as of the gateway,
+  one per zone (a topology spread constraint that must hold), and a
+  PodDisruptionBudget that lets one replica of a service be evicted at a
+  time. The gateway is ready only while all three answer, so one of them
+  moving took the page away. `config` and `deadletter` stay at one: services
+  keep their last settings and messages wait in Pub/Sub. This replaces "the
+  other services stay at one" above.
 - **A pause before stopping.** A pod keeps answering for 5 seconds after it is
   told to stop (15 for the gateway, which the load balancer must drop first),
   so requests sent to it meanwhile are not refused.
 - **Requests sized to use.** A service asked for 250m and 512Mi and peaked at
-  12m and 27Mi over five days. It now asks for 50m and 128Mi: twelve pods ask
+  12m and 27Mi over five days. It now asks for 50m and 128Mi: ten pods ask
   for less than six did.
 - **Pods reach Keycloak inside the cluster.** `OIDC_DISCOVERY_URL` is
   `http://keycloak:8080/realms/calculator` and Keycloak answers such a request
@@ -98,7 +101,7 @@ demo, so it must be cheap to keep and gone in one command.
   compose. A start or a key fetch no longer depends on public DNS and the load
   balancer. The issuer in every token stays the public address. This replaces
   "the pods use the same address" above.
-- **Not changed.** Keycloak and the collector stay at one replica. While
+- **Not changed.** Keycloak and the collector stay at one replica too. While
   Keycloak moves, nobody can sign in and a starting service waits (ADR 0007);
   running services keep answering. While the collector moves, telemetry of
   those seconds is lost.
