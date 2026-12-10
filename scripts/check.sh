@@ -113,6 +113,8 @@ step "dashboards and alert rules parse and use registered metrics"
 # The services list their own series; obscheck reads every dashboard and rule
 # file in deploy/observability against that list (ADR 0012).
 go run ./internal/platform/telemetry/series >"$tmp/series"
+# The platform reports a few series of its own, such as container restarts.
+grep -v '^#' deploy/observability/platform-series >>"$tmp/series"
 (cd tools && go run ./obscheck "$tmp/series" ../deploy/observability/dashboards ../deploy/observability/alerts)
 
 step "go test -race"

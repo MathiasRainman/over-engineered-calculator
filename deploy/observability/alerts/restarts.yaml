@@ -1,0 +1,16 @@
+# Prometheus rule file (ADR 0012). Applied in the cloud by OpenTofu; locally
+# it only has to parse. The metric comes from GKE, not from the services, so
+# it is listed in ../platform-series for scripts/check.sh.
+groups:
+  - name: calculator-restarts
+    rules:
+      - alert: ContainerRestartsInALoop
+        # A start that fails once or twice is a dependency that came up late.
+        # Three restarts in 15 minutes is a container that cannot start.
+        expr: |
+          sum by (pod_name, container_name) (increase(kubernetes_io:container_restart_count{namespace_name="calculator"}[15m]))
+            >= 3
+        labels:
+          severity: page
+        annotations:
+          summary: "{{ $labels.container_name }} in {{ $labels.pod_name }} restarted three times or more in 15 minutes"
