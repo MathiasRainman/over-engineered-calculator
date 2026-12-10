@@ -16,6 +16,8 @@ spec:
     spec:
       # Bound to Google service account calc-gateway (deploy/tofu/identities.tf).
       serviceAccountName: gateway
+      # The pause below, 10 s to finish requests, and a margin.
+      terminationGracePeriodSeconds: 60
       # One replica per zone, so a node or a zone going away takes one (ADR 0009).
       topologySpreadConstraints:
         - maxSkew: 1
@@ -75,11 +77,12 @@ spec:
               port: http
             periodSeconds: 10
             timeoutSeconds: 5
-          # Keeps answering while the pod is taken out of the endpoints.
+          # Keeps answering until the load balancer has dropped the pod: it still
+          # sent requests 23 s after a deletion.
           lifecycle:
             preStop:
               sleep:
-                seconds: 15
+                seconds: 40
           # Measured peak over five days: 12m and 27Mi.
           resources:
             requests:
