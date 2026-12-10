@@ -56,7 +56,8 @@ No service imports another's packages.
    the player, credits the bonus and any achievement. It acks and nacks as
    `history` does, on its own.
 
-Sequence diagrams: [one calculation](diagrams/calculate-request.md).
+Sequence diagrams: [one calculation](diagrams/calculate-request.md),
+[login and tokens](diagrams/login.md), [runtime settings](diagrams/settings.md).
 
 ## Eventual consistency
 
@@ -442,6 +443,47 @@ from `internal/platform/telemetry`. Spans, metric names and the local stack:
   expression is read as Prometheus reads it) and `go.yaml.in/yaml/v3` for the
   rule files; both are in the `tools` module only, no service links them. The
   local collector also reads the containers' log files into Loki.
+
+## Confidential data
+
+What makes the system fit for data that must not leak, in one place. Each
+point is decided in the record it links to.
+
+- **Who is asking.** Every service checks the token itself: signature, issuer,
+  audience and expiry. None trusts a header set by another service
+  ([ADR 0007](adr/0007-login-with-keycloak-checked-by-every-service.md),
+  [diagram](diagrams/login.md)). Changing a setting needs the role
+  `config-writer`, and reading or replaying a dead letter needs
+  `deadletter-operator`.
+- **Whose data.** History is stored and read by the user id in the token;
+  another user's entry is a 404. A service owns one schema, and in the
+  cloud its database role can touch nothing else
+  ([ADR 0009](adr/0009-deploy-to-gke-autopilot-with-opentofu.md)).
+- **Messages.** Only `calculate` may publish to `calculations`, which is why
+  `history` may trust the user id in an event. Each consumer may read only
+  its own subscription, and no service may create or delete one
+  ([ADR 0010](adr/0010-a-config-service-and-one-way-for-settings-to-reach-services.md)).
+- **On the wire.** Only the gateway and the login service are public, with
+  managed certificates. The database has a private address and requires TLS.
+  A NetworkPolicy lets only the gateway reach `calculate`, `history` and
+  `game` (ADR 0009).
+- **Secrets.** None is in the repository and no key file exists: OpenTofu
+  generates them into Secret Manager, and each service signs in to Google
+  with its own identity (ADR 0009). The passwords in `compose.yaml` are for
+  the local stack only.
+- **Sessions.** The browser holds a random id. The tokens are in the session
+  row, encrypted with AES-GCM (ADR 0007).
+- **Logs.** No bodies, tokens, passwords or e-mail addresses; the dead-letter
+  service logs neither the payload nor the user
+  ([rules](handbook/rules.md)).
+- **What is kept, and for how long.** History entries until their user
+  clears them. A dead letter holds the whole message, for 30 days after a
+  replay and 90 days otherwise
+  ([ADR 0011](adr/0011-a-dead-letter-service-for-messages-that-cannot-be-consumed.md)).
+- **Not built.** Removing everything about one user on request: clearing the
+  history removes the entries, and nothing removes the player's game or a
+  dead letter before its time. Encryption at rest is the provider's, with
+  no key of our own.
 
 ## `magnitude`
 
