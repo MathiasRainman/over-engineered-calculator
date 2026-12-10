@@ -1,0 +1,40 @@
+# At most one replica of a service is evicted at a time (ADR 0009).
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: gateway
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: gateway
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: calculate
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: calculate
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: history
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: history
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: game
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: game

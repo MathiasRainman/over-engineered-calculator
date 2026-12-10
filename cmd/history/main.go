@@ -49,12 +49,13 @@ func main() {
 
 // run serves and consumes until ctx is done. ready, when not nil, receives the listen address.
 func run(ctx context.Context, cfg config, logger *slog.Logger, ready func(net.Addr)) error {
-	cctx, cancel := context.WithTimeout(ctx, connectTimeout)
-	defer cancel()
-	provider, err := auth.Provider(cctx, cfg.Auth)
+	// The issuer gets its own, longer wait (ADR 0007).
+	provider, err := auth.Provider(ctx, cfg.Auth)
 	if err != nil {
 		return err
 	}
+	cctx, cancel := context.WithTimeout(ctx, connectTimeout)
+	defer cancel()
 	verifier := auth.NewVerifier(provider, cfg.Auth.Audience)
 	pool, err := postgres.Open(cctx, cfg.DatabaseURL, logger, time.Second)
 	if err != nil {

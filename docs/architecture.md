@@ -248,7 +248,7 @@ the page only shows and sends.
 - Login ([ADR 0007](adr/0007-login-with-keycloak-checked-by-every-service.md)):
   every service checks the bearer token itself (issuer, audience
   `calculator-api`, expiry) and the gateway forwards it. At start a service
-  waits up to 30 s for the issuer, then exits. Calculating works
+  waits up to two minutes for the issuer, then exits. Calculating works
   without one; the history routes answer 401 and show only the caller's
   entries. A bad token is a 401 everywhere. `scripts/token.sh` prints a demo
   token. The libraries `go-oidc` and `x/oauth2` handle the protocol, so no JWT
@@ -378,7 +378,7 @@ problem and exits with status 2 when any is wrong. Runtime settings are under
 | `PUBSUB_PROJECT_ID` | all | required |
 | `PUBSUB_EMULATOR_HOST` | all | unset in the cloud |
 | `OIDC_ISSUER_URL`, `OIDC_AUDIENCE` | all | required |
-| `OIDC_DISCOVERY_URL` | all | the issuer URL; locally the inside host |
+| `OIDC_DISCOVERY_URL` | all | the issuer URL; locally and in the cluster the inside host |
 | `DATABASE_URL` | all | required |
 | `OIDC_CLIENT_SECRET`, `SESSION_KEY` (32 bytes, base64), `PUBLIC_URL` | gateway | required |
 | `OIDC_CLIENT_ID` | gateway | `calculator-web` |

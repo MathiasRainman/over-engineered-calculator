@@ -43,9 +43,12 @@ spec:
           env:
             - name: KC_DB
               value: postgres
-            # Browser and pods both use this address (ADR 0009); host from params.env.
+            # The browser's address and the issuer in every token; host from params.env.
             - name: KC_HOSTNAME
               value: https://AUTH_HOST
+            # Pods ask at http://keycloak:8080 and get endpoints on that address (ADR 0009).
+            - name: KC_HOSTNAME_BACKCHANNEL_DYNAMIC
+              value: "true"
             # TLS ends at the load balancer, which sends X-Forwarded-*.
             - name: KC_PROXY_HEADERS
               value: xforwarded

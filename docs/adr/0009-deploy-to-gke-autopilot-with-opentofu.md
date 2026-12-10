@@ -75,3 +75,38 @@ demo, so it must be cheap to keep and gone in one command.
   during a move, as before.
 - **Consequence.** A settings change reaches one gateway replica at once and
   the other at its next refetch, within five minutes (ADR 0010).
+
+## Addition (proposed, 2026-12-10): a node can go away
+
+- **Why.** Minutes after a deploy Autopilot removed a node that held Keycloak
+  and one replica of everything. The public address of Keycloak answered 503
+  until it was back, no service could start, and calculating answered 503 for
+  about 100 seconds. Both gateway replicas then ran on one node.
+- **Two replicas of `calculate`, `history` and `game`**, as of the gateway,
+  preferably one per zone (a topology spread constraint that is a preference),
+  and a PodDisruptionBudget that lets one replica of a service be evicted at
+  a time, so two replicas on one node still leave it one after the other. The gateway is ready only while all three answer, so one of them
+  moving took the page away. `config` and `deadletter` stay at one: services
+  keep their last settings and messages wait in Pub/Sub. This replaces "the
+  other services stay at one" above.
+- **A pause before stopping.** A pod keeps answering for 5 seconds after it is
+  told to stop (40 for the gateway: the load balancer still sent it requests
+  23 seconds after a deletion),
+  so requests sent to it meanwhile are not refused.
+- **Requests sized to use.** A service asked for 250m and 512Mi and peaked at
+  12m and 27Mi over five days. It now asks for 50m and 128Mi: ten pods ask
+  for less than six did.
+- **Pods reach Keycloak inside the cluster.** `OIDC_DISCOVERY_URL` is
+  `http://keycloak:8080/realms/calculator` and Keycloak answers such a request
+  with endpoints on that address (`KC_HOSTNAME_BACKCHANNEL_DYNAMIC`), as under
+  compose. A start or a key fetch no longer depends on public DNS and the load
+  balancer. The issuer in every token stays the public address. This replaces
+  "the pods use the same address" above.
+- **Not changed.** Keycloak and the collector stay at one replica too. While
+  Keycloak moves, nobody can sign in and a starting service waits (ADR 0007);
+  running services keep answering. While the collector moves, telemetry of
+  those seconds is lost.
+- **Not chosen.** A spread that must hold. It was tried first: the project's
+  disk quota allows four nodes, no node in the missing zone had room, and a
+  gateway rollout stood still with the new pod unschedulable. A node that
+  fails without warning can therefore take both replicas of a service.

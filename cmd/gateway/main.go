@@ -34,7 +34,7 @@ const (
 	shutdownTimeout = 10 * time.Second
 	// clientTimeout is below the 10 s request deadline, so a slow service still gets a 503 problem written.
 	clientTimeout = 5 * time.Second
-	// connectTimeout bounds the issuer discovery and the database at startup.
+	// connectTimeout bounds the database at startup.
 	connectTimeout = 60 * time.Second
 )
 
@@ -56,12 +56,13 @@ func main() {
 
 // run serves until ctx is done; ready, when not nil, receives the listen address.
 func run(ctx context.Context, cfg config, logger *slog.Logger, ready func(net.Addr)) error {
-	cctx, cancel := context.WithTimeout(ctx, connectTimeout)
-	defer cancel()
-	provider, err := auth.Provider(cctx, cfg.Auth)
+	// The issuer gets its own, longer wait (ADR 0007).
+	provider, err := auth.Provider(ctx, cfg.Auth)
 	if err != nil {
 		return err
 	}
+	cctx, cancel := context.WithTimeout(ctx, connectTimeout)
+	defer cancel()
 	pool, err := postgres.Open(cctx, cfg.DatabaseURL, logger, time.Second)
 	if err != nil {
 		return err

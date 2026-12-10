@@ -53,7 +53,7 @@ trusted, and the documents show the system as it is.
 As an operator, I want a service to wait for the issuer at start, so that a
 restart of the whole cluster does not end in a crash loop.
 
-- A service retries the issuer discovery for 30 seconds, as the settings
+- A service retries the issuer discovery (30 seconds at first, two minutes since B-14), as the settings
   client does for its first snapshot, and exits only after that.
 - Each failed attempt is not logged; the exit is logged once, with the last
   error.

@@ -16,6 +16,17 @@ spec:
     spec:
       # Bound to Google service account calc-gateway (deploy/tofu/identities.tf).
       serviceAccountName: gateway
+      # The pause below, 10 s to finish requests, and a margin.
+      terminationGracePeriodSeconds: 60
+      # Prefers one replica per zone; never keeps a pod from starting (ADR 0009).
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: gateway
+          matchLabelKeys: [pod-template-hash]
       securityContext:
         runAsNonRoot: true
         runAsUser: 65532
@@ -66,12 +77,19 @@ spec:
               port: http
             periodSeconds: 10
             timeoutSeconds: 5
+          # Keeps answering until the load balancer has dropped the pod: it still
+          # sent requests 23 s after a deletion.
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: 40
+          # Measured peak over five days: 12m and 27Mi.
           resources:
             requests:
-              cpu: 250m
-              memory: 512Mi
+              cpu: 50m
+              memory: 128Mi
             limits:
-              memory: 512Mi
+              memory: 128Mi
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true

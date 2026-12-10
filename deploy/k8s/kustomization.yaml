@@ -22,6 +22,7 @@ resources:
   - keycloak-setup.yaml
   - ingress.yaml
   - network-policy.yaml
+  - disruption.yaml
 
 configMapGenerator:
   # Source of the replacements only; not applied to the cluster.
@@ -40,8 +41,9 @@ configMapGenerator:
       - ENVIRONMENT=production
       - CONFIG_URL=http://config:8080
       - OIDC_AUDIENCE=calculator-api
-      # Pods use the public issuer too, so OIDC_DISCOVERY_URL stays unset.
+      # The issuer is the public address; pods reach Keycloak inside the cluster.
       - OIDC_ISSUER_URL=https://AUTH_HOST/realms/calculator
+      - OIDC_DISCOVERY_URL=http://keycloak:8080/realms/calculator
       - PUBSUB_PROJECT_ID=PROJECT_ID
       # Telemetry goes to the collector (ADR 0012); 10 % of new traces are kept.
       - OTEL_EXPORTER_OTLP_ENDPOINT=http://collector:4318
@@ -81,6 +83,7 @@ replacements:
         fieldPaths:
           - data.PUBSUB_PROJECT_ID
           - data.LOG_TRACE_PROJECT
+  # A name in brackets is matched as a pattern: anchor it, or KC_HOSTNAME_* match too.
   - source: {kind: ConfigMap, name: params, fieldPath: data.AUTH_HOST}
     targets:
       - select: {kind: ConfigMap, name: services}
@@ -89,7 +92,7 @@ replacements:
         options: {delimiter: "/", index: 2}
       - select: {kind: Deployment, name: keycloak}
         fieldPaths:
-          - spec.template.spec.containers.[name=keycloak].env.[name=KC_HOSTNAME].value
+          - spec.template.spec.containers.[name=keycloak].env.[name=^KC_HOSTNAME$].value
         options: {delimiter: "/", index: 2}
       - select: {kind: HTTPRoute, name: auth}
         fieldPaths:

@@ -54,12 +54,18 @@ spec:
               port: http
             periodSeconds: 10
             timeoutSeconds: 5
+          # Keeps answering while the pod is taken out of the endpoints.
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: 5
+          # Measured peak over five days: 12m and 27Mi.
           resources:
             requests:
-              cpu: 250m
-              memory: 512Mi
+              cpu: 50m
+              memory: 128Mi
             limits:
-              memory: 512Mi
+              memory: 128Mi
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
