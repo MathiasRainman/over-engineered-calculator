@@ -2,17 +2,21 @@
   <section class="hero" aria-labelledby="hero-title">
     <div class="wrap">
       <div class="hero-head">
-        <div>
+        <div class="hero-lede">
           <p class="eyebrow">Six services <span aria-hidden="true">·</span> one outbox <span aria-hidden="true">·</span> zero floats</p>
           <h1 id="hero-title">The calculator that takes the long way&nbsp;round.</h1>
-        </div>
-        <div class="hero-lede">
           <p>Exact decimal arithmetic, scientific functions and a history, served by six Go services that talk through an <button type="button" class="term" popovertarget="term-outbox">outbox</button> and <button type="button" class="term" popovertarget="term-pubsub">Pub/Sub</button>. Far more machinery than a sum needs, and every piece of it tested.</p>
           <p class="hero-cta">
             <a href="#calculator" role="button">Try a sum</a>
             <a href="#route" role="button" class="secondary outline">Follow it through</a>
           </p>
         </div>
+        <dl class="stats" aria-label="In numbers">
+          <div><dt>default precision</dt><dd>34<span> digits</span></dd></div>
+          <div><dt>largest factorial</dt><dd>1000!</dd></div>
+          <div><dt>services to add 2 + 2</dt><dd>3</dd></div>
+          <div><dt><button type="button" class="term" popovertarget="term-floats">binary floats</button> used</dt><dd>0</dd></div>
+        </dl>
       </div>
 
       <div class="bench">
@@ -34,12 +38,6 @@
         </section>
       </div>
 
-      <dl class="stats">
-        <div><dt>default precision</dt><dd>34<span> digits</span></dd></div>
-        <div><dt>largest factorial</dt><dd>1000!</dd></div>
-        <div><dt>services to add 2 + 2</dt><dd>3</dd></div>
-        <div><dt><button type="button" class="term" popovertarget="term-floats">binary floats</button> used</dt><dd>0</dd></div>
-      </dl>
     </div>
   </section>
 
@@ -126,6 +124,19 @@
         <p class="eyebrow"><span class="num">02</span> The parts</p>
         <h2 id="features-title">Serious about small sums</h2>
       </header>
+
+      <table class="parts">
+        <caption>Parts list</caption>
+        <thead><tr><th scope="col">No.</th><th scope="col">Service</th><th scope="col">Job</th></tr></thead>
+        <tbody>
+          <tr><td>1</td><th scope="row">gateway</th><td>The public address: serves these pages and the API, and checks every request against the contract.</td></tr>
+          <tr><td>2</td><th scope="row">calculate</th><td>Parses and evaluates the expression in exact decimal, and records the event in its outbox.</td></tr>
+          <tr><td>3</td><th scope="row">history</th><td>Listens for calculations and keeps each signed-in visitor's list.</td></tr>
+          <tr><td>4</td><th scope="row">game</th><td>Keeps the score of Carry the One and pays a bonus for every real calculation.</td></tr>
+          <tr><td>5</td><th scope="row">config</th><td>Hands out the settings that can change while the others run.</td></tr>
+          <tr><td>6</td><th scope="row">deadletter</th><td>Keeps the messages no service could handle, so none is lost.</td></tr>
+        </tbody>
+      </table>
 
       <div class="cards">
         <article class="card">

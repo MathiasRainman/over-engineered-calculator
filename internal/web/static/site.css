@@ -1,7 +1,9 @@
 /* Over-engineered calculator: the site layer on top of Pico CSS v2.
-   One idea: the page is a calculator's paper and its display. Numbers are
-   always monospace with tabular figures; the one accent is the orange of
-   the "=" key; dark "display" panels appear in both themes.
+   One idea: the page is an engineering drawing of a calculator. Blueprint
+   blue on drafting paper, a faint grid, square corners, hairlines, and
+   labels set like a drawing's: small, spaced capitals in the numeral face.
+   Numbers are always monospace with tabular figures; the dark "display"
+   panels appear in both themes.
 
    This file: tokens, Pico overrides, base, nav, sections, glossary, toast,
    footer, motion. home.css and game.css hold the pages. No inline styles
@@ -9,40 +11,42 @@
 
 :root:not([data-theme=dark]),
 [data-theme=light] {
-  --paper: #f6f3ee;
-  --band: #efeae2;
-  --surface: #fffdf9;
-  --ink: #1b1916;
-  --muted: #6a6259;
-  --secondary: #4f4840;
-  --line: #e2dbd0;
-  --line-strong: #cfc6b8;
-  --accent: #c2410c;
-  --accent-strong: #9a3412;
+  --paper: #f2f5f9;
+  --band: #e7edf4;
+  --surface: #ffffff;
+  --ink: #0e1a2b;
+  --muted: #55657b;
+  --secondary: #34465d;
+  --line: #d2dbe6;
+  --line-strong: #b1c0d1;
+  --accent: #1d4ed8;
+  --accent-strong: #1e3a8a;
   --accent-ink: #ffffff;
-  --accent-soft: #fbe6d6;
-  --tape: #fffefa;
-  --tape-edge: #e9e2d6;
-  --shadow: 0 1px 0 rgb(40 28 12 / 4%), 0 24px 48px -28px rgb(40 28 12 / 35%);
+  --accent-soft: #dce7ff;
+  --tape: #ffffff;
+  --tape-edge: #b1c0d1;
+  --grid: rgb(29 78 216 / 5%);
+  --shadow: 0 1px 0 rgb(14 26 43 / 4%), 0 18px 36px -26px rgb(14 26 43 / 45%);
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme]) {
-    --paper: #12110f;
-    --band: #181614;
-    --surface: #1b1917;
-    --ink: #ede8e1;
-    --muted: #a39b91;
-    --secondary: #c9c1b6;
-    --line: #2d2a26;
-    --line-strong: #403b35;
-    --accent: #fb923c;
-    --accent-strong: #ea7a1f;
-    --accent-ink: #1b0f05;
-    --accent-soft: #3b2212;
-    --tape: #1d1b18;
-    --tape-edge: #2d2a26;
-    --shadow: 0 1px 0 rgb(0 0 0 / 30%), 0 24px 48px -24px rgb(0 0 0 / 70%);
+    --paper: #0a1322;
+    --band: #0d192c;
+    --surface: #101f37;
+    --ink: #e6eefb;
+    --muted: #8fa3bf;
+    --secondary: #c0cee2;
+    --line: #1c3050;
+    --line-strong: #2c476f;
+    --accent: #6cc6ff;
+    --accent-strong: #9ad9ff;
+    --accent-ink: #04121f;
+    --accent-soft: #12305a;
+    --tape: #0f1d33;
+    --tape-edge: #2c476f;
+    --grid: rgb(108 198 255 / 5%);
+    --shadow: 0 1px 0 rgb(0 0 0 / 30%), 0 18px 36px -22px rgb(0 0 0 / 80%);
   }
 }
 
@@ -52,15 +56,16 @@
 :root:not([data-theme=dark]),
 [data-theme] {
   --mono: ui-monospace, "SF Mono", "JetBrains Mono", "Cascadia Mono", "Fira Code", Menlo, Consolas, "DejaVu Sans Mono", monospace;
-  --lcd: #0d0c0b;
-  --lcd-ink: #fbf4ea;
-  --lcd-muted: #9a9187;
+  --lcd: #06101d;
+  --lcd-ink: #e9f3ff;
+  --lcd-muted: #86a0bf;
   --problem: #ff9b85;
+  --r: 0.2rem;
 
   --pico-font-family-monospace: var(--mono);
   --pico-font-size: 100%;
   --pico-line-height: 1.55;
-  --pico-border-radius: 0.6rem;
+  --pico-border-radius: var(--r);
   --pico-background-color: var(--paper);
   --pico-color: var(--ink);
   --pico-h1-color: var(--ink);
@@ -103,22 +108,22 @@
 
 /* The device and the game display are always dark. */
 [data-theme=dark] {
-  --accent: #fb923c;
-  --accent-strong: #c2410c;
-  --accent-ink: #1b0f05;
-  --accent-soft: #3b2212;
-  --accent-hover: #fdab68;
-  --device: #1d1b19;
-  --device-line: #35312c;
-  --lcd-line: #3d3832;
-  --lcd-dim: #6f675e;
+  --accent: #6cc6ff;
+  --accent-strong: #2f7fd0;
+  --accent-ink: #04121f;
+  --accent-soft: #12305a;
+  --accent-hover: #9ad9ff;
+  --device: #0d1a2e;
+  --device-line: #24406a;
+  --lcd-line: #2a4a78;
+  --lcd-dim: #56708f;
   --ok: #8fd6a4;
 
   --pico-background-color: var(--device);
-  --pico-color: #ede8e1;
-  --pico-muted-color: #a39b91;
+  --pico-color: #e6eefb;
+  --pico-muted-color: #8fa3bf;
   --pico-muted-border-color: var(--device-line);
-  --pico-form-element-background-color: #141311;
+  --pico-form-element-background-color: #081424;
   --pico-form-element-border-color: var(--lcd-line);
   --pico-form-element-focus-color: var(--accent);
   --pico-form-element-color: var(--lcd-ink);
@@ -130,8 +135,19 @@ html { scroll-padding-top: 5rem; }
 body > header,
 body > main,
 body > footer { padding-block: 0; }
-body { background: var(--paper); color: var(--ink); text-rendering: optimizeLegibility; }
+body {
+  background:
+    linear-gradient(var(--grid) 1px, transparent 1px) 0 0 / 1.5rem 1.5rem,
+    linear-gradient(90deg, var(--grid) 1px, transparent 1px) 0 0 / 1.5rem 1.5rem,
+    var(--paper);
+  color: var(--ink);
+  text-rendering: optimizeLegibility;
+}
+
 h1, h2, h3 { letter-spacing: -0.02em; text-wrap: balance; }
+
+/* Titles are set in the numeral face, like the lettering on a drawing. */
+.hero h1, .section-head h1, .section-head h2 { font-family: var(--mono); }
 p { text-wrap: pretty; }
 
 code, kbd, pre, output, .num {
@@ -172,7 +188,7 @@ kbd {
   padding: 0.05em 0.45em;
   border: 1px solid var(--line-strong);
   border-bottom-width: 2px;
-  border-radius: 0.35rem;
+  border-radius: var(--r);
   background: var(--surface);
   color: var(--ink);
   font-size: 0.85em;
@@ -183,20 +199,26 @@ kbd {
 .wrap { width: 100%; max-width: 74rem; margin-inline: auto; padding-inline: clamp(1rem, 4vw, 2.5rem); }
 
 .eyebrow {
-  margin-bottom: 0.75rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem 0.6rem;
+  margin-bottom: 0.4rem;
   color: var(--accent);
-  font-size: 0.78rem;
+  font-size: 0.74rem;
   font-weight: 600;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.14em;
   text-transform: uppercase;
 }
 
 .eyebrow .num {
   display: inline-block;
-  margin-right: 0.6rem;
-  padding: 0.1rem 0.4rem;
-  border: 1px solid currentColor;
-  border-radius: 0.3rem;
+  padding: 0.1rem 0.45rem;
+  background: var(--accent);
+  color: var(--accent-ink);
+  letter-spacing: 0.04em;
+  border: 1px solid var(--accent);
+  border-radius: var(--r);
 }
 
 .skip {
@@ -205,7 +227,7 @@ kbd {
   left: 1rem;
   z-index: 100;
   padding: 0.5rem 1rem;
-  border-radius: 0.5rem;
+  border-radius: var(--r);
   background: var(--accent);
   color: var(--accent-ink);
 }
@@ -225,7 +247,7 @@ kbd {
   display: inline-block;
   padding: 0.05rem 0.45rem;
   border: 1px solid currentColor;
-  border-radius: 999px;
+  border-radius: var(--r);
   font-size: 0.7rem;
   font-weight: 600;
   letter-spacing: 0.04em;
@@ -262,7 +284,7 @@ kbd {
   margin-left: 0.5rem;
   padding: 0.3rem 0.75rem !important;
   border: 1px solid var(--line-strong);
-  border-radius: 999px;
+  border-radius: var(--r);
   background: var(--surface);
   font-size: 0.85rem !important;
   font-variant-numeric: tabular-nums;
@@ -275,7 +297,7 @@ kbd {
 
 .nav-play {
   padding: 0.05rem 0.5rem;
-  border-radius: 999px;
+  border-radius: var(--r);
   background: var(--accent);
   color: var(--accent-ink);
   font-size: 0.72rem;
@@ -290,14 +312,15 @@ kbd {
 .nav-digits.is-bumped .nav-digits-dot { animation: pulse 0.9s ease-out; }
 
 .section { padding-block: clamp(3.5rem, 8vw, 6.5rem); }
-.section-head { max-width: 44rem; margin-bottom: clamp(2rem, 4vw, 3rem); }
+.section-head { max-width: 46rem; margin-bottom: clamp(2rem, 4vw, 3rem); padding-left: 1.25rem; border-left: 3px solid var(--accent); }
 
 .section-head h2,
 .section-head h1 {
+  margin-top: 0;
   margin-bottom: 0.75rem;
-  font-size: clamp(1.9rem, 3.6vw, 2.8rem);
-  font-weight: 800;
-  letter-spacing: -0.03em;
+  font-size: clamp(1.7rem, 3.2vw, 2.5rem);
+  font-weight: 700;
+  letter-spacing: -0.045em;
   line-height: 1.08;
 }
 
@@ -327,7 +350,7 @@ kbd {
   padding: 0;
   border: 0;
   border-bottom: 1px dotted currentColor;
-  border-radius: 0;
+  border-radius: var(--r);
   background: none;
   color: inherit;
   font: inherit;
@@ -343,7 +366,7 @@ kbd {
   width: min(24rem, calc(100vw - 2rem));
   padding: 1.1rem 1.25rem 0.9rem;
   border: 1px solid var(--line-strong);
-  border-radius: 1rem;
+  border-radius: var(--r);
   background: var(--surface);
   box-shadow: var(--shadow);
   color: var(--ink);
@@ -367,7 +390,7 @@ kbd {
   max-width: min(22rem, calc(100vw - 2rem));
   padding: 0.75rem 1rem;
   border: 1px solid var(--accent);
-  border-radius: 0.8rem;
+  border-radius: var(--r);
   background: var(--surface);
   box-shadow: var(--shadow);
   font-size: 0.88rem;
@@ -416,7 +439,7 @@ body > .site-foot { padding-block: 3rem; border-top: 1px solid var(--line); }
   .float { display: none; }
 }
 
-.nav-member { padding: 0 0.45rem; border: 1px solid #d4a73a; border-radius: 999px; color: #d4a73a; font-size: 0.7rem; font-weight: 700; text-transform: uppercase; }
+.nav-member { padding: 0 0.45rem; border: 1px solid #d4a73a; border-radius: var(--r); color: #d4a73a; font-size: 0.7rem; font-weight: 700; text-transform: uppercase; }
 /* Header: no item ever wraps inside itself. As the window narrows the
    muted "calculator", " or sign up" and the Member badge go first, then the
    links move to their own row below the brand and scroll sideways. */
@@ -443,7 +466,7 @@ body > .site-foot { padding-block: 3rem; border-top: 1px solid var(--line); }
 
 /* Settings page (config writers only) */
 .settings-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 1rem; }
-.settings-list .setting { list-style: none; margin: 0; padding: 1rem 1.25rem; border: 1px solid var(--line); border-radius: 0.75rem; }
+.settings-list .setting { list-style: none; margin: 0; padding: 1rem 1.25rem; border: 1px solid var(--line); border-radius: var(--r); }
 .setting-head { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; }
 .setting-head label { margin: 0; font-weight: 600; }
 .setting-doc { margin: 0.4rem 0 0.2rem; }
