@@ -77,9 +77,13 @@ func validRequestID(id string) bool {
 	return true
 }
 
+// probes are the routes Kubernetes asks every few seconds.
+var probes = map[string]bool{"GET /healthz": true, "GET /readyz": true}
+
 // AccessLog writes one line per request after the response: the route
 // pattern and an httpRequest group in the shape Cloud Logging reads. It logs
-// the path without the query string and never the headers or the body.
+// the path without the query string and never the headers or the body. A
+// probe that answers 200 writes no line; a failing probe does.
 //
 // route returns the pattern that matches a request, normally from
 // [http.ServeMux.Handler]. The middleware cannot read req.Pattern itself: the
@@ -95,8 +99,12 @@ func AccessLog(logger *slog.Logger, route func(*http.Request) string) Middleware
 			if status == 0 {
 				status = http.StatusOK
 			}
+			pattern := route(req)
+			if status == http.StatusOK && probes[pattern] {
+				return
+			}
 			logger.LogAttrs(req.Context(), slog.LevelInfo, "request",
-				slog.String("route", route(req)),
+				slog.String("route", pattern),
 				slog.Group("httpRequest",
 					slog.String("requestMethod", req.Method),
 					slog.String("requestUrl", req.URL.Path),
