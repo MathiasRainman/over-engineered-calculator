@@ -18,11 +18,11 @@ spec:
       serviceAccountName: gateway
       # The pause below, 10 s to finish requests, and a margin.
       terminationGracePeriodSeconds: 60
-      # One replica per zone, so a node or a zone going away takes one (ADR 0009).
+      # Prefers one replica per zone; never keeps a pod from starting (ADR 0009).
       topologySpreadConstraints:
         - maxSkew: 1
           topologyKey: topology.kubernetes.io/zone
-          whenUnsatisfiable: DoNotSchedule
+          whenUnsatisfiable: ScheduleAnyway
           labelSelector:
             matchLabels:
               app.kubernetes.io/name: gateway
