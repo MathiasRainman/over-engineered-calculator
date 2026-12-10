@@ -22,7 +22,10 @@ window.CarryTheOne = (function () {
     { id: "relay", key: "↻", name: "Outbox relay", blurb: "Polls every 500 ms. Never drops a digit." },
     { id: "topic", key: "⇉", name: "Pub/Sub topic", blurb: "Delivers at least once. Often more." },
     { id: "svc", key: "▣", name: "Microservice", blurb: "Does one thing. Needs three others to do it." },
-    { id: "adr", key: "§", name: "Decision record", blurb: "Produces digits by precedent." }
+    { id: "adr", key: "§", name: "Decision record", blurb: "Produces digits by precedent." },
+    { id: "dlq", key: "☠", name: "Dead-letter queue", blurb: "Keeps what nobody could read. It still counts." },
+    { id: "otel", key: "◔", name: "Collector", blurb: "Counts the digits that count the digits." },
+    { id: "gke", key: "☸", name: "Cluster", blurb: "Runs all of it. Takes a node away when you look elsewhere." }
   ];
   var UPGRADES = [
     { id: "carry", name: "Carry the one", effect: "Presses pay ×3" },
@@ -32,7 +35,11 @@ window.CarryTheOne = (function () {
     { id: "rassoc", name: "Right-associative", effect: "Exponents ×2" },
     { id: "bignum", name: "Arbitrary precision", effect: "Factorials ×2" },
     { id: "skip", name: "SKIP LOCKED", effect: "Outbox relays ×2" },
-    { id: "idem", name: "Idempotent consumer", effect: "Everything ×1.5" }
+    { id: "idem", name: "Idempotent consumer", effect: "Everything ×1.5" },
+    { id: "redeliver", name: "At least once", effect: "Pub/Sub topics ×2" },
+    { id: "replica", name: "Second replica", effect: "Microservices ×2" },
+    { id: "accepted", name: "Status: accepted", effect: "Decision records ×2" },
+    { id: "replay", name: "Replay", effect: "Dead-letter queues ×2" }
   ];
 
   function find(list, id) {

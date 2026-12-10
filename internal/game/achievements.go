@@ -27,6 +27,23 @@ var Achievements = []Achievement{
 	{"degrees", "Degrees of freedom", func(_ *Player, ev events.CalculationPerformed) bool { return ev.AngleUnit == "degrees" }},
 	{"ten_steps", "Show your work", func(_ *Player, ev events.CalculationPerformed) bool { return len(ev.Steps) >= 10 }},
 	{"huge_result", "Astronomical", func(_ *Player, ev events.CalculationPerformed) bool { return decimalExponent(ev.Result) >= 100 }},
+	{"thousand_calculations", "Human calculator", func(player *Player, _ events.CalculationPerformed) bool { return player.Calculations >= 1000 }},
+	{"zero_result", "Much ado about nothing", func(_ *Player, ev events.CalculationPerformed) bool { return isZero(ev.Result) }},
+	{"negative_result", "In the red", func(_ *Player, ev events.CalculationPerformed) bool {
+		return strings.HasPrefix(ev.Result, "-") && !isZero(ev.Result)
+	}},
+	{"factorial", "Getting out of hand", func(_ *Player, ev events.CalculationPerformed) bool { return strings.Contains(ev.Canonical, "!") }},
+	{"long_expression", "Run-on sentence", func(_ *Player, ev events.CalculationPerformed) bool { return len(ev.Expression) >= longExpression }},
+}
+
+// longExpression is the length, in bytes as typed, that earns "long_expression".
+const longExpression = 60
+
+// isZero tells whether a result as the calculator writes it is zero: it has
+// a digit and no digit other than 0 before any exponent.
+func isZero(str string) bool {
+	mant, _, _ := strings.Cut(strings.ToLower(str), "e")
+	return strings.ContainsRune(mant, '0') && !strings.ContainsAny(mant, "123456789")
 }
 
 func achievementTitle(id string) string {

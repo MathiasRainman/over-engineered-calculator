@@ -640,7 +640,7 @@ components:
       properties:
         id:
           type: string
-          enum: [add, mul, pow, fac, relay, topic, svc, adr]
+          enum: [add, mul, pow, fac, relay, topic, svc, adr, dlq, otel, gke]
         owned:
           type: integer
           format: int32
@@ -663,7 +663,7 @@ components:
       properties:
         id:
           type: string
-          enum: [carry, exact, contract, prec, rassoc, bignum, skip, idem]
+          enum: [carry, exact, contract, prec, rassoc, bignum, skip, idem, redeliver, replica, accepted, replay]
         price:
           $ref: '#/components/schemas/Amount'
         state:

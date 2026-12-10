@@ -161,7 +161,7 @@ func TestAcceptancePlay(test *testing.T) {
 	}
 	tok := app.iss.Token(test, "user-1", "demo")
 	code, st := app.do(tok, "GET", "/v1/game", "")
-	if code != 200 || amount(st, "balance")["display"] != "0" || len(st["operators"].([]any)) != 8 {
+	if code != 200 || amount(st, "balance")["display"] != "0" || len(st["operators"].([]any)) != 11 {
 		test.Fatalf("new game: %d %v", code, st)
 	}
 	time.Sleep(time.Second) // let the press allowance fill

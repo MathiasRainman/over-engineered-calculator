@@ -73,8 +73,11 @@ func (e ExpressionProblemKind) Valid() bool {
 const (
 	Add   GameOperatorId = "add"
 	Adr   GameOperatorId = "adr"
+	Dlq   GameOperatorId = "dlq"
 	Fac   GameOperatorId = "fac"
+	Gke   GameOperatorId = "gke"
 	Mul   GameOperatorId = "mul"
+	Otel  GameOperatorId = "otel"
 	Pow   GameOperatorId = "pow"
 	Relay GameOperatorId = "relay"
 	Svc   GameOperatorId = "svc"
@@ -88,9 +91,15 @@ func (e GameOperatorId) Valid() bool {
 		return true
 	case Adr:
 		return true
+	case Dlq:
+		return true
 	case Fac:
 		return true
+	case Gke:
+		return true
 	case Mul:
+		return true
+	case Otel:
 		return true
 	case Pow:
 		return true
@@ -128,19 +137,25 @@ func (e GameStatePresence) Valid() bool {
 
 // Defines values for GameUpgradeId.
 const (
-	Bignum   GameUpgradeId = "bignum"
-	Carry    GameUpgradeId = "carry"
-	Contract GameUpgradeId = "contract"
-	Exact    GameUpgradeId = "exact"
-	Idem     GameUpgradeId = "idem"
-	Prec     GameUpgradeId = "prec"
-	Rassoc   GameUpgradeId = "rassoc"
-	Skip     GameUpgradeId = "skip"
+	Accepted  GameUpgradeId = "accepted"
+	Bignum    GameUpgradeId = "bignum"
+	Carry     GameUpgradeId = "carry"
+	Contract  GameUpgradeId = "contract"
+	Exact     GameUpgradeId = "exact"
+	Idem      GameUpgradeId = "idem"
+	Prec      GameUpgradeId = "prec"
+	Rassoc    GameUpgradeId = "rassoc"
+	Redeliver GameUpgradeId = "redeliver"
+	Replay    GameUpgradeId = "replay"
+	Replica   GameUpgradeId = "replica"
+	Skip      GameUpgradeId = "skip"
 )
 
 // Valid indicates whether the value is a known member of the GameUpgradeId enum.
 func (e GameUpgradeId) Valid() bool {
 	switch e {
+	case Accepted:
+		return true
 	case Bignum:
 		return true
 	case Carry:
@@ -154,6 +169,12 @@ func (e GameUpgradeId) Valid() bool {
 	case Prec:
 		return true
 	case Rassoc:
+		return true
+	case Redeliver:
+		return true
+	case Replay:
+		return true
+	case Replica:
 		return true
 	case Skip:
 		return true
