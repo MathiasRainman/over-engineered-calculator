@@ -76,7 +76,7 @@ demo, so it must be cheap to keep and gone in one command.
 - **Consequence.** A settings change reaches one gateway replica at once and
   the other at its next refetch, within five minutes (ADR 0010).
 
-## Addition (proposed, 2026-12-10): a node can go away
+## Addition (accepted, 2026-12-10): a node can go away
 
 - **Why.** Minutes after a deploy Autopilot removed a node that held Keycloak
   and one replica of everything. The public address of Keycloak answered 503

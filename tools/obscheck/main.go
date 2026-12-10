@@ -190,7 +190,7 @@ func checkParsed(where, expr string, series map[string]bool) []error {
 			}
 		}
 		if !series[name] {
-			errs = append(errs, fmt.Errorf("%s: %q is not a registered metric (internal/platform/telemetry)", where, name))
+			errs = append(errs, fmt.Errorf("%s: %q is not a registered metric (internal/platform/telemetry or deploy/observability/platform-series)", where, name))
 		}
 		return nil
 	})
