@@ -68,7 +68,8 @@ that a gap in a graph means the service was silent.
 - First find why one request held a series twice, and write the cause into
   [observability](handbook/observability.md).
 - The exporter retries an answer that says "retry", with a queue that has a
-  limit.
+  limit. Not possible with this exporter, which has no retry setting; the
+  duplicates are fixed, the retry moves to "Later".
 - On the hosted copy, a day passes without "Dropping data" in the
   collector's log.
 
@@ -174,6 +175,9 @@ As a player, I want the rate on the page to be the rate my balance grows at.
 
 ## Later, not ordered
 
+- Metric batches that Google answers with "Internal error" are retried: the
+  Managed Prometheus exporter cannot, so this means sending OTLP to Google
+  with the collector's own retry and queue, and an addition to ADR 0012.
 - A first feature switch, together with the feature it switches
   ([ADR 0010](adr/0010-a-config-service-and-one-way-for-settings-to-reach-services.md)).
 - A target per route for latency and errors (left open in

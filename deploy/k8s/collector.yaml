@@ -56,6 +56,12 @@ data:
               - delete_key(attributes, "instance") where attributes["exported_instance"] != nil
               - set(attributes["exported_project_id"], attributes["project_id"]) where attributes["project_id"] != nil
               - delete_key(attributes, "project_id") where attributes["exported_project_id"] != nil
+      # A replica that stops sends its last numbers right after a periodic
+      # export. Both would reach Managed Prometheus in one request, which
+      # rejects two points of one series. This keeps the latest point of each
+      # series; it must stay longer than the batch timeout below.
+      interval:
+        interval: 10s
       batch:
         send_batch_size: 200
         send_batch_max_size: 200
@@ -75,6 +81,11 @@ data:
     service:
       extensions: [health_check]
       telemetry:
+        # JSON on stdout, so Cloud Logging stores no plain line as an error.
+        logs:
+          encoding: json
+          output_paths: [stdout]
+          error_output_paths: [stderr]
         metrics:
           level: none
       pipelines:
@@ -84,7 +95,7 @@ data:
           exporters: [googlecloud]
         metrics:
           receivers: [otlp]
-          processors: [memory_limiter, resourcedetection, resource/namespace, transform/reserved_labels, batch]
+          processors: [memory_limiter, resourcedetection, resource/namespace, transform/reserved_labels, interval, batch]
           exporters: [googlemanagedprometheus]
 ---
 apiVersion: apps/v1

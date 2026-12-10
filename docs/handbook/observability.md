@@ -166,6 +166,19 @@ from the local stack.
 - **Logs** stay on stdout and reach Cloud Logging. `LOG_TRACE_PROJECT` is set
   to the project id, so the trace field is `projects/<id>/traces/<trace id>`
   and Cloud Logging links each line to its trace.
+- **Two points of one series.** A replica that stops sends its last numbers
+  at once, usually seconds after a periodic export. The collector's batch put
+  both in one request, and Managed Prometheus rejects a request that holds a
+  series twice ("Duplicate TimeSeries encountered"): nine batches from
+  2026-12-05 to 2026-12-10, each 0 to 5 seconds after the named pod logged
+  "shutting down". The `interval` processor now keeps the latest point of
+  each series per 10 seconds, ahead of the 5 second batch, so a request holds
+  a series once. A point is at most 10 seconds later than before.
+- **No retry.** The `googlemanagedprometheus` exporter has no
+  `retry_on_failure` setting; its client retries what Google marks as
+  retryable, and an "Internal error" answer is dropped (17 batches in the
+  same days). Retrying those needs another exporter, see the backlog.
+- **The collector's own log** is JSON on stdout with its level in `level`.
 - The collector's Google service account, `calc-collector`, holds
   `roles/cloudtrace.agent` and `roles/monitoring.metricWriter`, bound to the
   Kubernetes service account `collector` by Workload Identity
