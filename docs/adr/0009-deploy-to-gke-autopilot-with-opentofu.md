@@ -64,3 +64,14 @@ demo, so it must be cheap to keep and gone in one command.
 - One replica each means a short gap in history and login during a rollout or a node change; calculating answers 503 for that moment.
 - Running cost is the database, the load balancer and five or six small pods; the README states the measured monthly figure once it has run for a week.
 - Nothing prunes old images or old revisions yet.
+
+## Addition (accepted, 2026-12-10): two gateway replicas
+
+- **Why.** Autopilot moves pods between nodes. With one replica each move was
+  some seconds without the page; it happened minutes after a deploy.
+- **What changes.** The gateway runs two replicas. Its sessions and the
+  logins in flight are rows in Postgres, so either replica answers any
+  request. The other services stay at one: the gateway answers 503 for them
+  during a move, as before.
+- **Consequence.** A settings change reaches one gateway replica at once and
+  the other at its next refetch, within five minutes (ADR 0010).
