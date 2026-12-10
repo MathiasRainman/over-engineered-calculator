@@ -132,6 +132,23 @@ func TestAccessLogDefaultsTo200(test *testing.T) {
 	}
 }
 
+// A probe that answers 200 writes no line; a failing probe does.
+func TestAccessLogSkipsHealthyProbes(test *testing.T) {
+	for _, tc := range []struct {
+		route  string
+		status int
+		lines  int
+	}{{"GET /healthz", 200, 0}, {"GET /readyz", 200, 0}, {"GET /readyz", 503, 1}, {"GET /v1/history", 200, 1}} {
+		var buf bytes.Buffer
+		handler := http.HandlerFunc(func(res http.ResponseWriter, _ *http.Request) { res.WriteHeader(tc.status) })
+		httpserver.AccessLog(testLogger(&buf), func(*http.Request) string { return tc.route })(handler).
+			ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil))
+		if got := strings.Count(buf.String(), "\n"); got != tc.lines {
+			test.Errorf("%s %d: %d lines, want %d", tc.route, tc.status, got, tc.lines)
+		}
+	}
+}
+
 func TestRecover(test *testing.T) {
 	var buf bytes.Buffer
 	handler := httpserver.Chain(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
