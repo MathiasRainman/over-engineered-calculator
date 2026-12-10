@@ -27,6 +27,8 @@ Boxes (built)
   Postgres: one database; schema gateway (sessions, logins); schema calculate (outbox); schema history (entries, processed_events); schema game (players, achievements, processed_events); schema config (settings, changes, outbox); schema deadletter (messages, outbox)
   login: Keycloak, accounts, sessions for web, tokens for the API
   gate: scripts/check.sh, run by the pre-push hook and by CI
+  cloud deploy: Kubernetes, OpenTofu, applied by hand
+  telemetry: OpenTelemetry traces and metrics
 
 Arrows (built)
   API client -> gateway: REST
@@ -34,6 +36,8 @@ Arrows (built)
   gateway -> calculate: HTTP/JSON: create
   gateway -> history: HTTP/JSON: list, get, clear
   gateway -> game: HTTP/JSON: state, press, buy, refactor
+  gateway -> login: sign-in, token keys (every service fetches the keys; one arrow drawn)
+  gateway -> config: settings, every service (one arrow drawn)
   calculate -> Postgres: outbox row, 1 tx
   calculate -> Pub/Sub: publish
   Pub/Sub -> history: at least once
@@ -44,5 +48,3 @@ Arrows (built)
 
 Boxes (planned)
   left:   silly topology: split past reason, to measure the cost
-  left:   cloud deploy: Kubernetes, OpenTofu, deploy from CI
-  right:  telemetry: OpenTelemetry traces, metrics and logs

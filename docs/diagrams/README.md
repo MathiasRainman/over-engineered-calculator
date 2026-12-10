@@ -8,7 +8,9 @@ source; change both together.
 
 | File | Shows |
 | --- | --- |
-| [calculate-request.md](calculate-request.md) | One calculation: the request, then the event from outbox to history. |
+| [calculate-request.md](calculate-request.md) | One calculation: the request with its token check and steps, then the event from outbox to history or to the dead letters. |
+| [login.md](login.md) | Sign-in on the page, and the token check every service makes. |
+| [settings.md](settings.md) | A settings change on its way to every replica, and what a replica does at start. |
 | [data-model.md](data-model.md) | The tables, by schema. |
 
 Conventions: Mermaid 11, with no colours set, so the diagrams read the same in

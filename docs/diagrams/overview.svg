@@ -145,6 +145,9 @@
   <text class="pt c" x="135" y="242">sessions for web,</text>
   <text class="pt c" x="135" y="264">tokens for the API</text>
 
+  <path class="edge" d="M258,228 H232" marker-end="url(#a)"/>
+  <text class="lab e" x="256" y="158">sign-in, token keys</text>
+
   <!-- game, built, left (ADR 0008) -->
   <rect class="built" x="40" y="312" width="190" height="140" rx="6"/>
   <text class="h c" x="135" y="338">game</text>
@@ -164,10 +167,10 @@
   <text class="pt c" x="135" y="528">split past reason,</text>
   <text class="pt c" x="135" y="550">to measure the cost</text>
 
-  <rect class="planned" x="40" y="722" width="190" height="84" rx="6"/>
-  <text class="ph c" x="135" y="748">cloud deploy</text>
+  <rect class="built" x="40" y="722" width="190" height="84" rx="6"/>
+  <text class="h c" x="135" y="748">cloud deploy</text>
   <text class="pt c" x="135" y="772">Kubernetes, OpenTofu,</text>
-  <text class="pt c" x="135" y="794">deploy from CI</text>
+  <text class="pt c" x="135" y="794">applied by hand</text>
 
   <!-- config, built, right -->
   <rect class="built" x="970" y="168" width="190" height="204" rx="6"/>
@@ -184,6 +187,9 @@
   <rect class="lbg" x="944" y="440" width="22" height="196"/>
   <text class="lab" transform="translate(950,446) rotate(90)">change + outbox row, 1 tx</text>
 
+  <path class="edge" d="M942,228 H968" marker-end="url(#a)"/>
+  <text class="lab" x="946" y="158">settings, every service</text>
+
   <!-- deadletter, built, right (ADR 0011) -->
   <rect class="built" x="970" y="476" width="190" height="120" rx="6"/>
   <text class="h c" x="1065" y="502">deadletter</text>
@@ -195,10 +201,9 @@
   <text class="lab" x="1074" y="624">dead letters,</text>
   <text class="lab" x="1074" y="646">replay</text>
 
-  <!-- Planned, right -->
-
-  <rect class="planned" x="970" y="722" width="190" height="84" rx="6"/>
-  <text class="ph c" x="1065" y="748">telemetry</text>
-  <text class="pt c" x="1065" y="772">OpenTelemetry traces,</text>
-  <text class="pt c" x="1065" y="794">metrics and logs</text>
+  <!-- telemetry, built, right (ADR 0012) -->
+  <rect class="built" x="970" y="722" width="190" height="84" rx="6"/>
+  <text class="h c" x="1065" y="748">telemetry</text>
+  <text class="pt c" x="1065" y="772">OpenTelemetry traces</text>
+  <text class="pt c" x="1065" y="794">and metrics</text>
 </svg>

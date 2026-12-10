@@ -10,22 +10,26 @@ sequenceDiagram
   participant K as calculate
   participant DB as Postgres (schema calculate)
 
-  C->>G: POST /v1/calculations
-  break body outside the public contract
-    G-->>C: 400, 413 or 415 problem
+  C->>G: POST /v1/calculations,<br/>bearer token or none
+  break body outside the public contract, or a bad token
+    G-->>C: 400, 413 or 415 problem, or 401 for the token
   end
-  G->>K: POST /v1/calculations<br/>(calculate contract, X-Request-Id)
+  G->>K: POST /v1/calculations<br/>(calculate contract, X-Request-Id, the token)
+  K->>K: check the token again
   break bad field or expression
     K-->>G: 400, or 422 with position
     G-->>C: the same problem
   end
-  K->>DB: one transaction:<br/>insert outbox row
+  K->>K: evaluate, keeping each step
+  opt logged in
+    K->>DB: one transaction: insert outbox row<br/>(result, steps, user id)
+  end
   break insert fails
     K-->>G: 500 problem, no event
     G-->>C: 500 problem
   end
-  K-->>G: 201 calculation
-  G-->>C: 201, Location
+  K-->>G: 201 calculation with its steps
+  G-->>C: 201, with Location when logged in
 ```
 
 ```mermaid
@@ -35,6 +39,7 @@ sequenceDiagram
   participant DB as Postgres
   participant P as Pub/Sub
   participant H as history
+  participant D as deadletter
 
   loop every 500 ms
     R->>DB: lock up to 100 outbox rows
@@ -47,14 +52,21 @@ sequenceDiagram
   end
   P->>H: deliver, in any order, maybe twice
   alt new event id
-    H->>DB: one transaction: event id<br/>+ history entry
+    H->>DB: one transaction: event id<br/>+ history entry with steps
     H-->>P: ack
   else known event id
     H-->>P: ack, nothing written
-  else database down
-    H-->>P: nack, redelivered later
+  else database down, or a message that cannot be decoded
+    H-->>P: nack, redelivered 10 s to 10 min later
+  end
+  opt fifth delivery not acked
+    P->>D: the message, on history-calculations-dead
+    D->>DB: store it once, for an operator to replay
   end
 ```
 
-A message that cannot be decoded is logged at error level and acked; the dead-letter service is **planned**.
+An anonymous calculation is answered and writes no event. `game` consumes the
+same event on its own subscription, with the same rules. The token checks are
+in [login and tokens](login.md), the dead-letter rules in
+[dead letters](../architecture.md#dead-letters).
 Each service writes one access line per request and `history` one line per message.
