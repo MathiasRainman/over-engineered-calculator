@@ -51,6 +51,8 @@ type service struct {
 	settingsStart time.Duration
 	// token is sent with each post; empty posts anonymously.
 	token string
+	// stop ends the running service and returns its error; set by start.
+	stop func() error
 }
 
 // newService prepares a fresh database and Pub/Sub fake, with opts, and start
@@ -78,9 +80,10 @@ func (svc *service) start() error {
 	select {
 	case addr := <-addrc:
 		svc.base = "http://" + addr.String()
+		stop := sync.OnceValue(func() error { cancel(); return <-done })
+		svc.stop = stop
 		svc.test.Cleanup(func() {
-			cancel()
-			if err := <-done; err != nil {
+			if err := stop(); err != nil {
 				svc.test.Errorf("calculate: %v", err)
 			}
 		})
@@ -408,6 +411,83 @@ func TestAcceptanceFailingRowDoesNotStallTheRelay(test *testing.T) {
 	}
 	if !strings.Contains(logs, `"message":"outbox row published after failed attempts"`) || !strings.Contains(logs, `"failed_attempts":2`) {
 		test.Errorf("the late publish is not logged with its attempts: %s", logs)
+	}
+}
+
+// A relay killed after Pub/Sub took some rows of a batch but before it
+// deleted them loses none: its transaction dies with it, and after a restart
+// every row is published, the early ones again under the same event id, which
+// consumers drop as duplicates.
+func TestAcceptanceRelayKilledMidBatch(test *testing.T) {
+	const (
+		running = iota
+		killed
+		restarted
+	)
+	var ids []string
+	var phase atomic.Int32
+	killedc := make(chan struct{})
+	var killer *pgx.Conn
+	svc := newService(test, onPublish(func(eventID string) error {
+		switch {
+		case phase.Load() == killed:
+			return status.Error(codes.PermissionDenied, "relay is down")
+		case phase.Load() == running && eventID == ids[2]:
+			// The relay dies with the first two rows published: its session goes.
+			_, err := killer.Exec(context.Background(), "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = current_database() AND state = 'idle in transaction' AND pid <> pg_backend_pid()")
+			phase.Store(killed)
+			close(killedc)
+			if err != nil {
+				return status.Error(codes.Internal, err.Error())
+			}
+			return status.Error(codes.PermissionDenied, "relay is down")
+		}
+		return nil
+	}))
+	ids = svc.seedOutbox(3)
+	conn, err := pgx.ConnectConfig(context.Background(), svc.db.Config())
+	if err != nil {
+		test.Fatal(err)
+	}
+	test.Cleanup(func() { _ = conn.Close(context.Background()) })
+	killer = conn
+
+	if err := svc.start(); err != nil {
+		test.Fatal(err)
+	}
+	select {
+	case <-killedc:
+	case <-time.After(5 * time.Second):
+		test.Fatal("the relay never reached the third row")
+	}
+	if err := svc.stop(); err != nil {
+		test.Fatal(err)
+	}
+	if got := svc.publishedIDs(); !slices.Equal(got, ids[:2]) {
+		test.Fatalf("before the kill published %v, want %v", got, ids[:2])
+	}
+	if count := svc.outboxRows(); count != 3 {
+		test.Fatalf("after the kill the outbox holds %d rows, want all 3", count)
+	}
+
+	phase.Store(restarted)
+	if err := svc.start(); err != nil {
+		test.Fatal(err)
+	}
+	eventually(test, "the outbox is empty", func() bool { return svc.outboxRows() == 0 })
+	published := svc.publishedIDs()
+	for _, id := range ids {
+		if !slices.Contains(published, id) {
+			test.Errorf("row %s was never published: %v", id, published)
+		}
+	}
+	for _, id := range published {
+		if !slices.Contains(ids, id) {
+			test.Errorf("a message has event id %s, not one of the rows %v", id, ids)
+		}
+	}
+	if len(published) != 5 {
+		test.Errorf("published %v, want the two early rows twice and the third once", published)
 	}
 }
 
