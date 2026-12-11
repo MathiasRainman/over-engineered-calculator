@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/rand"
@@ -33,6 +34,8 @@ const (
 	refreshBefore = 30 * time.Second
 	// sessionIdle is the session's lifetime when the issuer does not send refresh_expires_in.
 	sessionIdle = 30 * time.Minute
+	// refreshFor bounds a refresh, which runs on even when its request is cancelled.
+	refreshFor = 10 * time.Second
 )
 
 // SessionConfig is the login client: who the gateway is to the issuer and where browsers reach it.
@@ -133,8 +136,11 @@ func (sess *Sessions) user(req *http.Request, id []byte) (account auth.User, ok 
 }
 
 // refresh renews the session's tokens under a row lock, so concurrent requests refresh once.
+// It outlives a cancelled request: the issuer may already have rotated the
+// refresh token, and only the stored answer holds the new one.
 func (sess *Sessions) refresh(req *http.Request, id []byte) (row webdb.GatewaySession, ok bool, err error) {
-	ctx := req.Context()
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(req.Context()), refreshFor)
+	defer cancel()
 	err = pgx.BeginFunc(ctx, sess.pool, func(tx pgx.Tx) error {
 		queries := sess.queries.WithTx(tx)
 		row, err = queries.LockSession(ctx, id)

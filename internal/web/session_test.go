@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httputil"
 	"net/url"
 	"strings"
 	"testing"
@@ -197,6 +198,40 @@ func TestRefresh(test *testing.T) {
 	_, after := harness.user(sessCookie)
 	if harness.iss.Refreshes != 2 || before == nil || after == nil || before.Token == after.Token || after.Name != "demo" {
 		test.Fatalf("refreshes %d, users %+v %+v", harness.iss.Refreshes, before, after)
+	}
+}
+
+// A request cancelled while the issuer answers still stores the new tokens:
+// the issuer may have rotated the refresh token already.
+func TestRefreshOutlivesCancelledRequest(test *testing.T) {
+	harness := newSessions(test)
+	harness.iss.AccessTTL = 10 * time.Second
+	sessCookie := harness.login()
+	sealed := func() []byte {
+		var tokens []byte
+		if err := harness.pool.QueryRow(context.Background(), "SELECT tokens FROM gateway.sessions").Scan(&tokens); err != nil {
+			test.Fatal(err)
+		}
+		return tokens
+	}
+	before := sealed()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	target := must(url.Parse(harness.sess.oauth.Endpoint.TokenURL))
+	forward := &httputil.ReverseProxy{Rewrite: func(out *httputil.ProxyRequest) { out.Out.URL, out.Out.Host = target, target.Host }}
+	cancelling := httptest.NewServer(http.HandlerFunc(func(res http.ResponseWriter, req *http.Request) {
+		cancel() // the browser goes away while the issuer answers
+		forward.ServeHTTP(res, req)
+	}))
+	defer cancelling.Close()
+	harness.sess.oauth.Endpoint.TokenURL = cancelling.URL
+
+	req := httptest.NewRequestWithContext(ctx, "GET", "/", nil)
+	req.AddCookie(sessCookie)
+	harness.sess.Middleware(http.NotFoundHandler()).ServeHTTP(httptest.NewRecorder(), req)
+	if harness.iss.Refreshes != 1 || string(sealed()) == string(before) {
+		test.Fatalf("refreshes %d, tokens stored: %v", harness.iss.Refreshes, string(sealed()) != string(before))
 	}
 }
 
