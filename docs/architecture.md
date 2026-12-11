@@ -172,8 +172,14 @@ A message a consumer cannot handle is not acked and lost; it ends up in
   (202); a second replay is 409, since a message that fails again comes back
   as a new row. The relay publishes the replay to the stored topic with the
   original attributes and data, so a consumer that had handled the event
-  counts it a duplicate. Both need the realm role `deadletter-operator` (401
-  without a token, 403 without the role).
+  counts it a duplicate. `POST /v1/dead-letters/replay` replays 1 to 100
+  ids at once, each in its own transaction, and answers 200 with one outcome
+  per id: `replayed`, `already_replayed`, `not_found` or `failed`. All three
+  need the realm role `deadletter-operator` (401 without a token, 403 without
+  the role).
+- The gateway does not route this API; its page `/dead-letters` (see
+  [Web page](#web-page)) calls it with the user's token (ADR 0011, proposed
+  addition of 2026-12-11).
 - Every hour it deletes replayed rows 30 days after the replay and the rest
   90 days after they arrived.
 - Its log lines carry ids, type, source subscription, outcome and counts;
@@ -329,7 +335,8 @@ as where exactness was lost.
   `POST /web/history/clear`, `GET /web/game`, `POST /web/game/presses`,
   `/web/game/purchases` and `/web/game/refactor`, `GET /web/game/leaderboard`,
   `GET /auth/login`, `GET /auth/callback`,
-  `POST /auth/logout`, `GET /settings`, `POST /web/settings`.
+  `POST /auth/logout`, `GET /settings`, `POST /web/settings`,
+  `GET /dead-letters`, `POST /web/dead-letters/replay`.
 - Login is the authorization code flow with PKCE and a nonce, as the
   confidential client `calculator-web`. The gateway keeps the session: the
   cookie holds a random id. The database row holds the id's hash and the
@@ -368,6 +375,16 @@ as where exactness was lost.
   the version and every row stay current. A value `config` refuses stays in
   its field with `config`'s reason under it. The page has no script of
   its own. Without htmx, the same POST answers with the whole page.
+- The dead-letters page `/dead-letters` follows the same pattern for the realm
+  role `deadletter-operator`: a link only for them, 403 for anyone else, and
+  `deadletter` checks the token again on every call (`DEADLETTER_URL`). It
+  lists 50 dead letters at a time, newest first, with source subscription and
+  topic, type, event id, received time, delivery attempts and status, never
+  the payload, and an "Older" link for the next page. "Replay selected" or
+  "Replay all shown" posts to `POST /web/dead-letters/replay`, which makes one
+  bulk replay and swaps in the same page with a count of the outcomes and the
+  outcome on each row. Without htmx, the same POST answers with the whole
+  page. Below 600 px the table stacks into one card per dead letter.
 
 ## Storage
 
@@ -409,6 +426,7 @@ problem and exits with status 2 when any is wrong. Runtime settings are under
 | `ENVIRONMENT` | all | `local`; a log label only |
 | `CALCULATE_URL`, `HISTORY_URL`, `GAME_URL` | gateway | required |
 | `CONFIG_URL` | gateway, calculate, history, game, deadletter | required |
+| `DEADLETTER_URL` | gateway | required; the dead-letters page |
 | `DEAD_LETTER_SOURCES` | deadletter | required; `<subscription>=<topic>`, comma separated |
 | `PUBSUB_PROJECT_ID` | all | required |
 | `PUBSUB_EMULATOR_HOST` | all | unset in the cloud |

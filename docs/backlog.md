@@ -58,10 +58,6 @@ also seen working there.
 
 ### Features
 
-- **B-18 Dead letters on the web page, and bulk replay.** The gateway routes
-  list and replay for a user with `deadletter-operator`; a replay of many at
-  once, for the list a long outage fills. Today both are REST on `deadletter`
-  only and replay is one message at a time. Needs an ADR addition.
 - **B-19 Implicit multiplication in expressions** (`2pi`, `2(3)`). A parser
   change with an addition to ADR 0001; today both are errors.
 - **B-20 A first feature switch, with the feature it switches.** The boolean
@@ -99,3 +95,6 @@ also seen working there.
   off and the rest go on (ADR 0003).
 - B-13 The game state carries `rate_now` and `presence`, and the page shows
   the rate that applies.
+- B-18 Dead letters on the web page for `deadletter-operator`, and bulk replay
+  (`POST /v1/dead-letters/replay`, one transaction per message); the ADR 0011
+  addition is proposed.
