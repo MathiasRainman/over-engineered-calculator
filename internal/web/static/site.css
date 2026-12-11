@@ -1,13 +1,22 @@
 /* Over-engineered calculator: the site layer on top of Pico CSS v2.
-   One idea: the page is an engineering drawing of a calculator. Blueprint
-   blue on drafting paper, a faint grid, square corners, hairlines, and
-   labels set like a drawing's: small, spaced capitals in the numeral face.
-   Numbers are always monospace with tabular figures; the dark "display"
-   panels appear in both themes.
+   One idea: the page is an engineering drawing of a calculator. Drafting
+   paper with a faint grid in the accent's tint, square corners, hairlines,
+   and labels set like a drawing's: small, spaced capitals in the numeral
+   face. Numbers are always monospace with tabular figures; the dark
+   "display" panels appear in every scheme.
+
+   Two palettes, picked by data-palette on <html>: "paper" (the default)
+   is warm paper with an orange accent and near-black displays; "blueprint"
+   is cool paper with a blue accent and navy displays. Each has a light and
+   a dark scheme: data-theme on <html> picks one, and without it the
+   system's prefers-color-scheme does. theme.js sets both attributes from
+   the picker in the footer. Panels marked data-theme="dark" stay dark in
+   every combination and take the palette's display colours.
 
    This file: tokens, Pico overrides, base, nav, sections, glossary, toast,
-   footer, motion. home.css and game.css hold the pages. No inline styles
-   anywhere: the CSP forbids them. */
+   footer, picker, motion. home.css and game.css hold the pages and take
+   every colour that differs between palettes from the tokens here. No
+   inline styles anywhere: the CSP forbids them. */
 
 /* Paper, light: the default. The display tokens (--lcd*, --device*,
    --key*, --display-*) belong to the palette, not to the scheme. */
