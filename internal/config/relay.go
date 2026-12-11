@@ -35,14 +35,17 @@ func Relay(ctx context.Context, pool *pgxpool.Pool, pub *pubsub.Publisher, logge
 		if err := measure(ctx, pool, box); err != nil && ctx.Err() == nil {
 			logger.WarnContext(ctx, "outbox gauges not read", logging.KeyError, err.Error())
 		}
-		if err := relayBatch(ctx, pool, pub); err != nil && ctx.Err() == nil {
+		if err := relayBatch(ctx, pool, pub, logger); err != nil && ctx.Err() == nil {
 			logger.ErrorContext(ctx, "relay failed; retrying at the next poll", logging.KeyError, err.Error())
 		}
 	}
 }
 
-// relayBatch publishes up to batchSize rows and deletes those Pub/Sub accepted, stopping at the first failure.
-func relayBatch(ctx context.Context, pool *pgxpool.Pool, pub *pubsub.Publisher) error {
+// relayBatch publishes up to batchSize rows and deletes those Pub/Sub
+// accepted. At the first failure it defers that row, so later rows go first
+// from the next poll on, and stops. A row's first failure and its eventual
+// publish are logged, as they happen; the failures between are not.
+func relayBatch(ctx context.Context, pool *pgxpool.Pool, pub *pubsub.Publisher, logger *slog.Logger) error {
 	tx, err := pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("begin: %w", err)
@@ -53,24 +56,32 @@ func relayBatch(ctx context.Context, pool *pgxpool.Pool, pub *pubsub.Publisher) 
 	if err != nil {
 		return fmt.Errorf("lock outbox: %w", err)
 	}
-	var pubErr error
 	for _, row := range rows {
 		spanCtx, span := telemetry.StartPublish(ctx, pub.Topic(), row.ID.String(), row.Traceparent)
 		attrs := events.WithTraceparent(events.Attributes(row.ID, row.Type), row.Traceparent)
 		_, err := pub.Publish(spanCtx, row.Payload, attrs)
 		telemetry.End(span, "", err)
 		if err != nil {
-			pubErr = fmt.Errorf("publish event %s: %w", row.ID, err)
+			if err := queries.DeferOutbox(ctx, row.ID); err != nil {
+				return fmt.Errorf("defer outbox row: %w", err)
+			}
+			if row.Attempts == 0 {
+				logger.ErrorContext(ctx, "publish failed; the row is retried with backoff while later rows go on",
+					events.AttrEventID, row.ID.String(), logging.KeyError, err.Error())
+			}
 			break
 		}
 		if err := queries.DeleteOutbox(ctx, row.ID); err != nil {
 			return fmt.Errorf("delete outbox row: %w", err)
 		}
+		if row.Attempts > 0 {
+			logger.InfoContext(ctx, "outbox row published after failed attempts", events.AttrEventID, row.ID.String(), "failed_attempts", row.Attempts)
+		}
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("commit: %w", err)
 	}
-	return pubErr
+	return nil
 }
 
 // measure records the outbox's size and the age of its oldest row.

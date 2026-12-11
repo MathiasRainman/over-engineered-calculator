@@ -12,6 +12,19 @@ import (
 	"uuid"
 )
 
+const deferOutbox = `-- name: DeferOutbox :exec
+UPDATE deadletter.outbox
+SET attempts = attempts + 1,
+    retry_at = now() + least(interval '1 second' * power(2, least(attempts, 6)), interval '1 minute')
+WHERE id = $1
+`
+
+// After a failed publish the row waits 2^attempts seconds, at most a minute.
+func (q *Queries) DeferOutbox(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deferOutbox, id)
+	return err
+}
+
 const deleteExpired = `-- name: DeleteExpired :execrows
 DELETE FROM deadletter.messages
 WHERE (status = 'replayed' AND replayed_at < now() - interval '30 days')
@@ -160,8 +173,9 @@ func (q *Queries) ListMessages(ctx context.Context, arg ListMessagesParams) ([]L
 }
 
 const lockOutboxBatch = `-- name: LockOutboxBatch :many
-SELECT id, topic, event_id, type, payload, traceparent
+SELECT id, topic, event_id, type, payload, traceparent, attempts
 FROM deadletter.outbox
+WHERE retry_at <= now()
 ORDER BY created_at, id
 LIMIT $1
 FOR UPDATE SKIP LOCKED
@@ -174,6 +188,7 @@ type LockOutboxBatchRow struct {
 	Type        *string
 	Payload     []byte
 	Traceparent *string
+	Attempts    int32
 }
 
 // Run inside a transaction; other relays skip the locked rows.
@@ -193,6 +208,7 @@ func (q *Queries) LockOutboxBatch(ctx context.Context, rowLimit int32) ([]LockOu
 			&i.Type,
 			&i.Payload,
 			&i.Traceparent,
+			&i.Attempts,
 		); err != nil {
 			return nil, err
 		}

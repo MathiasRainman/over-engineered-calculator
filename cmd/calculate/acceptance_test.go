@@ -14,9 +14,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 	"uuid"
@@ -51,8 +53,9 @@ type service struct {
 	token string
 }
 
-// newService prepares a fresh database and Pub/Sub fake; start runs the service on them.
-func newService(test *testing.T) *service {
+// newService prepares a fresh database and Pub/Sub fake, with opts, and start
+// runs the service on them.
+func newService(test *testing.T, opts ...pstest.ServerReactorOption) *service {
 	test.Helper()
 	dbURL := pgtest.NewDatabase(test)
 	conn, err := pgx.Connect(context.Background(), dbURL)
@@ -61,7 +64,7 @@ func newService(test *testing.T) *service {
 	}
 	test.Cleanup(func() { _ = conn.Close(context.Background()) })
 	iss := authtest.Start(test)
-	return &service{test: test, db: conn, ps: pubsubtest.Start(test), logs: &syncBuffer{}, iss: iss, cfg: settingstest.Start(test), token: iss.Token(test, "user-1", "demo")}
+	return &service{test: test, db: conn, ps: pubsubtest.Start(test, opts...), logs: &syncBuffer{}, iss: iss, cfg: settingstest.Start(test), token: iss.Token(test, "user-1", "demo")}
 }
 
 func (svc *service) start() error {
@@ -131,7 +134,7 @@ func (svc *service) outboxRows() int {
 // eventually fails the test unless cond holds within five seconds.
 func eventually(test *testing.T, what string, cond func() bool) {
 	test.Helper()
-	for deadline := time.Now().Add(5 * time.Second); !cond(); time.Sleep(20 * time.Millisecond) {
+	for deadline := time.Now().Add(10 * time.Second); !cond(); time.Sleep(20 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			test.Fatalf("timed out waiting until %s", what)
 		}
@@ -308,33 +311,103 @@ func TestAcceptanceOutboxWriteFails(test *testing.T) {
 	}
 }
 
-func TestAcceptanceRelayRetries(test *testing.T) {
-	svc := newService(test)
-	// A row left from before the start, as after a crash.
+// seedOutbox migrates the schema and leaves count rows in the outbox, a
+// second apart and oldest first, as after a crash; it returns their ids.
+func (svc *service) seedOutbox(count int) []string {
+	svc.test.Helper()
 	pool, err := postgres.Open(context.Background(), svc.db.Config().ConnString(), slog.New(slog.DiscardHandler), time.Second)
 	if err != nil {
-		test.Fatal(err)
+		svc.test.Fatal(err)
 	}
 	err = postgres.Migrate(context.Background(), pool, calculate.Migrations(), calculate.Schema, slog.New(slog.DiscardHandler))
 	pool.Close()
 	if err != nil {
-		test.Fatal(err)
+		svc.test.Fatal(err)
 	}
-	if _, err := svc.db.Exec(context.Background(), "INSERT INTO calculate.outbox (id, type, payload) VALUES ($1, $2, '{}')",
-		uuid.NewV7(), events.TypeCalculationPerformed); err != nil {
-		test.Fatal(err)
+	ids := make([]string, count)
+	for idx := range ids {
+		id := uuid.NewV7()
+		ids[idx] = id.String()
+		if _, err := svc.db.Exec(context.Background(), "INSERT INTO calculate.outbox (id, type, payload, created_at) VALUES ($1, $2, '{}', now() - make_interval(secs => $3))",
+			id, events.TypeCalculationPerformed, count-idx); err != nil {
+			svc.test.Fatal(err)
+		}
 	}
+	return ids
+}
+
+// publishedIDs is the event id of each message the fake holds, in publish order.
+func (svc *service) publishedIDs() []string {
+	var ids []string
+	for _, msg := range svc.ps.Messages() {
+		ids = append(ids, msg.Attributes[events.AttrEventID])
+	}
+	return ids
+}
+
+func accepted(id string) *pubsubpb.PublishResponse {
+	return &pubsubpb.PublishResponse{MessageIds: []string{id}}
+}
+
+func TestAcceptanceRelayRetries(test *testing.T) {
+	svc := newService(test)
+	svc.seedOutbox(1)
 	// The first publish fails, the second is accepted.
 	svc.ps.SetAutoPublishResponse(false)
 	svc.ps.AddPublishResponse(nil, status.Error(codes.PermissionDenied, "injected"))
-	svc.ps.AddPublishResponse(&pubsubpb.PublishResponse{MessageIds: []string{"m1"}}, nil)
+	svc.ps.AddPublishResponse(accepted("m1"), nil)
 
 	if err := svc.start(); err != nil {
 		test.Fatal(err)
 	}
 	eventually(test, "the row is published and deleted", func() bool { return svc.outboxRows() == 0 })
-	if count := strings.Count(svc.logs.String(), `"message":"relay failed; retrying at the next poll"`); count != 1 {
-		test.Errorf("logged %d relay failures, want 1: %s", count, svc.logs.String())
+	if count := strings.Count(svc.logs.String(), `"message":"publish failed; the row is retried with backoff while later rows go on"`); count != 1 {
+		test.Errorf("logged %d publish failures, want 1: %s", count, svc.logs.String())
+	}
+}
+
+// publishReactor answers a publish with its error, or lets the fake take the
+// message when it returns nil.
+type publishReactor func(eventID string) error
+
+func (react publishReactor) React(req any) (bool, any, error) {
+	publish, ok := req.(*pubsubpb.PublishRequest)
+	if !ok || len(publish.Messages) == 0 {
+		return false, nil, nil
+	}
+	err := react(publish.Messages[0].Attributes[events.AttrEventID])
+	return err != nil, nil, err
+}
+
+func onPublish(react publishReactor) pstest.ServerReactorOption {
+	return pstest.ServerReactorOption{FuncName: "Publish", Reactor: react}
+}
+
+// A row that keeps failing waits while the rows after it go, and is logged
+// when it first fails and when it is published, not at every attempt.
+func TestAcceptanceFailingRowDoesNotStallTheRelay(test *testing.T) {
+	var ids []string
+	var failures atomic.Int32
+	svc := newService(test, onPublish(func(eventID string) error {
+		if eventID == ids[0] && failures.Add(1) <= 2 {
+			return status.Error(codes.PermissionDenied, "injected")
+		}
+		return nil
+	}))
+	ids = svc.seedOutbox(2)
+	if err := svc.start(); err != nil {
+		test.Fatal(err)
+	}
+	eventually(test, "both rows are published", func() bool { return svc.outboxRows() == 0 })
+	if got := svc.publishedIDs(); !slices.Equal(got, []string{ids[1], ids[0]}) {
+		test.Errorf("published %v, want the second row before the first %v", got, ids)
+	}
+	logs := svc.logs.String()
+	if count := strings.Count(logs, `"message":"publish failed; the row is retried with backoff while later rows go on"`); count != 1 {
+		test.Errorf("logged %d publish failures, want 1: %s", count, logs)
+	}
+	if !strings.Contains(logs, `"message":"outbox row published after failed attempts"`) || !strings.Contains(logs, `"failed_attempts":2`) {
+		test.Errorf("the late publish is not logged with its attempts: %s", logs)
 	}
 }
 
