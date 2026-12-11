@@ -107,11 +107,13 @@ func TestPagesAndHeaders(test *testing.T) {
 		path, contentType string
 		contains          []string
 	}{
-		{"/", "text/html; charset=utf-8", []string{`hx-post="/web/calculate"`, `<code class="tape-expr">6*7</code>`, `data-keypad`, `data-floats`, `href="/game"`}},
+		{"/", "text/html; charset=utf-8", []string{`hx-post="/web/calculate"`, `<code class="tape-expr">6*7</code>`, `data-keypad`, `data-floats`, `href="/game"`,
+			`<script src="/web/static/theme.js"></script>`, `data-theme-picker`, `<select name="palette">`, `<select name="mode">`}},
 		{"/game", "text/html; charset=utf-8", []string{`data-game="root"`, `data-chart="operators"`, `href="/game" aria-current="page"`, `<title>Carry the One`,
 			`data-game-mode="server"`, `data-game="rate-note"`, `data-game="refactor"`, `data-game="leaderboard"`}},
 		{"/web/static/pico.min.css", "text/css; charset=utf-8", []string{"Pico CSS ✨ v2.1.1"}},
-		{"/web/static/site.css", "text/css; charset=utf-8", []string{"prefers-color-scheme"}},
+		{"/web/static/site.css", "text/css; charset=utf-8", []string{"prefers-color-scheme", "data-palette=blueprint"}},
+		{"/web/static/theme.js", "text/javascript; charset=utf-8", []string{"data-palette", "localStorage"}},
 		{"/web/static/home.css", "text/css; charset=utf-8", []string{".keypad"}},
 		{"/web/static/game.css", "text/css; charset=utf-8", []string{".chart-line"}},
 		{"/web/static/htmx.min.js", "text/javascript; charset=utf-8", []string{`version:"2.0.11"`}},
