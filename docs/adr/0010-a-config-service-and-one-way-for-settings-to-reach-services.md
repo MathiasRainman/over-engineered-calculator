@@ -166,7 +166,7 @@ part is not decided until a person accepts it.
   calculations (`game.calculation_bonus`, default `true`): turning it off
   stops `game` paying digits for `CalculationPerformed` without a deploy,
   should the bonus be abused. Whichever comes first, it arrives with its
-  feature.
+  feature. The work is [B-20](../backlog.md).
 - **Why none is built yet.** A switch with nothing behind it is dead code with
   a test and a page entry. The boolean kind, `Bool` and the first switch come
   in one change with the feature they switch, so that change shows why the

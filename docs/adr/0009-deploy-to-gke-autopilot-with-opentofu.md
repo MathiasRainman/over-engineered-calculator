@@ -17,7 +17,8 @@ demo, so it must be cheap to keep and gone in one command.
   `tofu destroy` removes everything except that bucket.
 - The services run on GKE Autopilot as Deployments in one namespace, from the
   same images as compose, pulled by digest from Artifact Registry. Manifests
-  are plain YAML with Kustomize in `deploy/k8s`. One replica each; all of them
+  are plain YAML with Kustomize in `deploy/k8s`. One replica each (replaced
+  2026-12-10 by the two additions below: four services run two); all of them
   are safe to scale (ADR 0003, ADR 0007).
 - `/healthz` is the liveness probe and `/readyz` the readiness probe. A
   NetworkPolicy lets only the gateway reach `calculate`, `history` and `game`.
@@ -43,7 +44,8 @@ demo, so it must be cheap to keep and gone in one command.
 - GitHub Actions deploys from `main` after the gate passes, signed in through
   Workload Identity Federation: build and push the images, `tofu apply` behind
   a manual approval, roll out, then run `scripts/smoke.sh` against the public
-  address.
+  address. (Built differently, 2026-12-10: see the addition "the deploy workflow
+  as built" below, which runs no `tofu apply` and no smoke script.)
 - Logs already go to stdout as JSON in the shape Cloud Logging reads. Traces
   and metrics get their own record.
 
@@ -62,8 +64,9 @@ demo, so it must be cheap to keep and gone in one command.
 - Needs a GCP project with billing, and a domain whose DNS can point at the load balancer.
 - The OpenTofu state contains the secrets; the bucket is private and versioned, and only the deploy identity and the project administrators read it.
 - One replica each means a short gap in history and login during a rollout or a node change; calculating answers 503 for that moment.
-- Running cost is the database, the load balancer and five or six small pods; the README states the measured monthly figure once it has run for a week.
-- Nothing prunes old images or old revisions yet.
+- Running cost is the database, the load balancer and five or six small pods; `deploy/tofu/README.md` lists what costs money; the measured figure is
+  [B-16](../backlog.md).
+- Nothing prunes old images or old revisions ([B-27](../backlog.md)).
 
 ## Addition (accepted, 2026-12-10): two gateway replicas
 
@@ -111,7 +114,7 @@ demo, so it must be cheap to keep and gone in one command.
   gateway rollout stood still with the new pod unschedulable. A node that
   fails without warning can therefore take both replicas of a service.
 
-## Addition (proposed, 2026-12-10): the deploy workflow as built
+## Addition (accepted, 2026-12-10): the deploy workflow as built
 
 `.github/workflows/deploy.yml` runs when the gate has passed on a push to
 `main`, or by hand. It differs from the plan above in three places.

@@ -30,8 +30,7 @@ subscriptions, policies and rights follow. A source subscription forwards
 after 5 attempts, retried 10 s to 10 min apart. `deadletter` may read only
 its own subscriptions and publish to the source topics for a replay.
 `local.dead_letter_sources_env` is the same list as the `DEAD_LETTER_SOURCES`
-value; the pod's environment belongs in the Kubernetes manifests, which are not
-written yet.
+value; the pod's environment is in `deploy/k8s/deadletter.yaml`.
 
 ### Databases, roles and schemas
 
@@ -116,7 +115,7 @@ tofu plan -out=plan
 tofu apply plan
 ```
 
-This code has been applied once, to one project:
+This code is applied by hand, to one project:
 
 - A first apply takes roughly 20 minutes; the Cloud SQL instance and the
   Autopilot cluster take most of it.
@@ -166,8 +165,8 @@ for a while:
   traffic.
 - The static address, if it is reserved but not in use.
 - Cloud Trace and Managed Service for Prometheus bill by volume: 10 % of
-  traces and a few metrics with fixed labels. The cost has not been measured.
+  traces and a few metrics with fixed labels. The cost has not been measured ([B-16](../../docs/backlog.md)).
 - Small amounts: Artifact Registry storage, Secret Manager versions, Pub/Sub
   messages, Cloud Logging above the free quota.
 
-Old images in the registry are never pruned.
+Old images in the registry are not pruned ([B-27](../../docs/backlog.md)).

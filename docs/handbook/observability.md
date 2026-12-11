@@ -53,7 +53,8 @@ it within a few seconds, and edits in the Grafana UI are not kept.
 ## Alert rules
 
 `deploy/observability/alerts/` holds Prometheus rule files. Locally nothing
-evaluates them; OpenTofu applies them in the cloud, which is not done yet.
+evaluates them, and `tools/obscheck` checks them. The cloud applies none of
+them ([B-12](../backlog.md)).
 
 | Alert | Fires when |
 | --- | --- |
@@ -186,25 +187,17 @@ from the local stack.
 - **No retry.** The `googlemanagedprometheus` exporter has no
   `retry_on_failure` setting; its client retries what Google marks as
   retryable, and an "Internal error" answer is dropped (17 batches in the
-  same days). Retrying those needs another exporter, see the backlog.
+  same days). Retrying those needs another exporter ([B-21](../backlog.md)).
 - **The collector's own log** is JSON on stdout with its level in `level`.
 - The collector's Google service account, `calc-collector`, holds
   `roles/cloudtrace.agent` and `roles/monitoring.metricWriter`, bound to the
   Kubernetes service account `collector` by Workload Identity
   (`deploy/tofu/telemetry.tf`).
 
-Not done:
-
-- **Tail sampling.** ADR 0012 wants a trace kept always when an error is
-  recorded in it. That needs the collector to decide after the trace ends, and
-  a head ratio in the SDK has already dropped 90 % of the traces by then. The
-  two do not combine; doing it means SDK ratio 1 and a `tail_sampling`
-  processor, with the collector holding every span in memory until its trace
-  is done. Not built: today an error is kept with 10 % probability.
-- **Alert rules applied by OpenTofu.** The rule files are in
-  `deploy/observability`; `deploy/tofu` does not apply them yet.
-- **Measured cost.** The ADR promises the cost after a week of running. It
-  has not run for a week; no figure is stated.
+Sampling is a head ratio: an error is kept with the probability of any trace,
+10 %. Keeping every trace with an error needs a tail sampler ([B-15](../backlog.md)).
+The alert rule files are not applied in the cloud ([B-12](../backlog.md)), and
+the cost has not been measured ([B-16](../backlog.md)).
 
 ## In tests
 
