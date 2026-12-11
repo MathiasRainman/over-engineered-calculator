@@ -410,7 +410,7 @@ func TestAchievements(test *testing.T) {
 func TestDecimalExponent(test *testing.T) {
 	for in, want := range map[string]int64{
 		"0": 0, "7": 0, "98": 1, "-1234.5": 3, "0.005": -3, "1.5e30": 30, "15e30": 31,
-		"1" + string(make([]byte, 0)) + "e-7": -7, "0.0": 0, "x": 0, "1e999999999999": 999999999999,
+		"1e-7": -7, "0.0": 0, "x": 0, "1e999999999999": 999999999999,
 	} {
 		if got := decimalExponent(in); got != want {
 			test.Errorf("decimalExponent(%q) = %d, want %d", in, got, want)

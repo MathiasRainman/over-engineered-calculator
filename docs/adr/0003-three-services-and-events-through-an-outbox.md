@@ -31,3 +31,22 @@ ADR 0008 adds `game` and ADR 0010 adds `config`, joined the same way.
   result. The event waits, in the outbox if Pub/Sub is down or in the
   subscription if `history` is down, and is delivered when that part recovers.
 - Only `calculate`'s own outbox write can fail a calculation: a 500, no event.
+
+## Addition (accepted, 2026-12-11): a clear holds against late events
+
+- **Why.** A clear deleted a user's entries and kept the processed event ids,
+  so a redelivery stayed out. An event delivered for the first time after the
+  clear, for a calculation made before it, was written back: the clear
+  depended on the order the events arrived in.
+- **What changes.** `history.clears` holds a watermark per user. A clear moves
+  it to the database's `now()`, never back, and deletes the entries in the same
+  transaction. The consumer writes no entry for a calculation whose
+  `created_at` is at or before its user's watermark; it still records the
+  event id and logs the outcome `cleared`.
+- **Ordering.** The consumer locks its user's watermark row `FOR SHARE`, and
+  makes the row first when the user has none, so a clear and an event for the
+  same user take turns: the clear deletes the entry, or the consumer sees the
+  new watermark.
+- **Consequence.** `created_at` comes from `calculate`'s clock and the
+  watermark from Postgres's. A calculation made in the moment of a clear
+  falls on whichever side the clocks put it; the skew is milliseconds.

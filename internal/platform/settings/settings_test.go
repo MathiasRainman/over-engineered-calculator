@@ -360,6 +360,26 @@ func TestRefetchAppliesLowerVersion(test *testing.T) {
 	settingstest.Eventually(test, "version 2 again", func() bool { return client.Snapshot().Int(settings.CalculateMaxDepth) == 5 })
 }
 
+// A refetch answer that left the config service before a newer event
+// arrived does not roll the snapshot back to it.
+func TestRefetchDoesNotUndoNewerEvent(test *testing.T) {
+	fix := setup(test)
+	client, err := fix.start(test, settings.Options{RefetchEvery: 20 * time.Millisecond})
+	if err != nil {
+		test.Fatal(err)
+	}
+	waiting, release := fix.srv.Hold()
+	run(test, client)
+	<-waiting // a refetch asked while the service held version 0
+	fix.srv.Set(test, map[string]string{"calculate.max_depth": "4"})
+	settingstest.Eventually(test, "version 1", func() bool { return client.Snapshot().Version() == 1 })
+	release()
+	time.Sleep(100 * time.Millisecond) // the held answer and later refetches
+	if client.Snapshot().Version() != 1 || strings.Contains(fix.logs.String(), "older settings version") {
+		test.Fatalf("rolled back to %d: %s", client.Snapshot().Version(), fix.logs)
+	}
+}
+
 // An event keeps the strictly-newer rule: an older one is ignored.
 func TestOlderEventIgnored(test *testing.T) {
 	fix := setup(test)

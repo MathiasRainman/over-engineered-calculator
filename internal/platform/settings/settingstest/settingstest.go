@@ -26,6 +26,8 @@ type Server struct {
 	version  int64
 	settings map[string]string
 	down     bool
+	held     chan struct{} // closed to release held answers; nil when not holding
+	waiting  chan struct{} // gets one value per held answer
 }
 
 // Start serves version 0 with no stored values, so every setting takes its
@@ -35,13 +37,23 @@ func Start(test *testing.T) *Server {
 	srv := &Server{settings: map[string]string{}}
 	hs := httptest.NewServer(http.HandlerFunc(func(res http.ResponseWriter, req *http.Request) {
 		srv.mu.Lock()
-		defer srv.mu.Unlock()
 		if srv.down || req.Method != http.MethodGet || req.URL.Path != "/v1/settings" {
+			srv.mu.Unlock()
 			http.Error(res, "unavailable", http.StatusServiceUnavailable)
 			return
 		}
+		body, _ := json.Marshal(map[string]any{"version": srv.version, "settings": srv.settings})
+		held, waiting := srv.held, srv.waiting
+		srv.mu.Unlock()
+		if held != nil {
+			select {
+			case waiting <- struct{}{}:
+			default:
+			}
+			<-held
+		}
 		res.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(res).Encode(map[string]any{"version": srv.version, "settings": srv.settings})
+		_, _ = res.Write(body)
 	}))
 	test.Cleanup(hs.Close)
 	srv.URL = hs.URL
@@ -53,6 +65,22 @@ func (srv *Server) SetDown(down bool) {
 	srv.mu.Lock()
 	defer srv.mu.Unlock()
 	srv.down = down
+}
+
+// Hold makes GET /v1/settings answer with the values as they are when it is
+// asked, but only once release is called. waiting gets a value when an
+// answer is held.
+func (srv *Server) Hold() (waiting <-chan struct{}, release func()) {
+	srv.mu.Lock()
+	defer srv.mu.Unlock()
+	held, wait := make(chan struct{}), make(chan struct{}, 1)
+	srv.held, srv.waiting = held, wait
+	return wait, func() {
+		srv.mu.Lock()
+		defer srv.mu.Unlock()
+		srv.held, srv.waiting = nil, nil
+		close(held)
+	}
 }
 
 // Store merges values into the stored set as the next version without

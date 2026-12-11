@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/rand"
@@ -33,7 +34,12 @@ const (
 	refreshBefore = 30 * time.Second
 	// sessionIdle is the session's lifetime when the issuer does not send refresh_expires_in.
 	sessionIdle = 30 * time.Minute
+	// refreshFor bounds a refresh, which runs on even when its request is cancelled.
+	refreshFor = 10 * time.Second
 )
+
+// SweepInterval is how often Sweep deletes expired logins and sessions.
+const SweepInterval = time.Minute
 
 // SessionConfig is the login client: who the gateway is to the issuer and where browsers reach it.
 type SessionConfig struct {
@@ -133,8 +139,11 @@ func (sess *Sessions) user(req *http.Request, id []byte) (account auth.User, ok 
 }
 
 // refresh renews the session's tokens under a row lock, so concurrent requests refresh once.
+// It outlives a cancelled request: the issuer may already have rotated the
+// refresh token, and only the stored answer holds the new one.
 func (sess *Sessions) refresh(req *http.Request, id []byte) (row webdb.GatewaySession, ok bool, err error) {
-	ctx := req.Context()
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(req.Context()), refreshFor)
+	defer cancel()
 	err = pgx.BeginFunc(ctx, sess.pool, func(tx pgx.Tx) error {
 		queries := sess.queries.WithTx(tx)
 		row, err = queries.LockSession(ctx, id)
@@ -179,11 +188,7 @@ func (sess *Sessions) login(res http.ResponseWriter, req *http.Request) {
 		return
 	}
 	state, nonce, verifier := rand.Text(), rand.Text(), oauth2.GenerateVerifier()
-	err := sess.queries.DeleteExpired(req.Context())
-	if err == nil {
-		err = sess.queries.InsertLogin(req.Context(), webdb.InsertLoginParams{StateHash: hash(state), Nonce: nonce, Verifier: verifier, ExpiresAt: time.Now().Add(loginFor)})
-	}
-	if err != nil {
+	if err := sess.queries.InsertLogin(req.Context(), webdb.InsertLoginParams{StateHash: hash(state), Nonce: nonce, Verifier: verifier, ExpiresAt: time.Now().Add(loginFor)}); err != nil {
 		sess.fail(res, req, http.StatusServiceUnavailable, "The login could not be started. Try again.", err)
 		return
 	}
@@ -318,4 +323,22 @@ func sessionEnd(tok *oauth2.Token) time.Time {
 func hash(val string) []byte {
 	digest := sha256.Sum256([]byte(val))
 	return digest[:]
+}
+
+// Sweep deletes expired logins and sessions at once and then every interval
+// until ctx is done, so rows from logins never finished do not wait for the
+// next one to start.
+func (sess *Sessions) Sweep(ctx context.Context, interval time.Duration) {
+	tick := time.NewTicker(interval)
+	defer tick.Stop()
+	for {
+		if err := sess.queries.DeleteExpired(ctx); err != nil && ctx.Err() == nil {
+			sess.logger.ErrorContext(ctx, "sweeping expired logins and sessions failed; retrying at the next run", logging.KeyError, err.Error())
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+	}
 }

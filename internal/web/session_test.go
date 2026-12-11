@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httputil"
 	"net/url"
 	"strings"
 	"testing"
@@ -200,6 +201,40 @@ func TestRefresh(test *testing.T) {
 	}
 }
 
+// A request cancelled while the issuer answers still stores the new tokens:
+// the issuer may have rotated the refresh token already.
+func TestRefreshOutlivesCancelledRequest(test *testing.T) {
+	harness := newSessions(test)
+	harness.iss.AccessTTL = 10 * time.Second
+	sessCookie := harness.login()
+	sealed := func() []byte {
+		var tokens []byte
+		if err := harness.pool.QueryRow(context.Background(), "SELECT tokens FROM gateway.sessions").Scan(&tokens); err != nil {
+			test.Fatal(err)
+		}
+		return tokens
+	}
+	before := sealed()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	target := must(url.Parse(harness.sess.oauth.Endpoint.TokenURL))
+	forward := &httputil.ReverseProxy{Rewrite: func(out *httputil.ProxyRequest) { out.Out.URL, out.Out.Host = target, target.Host }}
+	cancelling := httptest.NewServer(http.HandlerFunc(func(res http.ResponseWriter, req *http.Request) {
+		cancel() // the browser goes away while the issuer answers
+		forward.ServeHTTP(res, req)
+	}))
+	defer cancelling.Close()
+	harness.sess.oauth.Endpoint.TokenURL = cancelling.URL
+
+	req := httptest.NewRequestWithContext(ctx, "GET", "/", nil)
+	req.AddCookie(sessCookie)
+	harness.sess.Middleware(http.NotFoundHandler()).ServeHTTP(httptest.NewRecorder(), req)
+	if harness.iss.Refreshes != 1 || string(sealed()) == string(before) {
+		test.Fatalf("refreshes %d, tokens stored: %v", harness.iss.Refreshes, string(sealed()) != string(before))
+	}
+}
+
 func TestRefreshRefused(test *testing.T) {
 	harness := newSessions(test)
 	harness.iss.AccessTTL = 10 * time.Second
@@ -247,5 +282,37 @@ func TestLoginMovesToThePublicHost(test *testing.T) {
 	rec := harness.serve(harness.sess.login, "GET", "http://127.0.0.1:8080/auth/login")
 	if rec.Code != http.StatusFound || rec.Header().Get("Location") != publicURL+"/auth/login" || cookie(rec, loginCookie) != nil {
 		test.Fatalf("got %d %q", rec.Code, rec.Header().Get("Location"))
+	}
+}
+
+// Sweep deletes expired logins and sessions with no login to trigger it.
+func TestSweepDeletesExpired(test *testing.T) {
+	harness := newSessions(test)
+	harness.login()
+	harness.serve(harness.sess.login, "GET", "/auth/login") // never finished
+	count := func(table string) int {
+		var rows int
+		if err := harness.pool.QueryRow(context.Background(), "SELECT count(*) FROM gateway."+table).Scan(&rows); err != nil {
+			test.Fatal(err)
+		}
+		return rows
+	}
+	if _, err := harness.pool.Exec(context.Background(), "UPDATE gateway.logins SET expires_at = now() - interval '1 second'"); err != nil {
+		test.Fatal(err)
+	}
+	if _, err := harness.pool.Exec(context.Background(), "UPDATE gateway.sessions SET expires_at = now() - interval '1 second'"); err != nil {
+		test.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); harness.sess.Sweep(ctx, time.Hour) }()
+	deadline := time.Now().Add(10 * time.Second)
+	for count("logins")+count("sessions") != 0 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	cancel()
+	<-done
+	if logins, sessions := count("logins"), count("sessions"); logins != 0 || sessions != 0 {
+		test.Fatalf("left %d logins and %d sessions", logins, sessions)
 	}
 }
