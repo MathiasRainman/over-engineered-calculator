@@ -68,6 +68,11 @@ them ([B-12](../backlog.md)).
 the relay itself stops, the series goes stale after 5 minutes and the alert
 resolves, so a missing series is its own signal in the cloud.
 
+A row that Pub/Sub refuses waits with a backoff of up to a minute while later
+rows go, so the oldest-row age keeps growing and the alert fires for it; the
+relay logs the row's first failure at error level and its publish after
+failures at info level, with the number of failed attempts.
+
 `ContainerRestartsInALoop` reads `kubernetes_io:container_restart_count`,
 which GKE reports and the services do not. One or two restarts are a
 dependency that came up late (ADR 0007); on 2026-12-10 a wrong setting made
@@ -145,7 +150,9 @@ only, in review.
 - Request rate and errors come from the duration histogram's `_count`, by
   status.
 - The outbox gauges are read at each relay poll, every 500 ms.
-- `outcome` is `recorded` or `credited`, `duplicate`, `rejected` or `failed`;
+- `outcome` is `recorded` or `credited`, `duplicate`, `cleared` (`history` only:
+  the event is for a calculation the user has since cleared), `rejected` or
+  `failed`;
   for `deadletter` it is `stored`, `duplicate` or `failed`.
 - The delivery attempt is recorded only where the subscription has a
   dead-letter policy, so Pub/Sub counts.

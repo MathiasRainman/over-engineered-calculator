@@ -84,3 +84,15 @@ have checked the caller. ADR 0005 left the web session to this record.
   60 seconds for start-up connections, so three services gave up before
   Keycloak was back. The issuer wait now stands alone; the 60 seconds bound
   the database only.
+
+## Addition (accepted, 2026-12-11): expired rows are swept, and a refresh outlives its request
+
+- **Why.** Expired logins and sessions were deleted when someone logged in,
+  so rows from logins never finished stayed until the next one. A refresh
+  cut short by a cancelled request could lose the new refresh token that the
+  issuer had already issued.
+- **What changes.** The gateway deletes expired logins and sessions at start
+  and then every minute (`Sessions.Sweep`). A refresh runs under its own
+  10-second timeout, detached from the request, and still under the row lock.
+- **Not changed.** Lifetimes, the encrypted tokens and what a refused refresh
+  does.

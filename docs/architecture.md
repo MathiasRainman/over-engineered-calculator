@@ -23,7 +23,7 @@ another machine.
 | --- | --- | --- |
 | `gateway` | Serves the public API (`api/openapi.yaml`), Swagger UI at `/docs/` and the web page. Calls `calculate`, `history` and `game`. | Schema `gateway`: web sessions and logins in progress. |
 | `calculate` | Evaluates expressions with `internal/expr`. Stores a `CalculationPerformed` event in its outbox; its relay publishes it. | Schema `calculate`: the outbox. |
-| `history` | Consumes the events. Lists, gets and clears entries. | Schema `history`: entries and processed event ids. |
+| `history` | Consumes the events. Lists, gets and clears entries. | Schema `history`: entries, processed event ids and each user's clear watermark. |
 | `game` | Keeps each logged-in player's idle game ([ADR 0008](adr/0008-a-game-service-that-keeps-the-score.md)): settles production, takes presses, purchases and refactors, credits a bonus and achievements for each calculation from its own subscription, ranks a leaderboard. Amounts through `magnitude` as WebAssembly. | Schema `game`: players, owned operators, upgrades, achievements and processed event ids. |
 | `config` | Serves the runtime settings and stores changes; its relay publishes `ConfigChanged`. Not behind the gateway. | Schema `config`: current values, the change log and the outbox. |
 | `deadletter` | Stores the messages history and game gave up on, lists them to an operator and replays one ([ADR 0011](adr/0011-a-dead-letter-service-for-messages-that-cannot-be-consumed.md)); its relay publishes a replay to the topic the message came from. Not behind the gateway. | Schema `deadletter`: the dead letters and the outbox. |
@@ -43,11 +43,18 @@ No service imports another's packages.
 3. The relay, a goroutine in `calculate`, polls the outbox every 500 ms. It
    locks up to 100 rows with `FOR UPDATE SKIP LOCKED`, publishes each to the
    topic `calculations` and deletes the row once Pub/Sub accepts it. A failed
-   publish leaves the row for the next poll.
+   publish counts in the row's `attempts` and sets `retry_at` 2^attempts
+   seconds ahead, at most a minute; the batch stops there, and later polls skip
+   the row until then, so rows written after it go first. The first failure of
+   a row is logged at error level and its publish after failures at info
+   level; the failures between are not logged. The relays of `config` and
+   `deadletter` do the same ([ADR 0003](adr/0003-three-services-and-events-through-an-outbox.md)). Events
+   can therefore be published out of order; every consumer accepts any order.
 4. `history` receives from the subscription `history-calculations`. In one
    transaction it inserts the event id into `history.processed_events` and the
    entry into `history.entries`, then acks. A known event id is acked with no
-   write. Any other outcome is nacked, and Pub/Sub redelivers it 10 s to
+   write, and so is an event for a calculation made at or before the user's
+   last clear (outcome `cleared`; see below). Any other outcome is nacked, and Pub/Sub redelivers it 10 s to
    10 min later; a message that cannot be decoded is logged at error level as
    `rejected`. After the fifth delivery Pub/Sub moves it to the dead-letter
    topic (see [Dead letters](#dead-letters)).
@@ -70,9 +77,13 @@ within a second.
 - The list is ordered by when the calculation was made, not by when its event
   arrived. A client that is paging through the list can miss an entry whose
   event arrives after the client has passed that position.
-- `DELETE /v1/calculations` clears what has arrived. An event still in flight
-  is stored after the clear, so its entry appears later. Processed event ids survive a clear, so a redelivered
-  event never brings a cleared entry back.
+- `DELETE /v1/calculations` deletes the entries that have arrived and moves
+  the user's watermark in `history.clears` to now, in one transaction. An event
+  for a calculation made at or before the watermark writes no entry, whenever
+  it arrives; the consumer records its id and logs the outcome `cleared`. A
+  calculation made after the clear is recorded as usual. The consumer locks the
+  watermark row, so a clear and an event for the same user take turns
+  ([ADR 0003](adr/0003-three-services-and-events-through-an-outbox.md)).
 - The web page shows the result at once and adds it to the top of the shown
   history from the same response. A reload shows what `history` has stored.
 
@@ -296,8 +307,12 @@ Under a result and under each entry with steps, a native `<details>` block
 as where exactness was lost.
 
 - The front page (`GET /`, `home.html`) is the calculator and, below it, four
-  numbered sections, in a blueprint look: blue hairlines on drafting paper with
-  a faint grid.
+  numbered sections, drawn like an engineering sheet: hairlines on drafting
+  paper with a faint grid (`site.css`). There are two palettes, paper (the
+  default) and blueprint, each in light and dark; a picker in the footer sets
+  the palette and light, dark or the system's choice, and the choice is kept in
+  `localStorage`. `theme.js` loads in the head so the choice is applied before
+  the page paints.
   "The route" walks one sum through the stops from the gateway to `history`,
   marking which ones the user waits for. "The parts" is a parts list of the six
   services, then cards on exact decimals, the functions, error positions,
@@ -318,8 +333,10 @@ as where exactness was lost.
 - Login is the authorization code flow with PKCE and a nonce, as the
   confidential client `calculator-web`. The gateway keeps the session: the
   cookie holds a random id. The database row holds the id's hash and the
-  tokens, encrypted with AES-GCM under `SESSION_KEY`. The gateway refreshes the access token near expiry; a
-  refused refresh ends the session. Logged out, the page calculates and asks
+  tokens, encrypted with AES-GCM under `SESSION_KEY`. The gateway refreshes the access token near expiry, under a row lock and
+  its own 10 s timeout that a cancelled request does not cut short, since the
+  issuer may already have rotated the refresh token. A refused refresh ends the
+  session. `Sessions.Sweep` deletes expired logins and sessions every minute. Logged out, the page calculates and asks
   for a login instead of a history.
 - The page renders the history itself; a failed read shows in the history
   only and never hides the calculator. Errors are HTML fragments with the
@@ -422,7 +439,9 @@ problem and exits with status 2 when any is wrong. Runtime settings are under
   `logging.googleapis.com/trace`, `logging.googleapis.com/spanId` and
   `logging.googleapis.com/trace_sampled`. One access line per request, except a
   probe (`/healthz`, `/readyz`) that answers 200; one
-  line per consumed message with the event id and outcome.
+  line per consumed message with the event id and outcome. A 500 or 503 that
+  the gateway forwards from a service is logged by that service, not again by
+  the gateway.
 - On SIGTERM a service stops accepting, finishes requests and messages in
   flight, and exits within 10 s.
 - Each image holds only the service binary on a minimal base image

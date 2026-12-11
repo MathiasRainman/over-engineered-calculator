@@ -19,15 +19,14 @@ also seen working there.
   the code are cut; a hand-built mechanism is replaced only where the existing
   tests show the same behaviour. The pull request gives the lines before and
   after.
-- **B-10 Tests for a relay killed mid-batch and a slow consumer.** A relay
-  killed between publish and delete sends the event again and `history` holds
-  it once. A consumer slower than the ack deadline gets the message again and
-  stores it once. Needs a relay that a test can stop at that point and a
-  consumer with a delayed ack.
 - **B-11 Old event ids are pruned.** Rows of `history.processed_events` and
   `game.processed_events` older than a period stated in an ADR are deleted on
   a timer. The period is longer than the longest redelivery Pub/Sub can make,
   and a test shows that a redelivery inside it is still recognised.
+- **B-29 The gateway acceptance test picks its port by a race.** It asks the
+  system for a free port, closes it and listens again later, so another process
+  can take it first ("address already in use" was seen once in CI). The test
+  keeps its listener, or the server takes an already open one.
 - **B-26 A test harness for the page's JavaScript.** It starts with presses
   that must survive closing the page.
 
@@ -95,5 +94,8 @@ also seen working there.
 - B-8 ADR 0011 says what was decided.
 - B-9 Deploy from CI by digest, behind the approval of the `production`
   environment (ADR 0009). It has run from `main`.
+- B-10 Tests for a relay killed between publish and delete and for a slow
+  consumer (`cmd/calculate`, `cmd/history`); a row that cannot publish backs
+  off and the rest go on (ADR 0003).
 - B-13 The game state carries `rate_now` and `presence`, and the page shows
   the rate that applies.
