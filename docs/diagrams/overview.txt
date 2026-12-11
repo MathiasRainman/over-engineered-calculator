@@ -1,50 +1,53 @@
 Over-engineered calculator: overview
-Source of overview.svg. [built] solid border, [planned] dashed. "->" is an arrow, ": " its label.
+Source of overview.svg. Everything shown is built. "->" is an arrow, ": " its label. "xN" is the replica count in the cluster.
 
-Boxes (built)
+Boxes
   API client
   browser
-  gateway: public API and web page, keeps web sessions
+  gateway x2: public API, web page, web sessions
     middleware: request id, access log, recover, 10 s deadline, 64 KiB body limit
-    api: public OpenAPI contract; /v1/calculations /healthz /readyz /docs
-    web: HTML page, htmx; / and /web/...
-  calculate
+    api: public OpenAPI contract; /v1/calculations /v1/game /healthz /readyz /docs
+    web: HTML page, htmx; / /web/... /auth/...
+  login: Keycloak, accounts, sessions for the page, tokens for the API; keys read by all
+  game x2: Carry the One, kept per logged-in player; magnitude as wasm, in-process (wazero); bonus per calculation
+  config x1: runtime settings, versioned; GET PATCH /v1/settings; relay publishes ConfigChanged;
+             every service fetches the snapshot at start
+  calculate x2
     calculate contract: POST /v1/calculations
     expr: parser, exact decimals
     outbox relay: polls every 0.5 s
-  history
+  history x2
     history contract: GET DELETE /v1/calculations
-    consumer: idempotent on event id
+    consumer: once per event id
     newest first, keyset cursor
-  game: Carry the One for logged-in players; /v1/game presses, purchases, refactor, leaderboard
-    consumer: bonus and achievements per calculation, idempotent on event id
-    magnitude as wasm, in-process (wazero); its writes go to schema game (no arrow drawn)
-  config: runtime settings, versioned; GET PATCH /v1/settings; outbox relay publishes ConfigChanged;
-          every other service fetches the snapshot and reads its own subscription config-changed-<service>
-  deadletter: keeps what history and game gave up on, lists and replays them;
-              its writes go to schema deadletter (no arrow drawn)
-  Pub/Sub: topics calculations, config-changed, *-dead, emulator locally; CalculationPerformed, ConfigChanged
-  Postgres: one database; schema gateway (sessions, logins); schema calculate (outbox); schema history (entries, processed_events); schema game (players, achievements, processed_events); schema config (settings, changes, outbox); schema deadletter (messages, outbox)
-  login: Keycloak, accounts, sessions for web, tokens for the API
+  deadletter x1: keeps what history and game gave up on; lists and replays them to the source topic
+  Pub/Sub: emulator locally; topics calculations, config-changed, *-dead; CalculationPerformed, ConfigChanged;
+           config-changed-<service>: one subscription each for gateway, calculate, history, game, deadletter
+  Postgres: one database, one schema per service
+    game (players, achievements, processed_events); gateway (sessions, logins); calculate (outbox);
+    history (entries, processed_events); deadletter (messages, outbox); config (settings, changes, outbox)
+  telemetry: every service exports OTLP over HTTP to the collector x1, which sends traces to Cloud Trace and metrics to Managed Prometheus
   gate: scripts/check.sh, run by the pre-push hook and by CI
-  cloud deploy: Kubernetes, OpenTofu, applied by hand
-  telemetry: OpenTelemetry traces and metrics
+  cloud deploy: GKE Autopilot; images built and applied by GitHub Actions after a reviewer approves;
+                OpenTofu (cluster, Cloud SQL, Pub/Sub, IAM) applied by hand
 
-Arrows (built)
+Arrows
   API client -> gateway: REST
   browser -> gateway: HTML
-  gateway -> calculate: HTTP/JSON: create
-  gateway -> history: HTTP/JSON: list, get, clear
-  gateway -> game: HTTP/JSON: state, press, buy, refactor
   gateway -> login: sign-in, token keys (every service fetches the keys; one arrow drawn)
-  gateway -> config: settings, every service (one arrow drawn)
-  calculate -> Postgres: outbox row, 1 tx
+  gateway -> game: HTTP/JSON: state, press, buy, refactor
+  gateway -> config: HTTP/JSON: settings page
+  gateway -> calculate: create
+  gateway -> history: list, get, clear
+  gateway -> Postgres: web sessions, logins
   calculate -> Pub/Sub: publish
-  Pub/Sub -> history: at least once
+  calculate -> Postgres: outbox row, 1 tx
+  Pub/Sub -> history: history-calculations
+  Pub/Sub -> game: game-calculations
   history -> Postgres: entry + event id
-  Pub/Sub -> game: at least once
+  game -> Postgres: players, bonuses
+  config -> Pub/Sub: ConfigChanged
   config -> Postgres: change + outbox row, 1 tx
-  Pub/Sub <-> deadletter: dead letters, replay
-
-Boxes (planned)
-  left:   silly topology: split past reason, to measure the cost
+  Pub/Sub <-> deadletter: *-dead in, replay out (a replay goes to the topic the message came from)
+  deadletter -> Postgres: dead letters
+  telemetry: no arrows drawn; the text says where each signal goes
