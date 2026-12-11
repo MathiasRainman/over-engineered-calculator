@@ -165,3 +165,79 @@ func TestParseLimits(test *testing.T) {
 		test.Errorf("deep nesting: got %v, want a limit error", err)
 	}
 }
+
+// TestImplicitMultiplication checks each rule of the ADR 0001 addition: the
+// tree, the canonical form with its explicit '*', and the value.
+func TestImplicitMultiplication(test *testing.T) {
+	five := DefaultOptions()
+	five.Precision = 5
+	for _, tc := range []struct {
+		in, tree, canon, value string
+	}{
+		{"2pi", "(2 * pi)", "2 * pi", "6.2832"},
+		{"2 pi", "(2 * pi)", "2 * pi", "6.2832"},
+		{"2(3)", "(2 * 3)", "2 * 3", "6"},
+		{"(1+2)(3+4)", "((1 + 2) * (3 + 4))", "(1 + 2) * (3 + 4)", "21"},
+		{"2(3+4)", "(2 * (3 + 4))", "2 * (3 + 4)", "14"},
+		{"2 sin(pi)", "(2 * sin(pi))", "2 * sin(pi)", "0"},
+		{"2sqrt(4)(3)!", "((2 * sqrt(4)) * (3!))", "2 * sqrt(4) * 3!", "24"},
+		// Same precedence as '*', left to right.
+		{"1/2pi", "((1 / 2) * pi)", "1 / 2 * pi", "1.5708"},
+		{"1/2(4)", "((1 / 2) * 4)", "1 / 2 * 4", "2"},
+		{"1+2pi", "(1 + (2 * pi))", "1 + 2 * pi", "7.2832"},
+		{"2^3pi", "((2 ^ 3) * pi)", "2^3 * pi", "25.133"},
+		{"2^3(2)", "((2 ^ 3) * 2)", "2^3 * 2", "16"},
+		{"2pi^2", "(2 * (pi ^ 2))", "2 * pi^2", "19.739"},
+		{"2(3)^2", "(2 * (3 ^ 2))", "2 * 3^2", "18"},
+		{"-2pi", "((-2) * pi)", "-2 * pi", "-6.2832"},
+		{"-(2)(3)", "((-2) * 3)", "-2 * 3", "-6"},
+		{"2(3)!", "(2 * (3!))", "2 * 3!", "12"},
+		{"3!pi", "((3!) * pi)", "3! * pi", "18.85"},
+		{"3!(2)", "((3!) * 2)", "3! * 2", "12"},
+		{"2 -3", "(2 - 3)", "2 - 3", "-1"},
+		{"2(-3)", "(2 * (-3))", "2 * -3", "-6"},
+		{"2pi pi", "((2 * pi) * pi)", "2 * pi * pi", "19.739"},
+		// A constant before '(' multiplies; a function is called.
+		{"pi(2)", "(pi * 2)", "pi * 2", "6.2832"},
+		{"E(2)", "(e * 2)", "e * 2", "5.4366"},
+		{"sin(0)", "sin(0)", "sin(0)", "0"},
+		{"2 sqrt(9)", "(2 * sqrt(9))", "2 * sqrt(9)", "6"},
+		// e as a constant next to exponent notation.
+		{"2e3", "2000", "2000", "2000"},
+		{"2E-3", "0.002", "0.002", "0.002"},
+		{"2e", "(2 * e)", "2 * e", "5.4366"},
+		{"2e(3)", "((2 * e) * 3)", "2 * e * 3", "16.31"},
+		{"2e+pi", "((2 * e) + pi)", "2 * e + pi", "8.5782"},
+		{"pi e", "(pi * e)", "pi * e", "8.5397"},
+	} {
+		expr, err := Parse(tc.in, five)
+		if err != nil {
+			test.Errorf("%q: %v", tc.in, err)
+			continue
+		}
+		if got := tree(expr.root); got != tc.tree {
+			test.Errorf("%q: tree %s, want %s", tc.in, got, tc.tree)
+		}
+		if got := expr.String(); got != tc.canon {
+			test.Errorf("%q: String() = %q, want %q", tc.in, got, tc.canon)
+		}
+		again, err := Parse(expr.String(), five)
+		if err != nil || tree(again.root) != tree(expr.root) {
+			test.Errorf("%q: canonical %q does not parse back: %v", tc.in, expr.String(), err)
+		}
+		result, err := expr.Evaluate(five)
+		if err != nil {
+			test.Errorf("%q: %v", tc.in, err)
+			continue
+		}
+		if got := result.String(); got != tc.value {
+			test.Errorf("%q = %s, want %s", tc.in, got, tc.value)
+		}
+	}
+
+	// pi! is not a factorial of an integer, so the tree is the test.
+	expr, err := Parse("2pi!", five)
+	if err != nil || tree(expr.root) != "(2 * (pi!))" || expr.String() != "2 * pi!" {
+		test.Errorf("2pi!: %v", err)
+	}
+}

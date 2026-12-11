@@ -20,6 +20,9 @@ func TestSteps(test *testing.T) {
 		// Exactness is lost at 1/3; the product rounds back to 1 but stays inexact.
 		{"1/3*3", five, []Step{{"1 / 3", "0.33333", false}, {"1 / 3 * 3", "1", false}}},
 		{"2*pi", five, []Step{{"pi", "3.1416", false}, {"2 * pi", "6.2832", false}}},
+		// Implicit multiplication shows its '*'.
+		{"2pi", five, []Step{{"pi", "3.1416", false}, {"2 * pi", "6.2832", false}}},
+		{"(1+2)(3+4)", DefaultOptions(), []Step{{"1 + 2", "3", true}, {"3 + 4", "7", true}, {"(1 + 2) * (3 + 4)", "21", true}}},
 		{"sin(30)", deg, []Step{{"sin(30)", "0.5", true}}},
 		{"pow(2, 5)!", five, []Step{{"pow(2, 5)", "32", true}, {"pow(2, 5)!", "2.6313e35", false}}},
 		{"200*5%", DefaultOptions(), []Step{{"5%", "0.05", true}, {"200 * 5%", "10", true}}},

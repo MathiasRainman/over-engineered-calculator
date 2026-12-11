@@ -4,16 +4,22 @@
 // The grammar, in EBNF; whitespace is ignored and names are case-insensitive:
 //
 //	expr    = term { ("+" | "-") term } .
-//	term    = unary { ("*" | "/") unary } .
+//	term    = unary { ("*" | "/") unary | implied } .
+//	implied = atom { "!" | "%" } [ "^" unary ] .
 //	unary   = ("+" | "-") unary | power .
 //	power   = postfix [ "^" unary ] .
 //	postfix = primary { "!" | "%" } .
-//	primary = number | name | name "(" [ expr { "," expr } ] ")" | "(" expr ")" .
+//	primary = number | atom .
+//	atom    = name | name "(" [ expr { "," expr } ] ")" | "(" expr ")" .
 //	number  = ( digits [ "." digits ] | "." digits ) [ ("e" | "E") [ "+" | "-" ] digits ] .
 //	digits  = digit { digit } .
 //	name    = letter { letter | digit | "_" } .
 //
-// So -2^2 is -4, 2^3^2 is 2^9, 50% is 0.5, and 2pi is an error.
+// So -2^2 is -4, 2^3^2 is 2^9 and 50% is 0.5. An implied factor multiplies
+// as '*' does: 2pi is 2*pi, 1/2pi is (1/2)*pi, 2pi^2 is 2*(pi^2). It never
+// starts with a number or a sign and never follows '%'. A function name
+// before '(' is a call, a constant multiplies: pi(2) is pi*2. The canonical
+// form prints the '*'. See ADR 0001.
 //
 // A Result lists its steps: every operation, function call, constant and
 // sign on anything but a number literal, with its value at the result's
