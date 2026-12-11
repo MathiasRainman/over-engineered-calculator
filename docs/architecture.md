@@ -1,6 +1,6 @@
 # Architecture
 
-What is built. Planned parts are in [architecture-planned.md](architecture-planned.md);
+What is built. The work that is not done is in the [backlog](backlog.md);
 the reasons are in the [ADRs](adr/README.md).
 
 ![Overview](diagrams/overview.svg)
