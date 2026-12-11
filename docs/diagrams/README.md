@@ -7,7 +7,7 @@ source; change both together.
 
 | File | Shows |
 | --- | --- |
-| [calculate-request.md](calculate-request.md) | One calculation: the request with its token check and steps, then the event from outbox to history and game, or to the dead letters. |
+| [calculate-request.md](calculate-request.md) | One calculation: the request with its token check and steps, then the event from outbox (a failed publish backs off) to history, which skips a calculation the user has cleared, and to game, or to the dead letters. |
 | [event-flow.md](event-flow.md) | The event on its way through both subscriptions, the dead-letter topics and a replay. |
 | [login.md](login.md) | Sign-in on the page, and the token check every service makes. |
 | [settings.md](settings.md) | A settings change on its way to every replica, and what a replica does at start. |
