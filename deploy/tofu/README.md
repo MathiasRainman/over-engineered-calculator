@@ -18,7 +18,8 @@ in [`deploy/k8s`](../k8s/README.md).
 | `identities.tf` | One Google service account per service, bound to the Kubernetes service account of the same name through Workload Identity Federation for GKE, and the Pub/Sub roles each needs, also for the Pub/Sub service agent that forwards dead letters. |
 | `telemetry.tf` | The collector's Google service account `calc-collector` with `roles/cloudtrace.agent` and `roles/monitoring.metricWriter`, and the Kubernetes service account `collector` it is bound to (ADR 0012). The collector itself is in `deploy/k8s`. |
 | `secrets.tf` | Generated secrets in Secret Manager, copied into Kubernetes Secrets in namespace `calculator`. |
-| `registry.tf` | An Artifact Registry Docker repository. |
+| `alerts.tf` | One Cloud Monitoring alert policy per rule in `deploy/observability/alerts`, and an e-mail notification channel when `alert_email` is set (see below). |
+| `registry.tf` | An Artifact Registry Docker repository with cleanup policies (see below). |
 | `ingress.tf` | One global static address and a Certificate Manager map with a Google-managed certificate for `calc.<domain>` and `auth.<domain>`. |
 | `github.tf` | Workload Identity Federation for GitHub Actions: only the `main` branch of the repository may act as the deploy service account. |
 
@@ -69,6 +70,57 @@ Limits:
 
 The database URLs use `sslmode=require`: the connection is encrypted, but the
 server's certificate is not checked.
+
+### Alert policies
+
+`alerts.tf` reads the Prometheus rule files in `deploy/observability/alerts`
+at plan time; they are the only copy of the rules. Each alerting rule becomes
+one alert policy named after the rule, with a PromQL condition:
+
+| Rule file | Alert policy |
+| --- | --- |
+| `alert` | display name and `alert_rule` |
+| group `name` | `rule_group` |
+| `expr` | the PromQL query |
+| `for` (`30s`, `5m`, `1h`; absent is 0) | `duration` |
+| `labels` | the condition's labels |
+| `labels.severity`: `page` or `ticket` | severity `CRITICAL` or `WARNING` |
+| `annotations.summary` | the notification's subject, `{{ $labels.x }}` written as `${metric.label.x}` |
+
+The plan stops on a rule without `alert` (a recording rule, which an alert
+policy cannot hold), an alert name used twice, a `for` with more than one
+unit, or another severity. A change to a rule file reaches Google Cloud only
+with the next `tofu apply`. Metric validation is off for these conditions,
+so a rule may name a series that nothing has written yet; the gate already
+checks that every name is registered.
+
+The notification channel is optional and the address is never in the repo.
+`alert_email` has no value by default and is marked sensitive; without it
+the policies exist, open incidents in the Console (Monitoring, Alerting) and
+notify nobody. To be notified, set it for the apply, in `terraform.tfvars`
+(ignored by git) or in the environment:
+
+```sh
+TF_VAR_alert_email='<address>' tofu plan -out=plan
+```
+
+Leaving it unset in a later apply removes the channel again.
+
+### Old images
+
+The repository deletes an image version 30 days after it was pushed, except:
+
+- the 30 most recent versions of each image, which are at least the last ten
+  builds (a build pushes up to three versions: the index, the image and its
+  attestation). A rollback re-runs the deploy job of an earlier run, which
+  applies that run's digests, so these must exist;
+- any version tagged `demo`, the tag of a deploy by hand;
+- a version that an index still references.
+
+Google runs the policies about once a day. A digest that is still running is
+not protected as such: it goes if it is older than 30 days and ten newer
+builds were pushed without being deployed. Deploy, or re-run the last deploy,
+before that happens.
 
 ## The state holds secrets
 
@@ -168,5 +220,6 @@ for a while:
   traces and a few metrics with fixed labels. The cost has not been measured ([B-16](../../docs/backlog.md)).
 - Small amounts: Artifact Registry storage, Secret Manager versions, Pub/Sub
   messages, Cloud Logging above the free quota.
-
-Old images in the registry are not pruned ([B-27](../../docs/backlog.md)).
+- Alert policies with a PromQL condition: Cloud Monitoring bills alerting by
+  condition and by time series returned; five conditions with a few series
+  each.
