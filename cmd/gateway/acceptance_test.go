@@ -265,6 +265,8 @@ func launch(test *testing.T) *env {
 		return &env{test: test, base: "http://" + bound.String(), fake: fake, calc: calc, hist: hist, game: game, logs: logs, cfg: cfgSrv, level: level,
 			iss: iss, token: iss.Token(test, "user-1", "demo"), client: &http.Client{Jar: jar}}
 	case err := <-done:
+		// The cleanup reads done once more; without this it would wait for ever.
+		done <- nil
 		test.Fatalf("gateway did not start: %v", err)
 	}
 	return nil
