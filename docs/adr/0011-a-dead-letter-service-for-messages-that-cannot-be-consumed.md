@@ -177,8 +177,9 @@ Open, in the [backlog](../backlog.md):
 - Dead letters hold personal data for up to 90 days.
 - A replay goes to the whole topic, so every consumer sees the event again.
   A new consumer of `calculations` MUST be idempotent on the event id.
-- The relay publishes in order. A replay to a topic that no longer exists
-  holds back the replays behind it until the topic is back.
+- The relay retries a replay to a topic that no longer exists with a backoff
+  of up to a minute and publishes the rows behind it meanwhile, so replays can
+  go out of order (ADR 0003, addition of 2026-12-11).
 - A dead letter is seen in the list and as a warning in the log of
   `deadletter`; it has no metric or alert of its own (B-17).
 - Not checked: Pub/Sub in the cloud, and a long database outage filling

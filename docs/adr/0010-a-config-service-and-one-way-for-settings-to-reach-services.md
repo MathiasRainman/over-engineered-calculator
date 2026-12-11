@@ -218,3 +218,13 @@ part is not decided until a person accepts it.
   `docs/handbook/rules.md` and its copy in `AGENTS.md`, the client,
   `pubsub-setup` in `compose.yaml`, `deploy/tofu`, and the tests, which
   create their own subscription.
+
+## Addition (accepted, 2026-12-11): a late refetch does not undo a newer snapshot
+
+- **Why.** A refetch that returns a lower version is applied, as above. If an
+  event with a newer version arrived while that refetch was on its way, the
+  answer would undo it.
+- **What changes.** The lower version is applied only when the snapshot held
+  when the refetch asked is still the current one. Otherwise the answer is
+  dropped. This narrows "the client applies it and logs a warning" in the
+  decision. Higher versions and events are handled as before.
