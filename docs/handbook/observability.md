@@ -174,8 +174,14 @@ build, pinned by digest) in the `calculator` namespace. Every service gets
 ConfigMap, so only that variable and the collector's configuration differ
 from the local stack.
 
-- **Traces** go to Cloud Trace (Console, Trace explorer). Sampling is a head
-  ratio in the SDK, `OTEL_TRACES_SAMPLER_ARG=0.1`: 10 % of new traces.
+- **Traces** go to Cloud Trace (Console, Trace explorer). The services send
+  every trace (`OTEL_TRACES_SAMPLER_ARG=1`) and the collector samples by
+  tail: its `tail_sampling` processor holds a trace for 10 s after its first
+  span, then keeps it when a span has status error (a 5xx, a failed call or
+  a failed message) or the trace lasts more than 1 s, and keeps 10 % of the
+  rest. A span that arrives later follows the decision made for its trace.
+  The relay and consumer spans are traces of their own (see Spans), so each
+  is judged on its own.
 - **Metrics** go to Managed Service for Prometheus (Console, Metrics
   Explorer, PromQL). Names and labels are as in the table above. The service
   is `job` and also `service_name`, the replica `instance` and also
@@ -201,8 +207,14 @@ from the local stack.
   Kubernetes service account `collector` by Workload Identity
   (`deploy/tofu/telemetry.tf`).
 
-Sampling is a head ratio: an error is kept with the probability of any trace,
-10 %. Keeping every trace with an error needs a tail sampler ([B-15](../backlog.md)).
+Tail sampling needs every span of a trace in one collector, so the collector
+runs one replica; a second one needs a load-balancing layer that routes by
+trace id first. During a rollout two pods run for a moment and a trace can be
+split between them. Log lines carry `logging.googleapis.com/trace_sampled`
+true for every trace, since the SDK keeps them all, so a line can link to a
+trace the collector dropped. The collector configuration is a ConfigMap: the
+pod restarts on a deploy only when the `calculator/collector-config`
+annotation in `deploy/k8s/collector.yaml` changes with it.
 The alert rule files are not applied in the cloud ([B-12](../backlog.md)), and
 the cost has not been measured ([B-16](../backlog.md)).
 
