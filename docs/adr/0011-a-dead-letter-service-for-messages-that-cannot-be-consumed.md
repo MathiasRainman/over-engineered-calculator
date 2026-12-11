@@ -143,8 +143,6 @@ Open, in the [backlog](../backlog.md):
 - [B-17](../backlog.md) Alerts, as files (ADR 0012): any message `dead` for 15 minutes (a ticket,
   not a page); the oldest unacked message on a dead-letter subscription
   older than 5 minutes (the service is down or cannot store).
-- [B-18](../backlog.md) A page on the site that lists dead letters and
-  replays one, for a user with the role.
 
 ## Alternatives
 
@@ -190,3 +188,45 @@ Open, in the [backlog](../backlog.md):
   under a new message id, with its attributes and the
   `CloudPubSubDeadLetterSource*` attributes. `scripts/smoke.sh` checks it
   locally end to end.
+
+## Addition (proposed, 2026-12-11): a page for operators and bulk replay
+
+Status of this section: Proposed. The rest of this record is accepted; this
+part is not decided until a person accepts it.
+
+- **Why.** B-18: an operator should see and replay dead letters on the site,
+  not with `curl` and a token, and a backlog after an outage should not need
+  one request per message.
+- **The gateway.** "The gateway MUST NOT route it" now reads: the gateway's
+  public REST API MUST NOT route it. The web page MAY call `deadletter`, at
+  the new required `DEADLETTER_URL`, with the session user's token and the
+  request id, as the settings page calls `config` (ADR 0010). `deadletter`
+  still checks the token and the role on every call; the gateway checks the
+  role only to decide what to show.
+- **The page.** `GET /dead-letters` and `POST /web/dead-letters/replay`,
+  for the role `deadletter-operator` only. Anyone else gets 403 with the
+  page's problem and sees no link. It shows a page of 50: source
+  subscription and topic, type, event id, received time, delivery attempts
+  and status. Never the payload, and not `replayed_by`, a user id. The
+  reason a message failed is not stored; the page points to the consumer's
+  log under the event id. "Replay selected" sends the ticked ids, "replay
+  all shown" the page's dead ones; the answer is the same page with the
+  outcome of each.
+- **Bulk replay.** `POST /v1/dead-letters/replay` with `{"ids": [...]}`, 1 to
+  100 ids, none twice; otherwise 400 on `ids`. It answers 200 with one
+  result per id in request order: `replayed` (with the dead letter),
+  `already_replayed`, `not_found` (also for an id that is not a UUID) or
+  `failed`. Each message replays in its own transaction, exactly as the
+  single replay, so one that fails rolls back alone and can be retried; if
+  the request is cancelled the ids not yet tried are `failed`. Failures are
+  logged once per request with counts, never ids with payloads.
+- **Alternatives looked at.** One transaction for all: all or nothing, but
+  one bad row would hold back the rest, and a long transaction would lock up
+  to 100 rows. Replay every dead letter of a source: no id list, but a
+  request could replay more than the operator saw. 207 Multi-Status: WebDAV,
+  not used elsewhere here. A route on the gateway's REST API: a second door
+  to an internal service.
+- **Consequences.** The gateway needs `DEADLETTER_URL` (compose and
+  `deploy/k8s/gateway.yaml`) and can reach `deadletter`; the NetworkPolicy
+  is unchanged. A bulk replay of 100 messages is 100 transactions and up to
+  100 outbox rows, published by the relay as usual.

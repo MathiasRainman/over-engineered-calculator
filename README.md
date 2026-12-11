@@ -32,7 +32,7 @@ is on <http://localhost:8180/>.
 
 | Login | Password | Can |
 | --- | --- | --- |
-| `demo` | `demo` | Keep history and play the server game. Has the realm roles `config-writer` (the `/settings` page) and `deadletter-operator` (the dead-letter API). |
+| `demo` | `demo` | Keep history and play the server game. Has the realm roles `config-writer` (the `/settings` page) and `deadletter-operator` (the `/dead-letters` page and the dead-letter API). |
 | Sign up on the page | your own | Keep history and play the server game. Sign-ups survive a restart. |
 
 The ports are published on 127.0.0.1 only: `8080` gateway, `8081` config,
@@ -47,7 +47,8 @@ in the open and are for this local demo only.
 | `/docs/` | Swagger UI for `api/openapi.yaml`. See also the [API example](#api-example) and [`postman/`](postman/). |
 | `/game` | An idle game. Logged out it runs in the browser; logged in, the `game` service keeps it and real calculations pay into it. |
 | `/settings` | Runtime settings (calculator limits, the game's decimal places and timings, the log level). Only for `demo`. |
-| `127.0.0.1:8082/v1/dead-letters` | Messages that history or game gave up on, with `POST /v1/dead-letters/{id}/replay`. REST on `deadletter` only, with `demo`'s token from `scripts/token.sh`. |
+| `/dead-letters` | Messages that history or game gave up on, without their bodies; replay the selected ones or all shown. Only for `demo`. |
+| `127.0.0.1:8082/v1/dead-letters` | Messages that history or game gave up on, with `POST /v1/dead-letters/{id}/replay` and `POST /v1/dead-letters/replay` for many. REST on `deadletter`, not through the gateway, with `demo`'s token from `scripts/token.sh`. |
 
 History is eventually consistent: a calculation answers at once and appears in
 the history a moment later. [Why, and what that means](docs/architecture.md#eventual-consistency).
@@ -61,7 +62,7 @@ the history a moment later. [Why, and what that means](docs/architecture.md#even
 | `history` | Consumes the events; lists, gets and clears entries. |
 | `game` | Keeps the idle game's score. Runs [`magnitude/`](magnitude/README.md) as WebAssembly. |
 | `config` | Holds the runtime settings and publishes changes. |
-| `deadletter` | Stores messages no consumer could handle and replays one on request. |
+| `deadletter` | Stores messages no consumer could handle and replays them on request. |
 
 Each service has its own contract (`api/`), its own Postgres schema and no
 imports from another service. Events go through an outbox and Pub/Sub. Read

@@ -29,6 +29,8 @@ type Issuer struct {
 	Sub, Name string
 	// AccessTTL is the lifetime of issued access tokens.
 	AccessTTL time.Duration
+	// Roles are the realm roles of the access tokens the token endpoint issues.
+	Roles []string
 	// RefuseRefresh makes the token endpoint refuse refresh tokens.
 	RefuseRefresh bool
 	// Refreshes counts the refresh grants answered.
@@ -190,7 +192,11 @@ func (iss *Issuer) token(res http.ResponseWriter, req *http.Request) {
 	}
 	clientID, _, _ := req.BasicAuth()
 	exp := time.Now().Add(iss.AccessTTL)
-	access, err := iss.sign(iss.claims(iss.Sub, iss.Name, Audience, exp))
+	accessClaims := iss.claims(iss.Sub, iss.Name, Audience, exp)
+	if iss.Roles != nil {
+		accessClaims["realm_access"] = map[string]any{"roles": iss.Roles}
+	}
+	access, err := iss.sign(accessClaims)
 	if err != nil {
 		http.Error(res, err.Error(), http.StatusInternalServerError)
 		return

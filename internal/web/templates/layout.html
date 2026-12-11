@@ -12,7 +12,7 @@
 <meta name="color-scheme" content="light dark">
 <meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false,"responseHandling":[{"code":"204","swap":false},{"code":"...","swap":true}]}'>
 <meta name="description" content="A calculator with history, written in Go as six services. Exact decimals, scientific functions, an outbox and Pub/Sub, and far more care than a sum needs.">
-<title>{{if eq .Page "game"}}Carry the One · {{else if eq .Page "settings"}}Settings · {{end}}Over-engineered calculator</title>
+<title>{{if eq .Page "game"}}Carry the One · {{else if eq .Page "settings"}}Settings · {{else if eq .Page "dead-letters"}}Dead letters · {{end}}Over-engineered calculator</title>
 <script src="/web/static/theme.js"></script>
 <link rel="stylesheet" href="/web/static/pico.min.css">
 <link rel="stylesheet" href="/web/static/site.css">
@@ -28,7 +28,7 @@
 <script src="/web/static/charts.js" defer></script>
 </head>
 <body data-game-places="{{.Places}}"{{if .User}} data-game-mode="server"{{end}}>
-{{if eq .Page "settings"}}<a class="skip" href="#settings-page">Skip to the settings</a>{{else}}<a class="skip" href="{{if eq .Page "game"}}#game{{else}}#calculator{{end}}">Skip to the {{if eq .Page "game"}}game{{else}}calculator{{end}}</a>{{end}}
+{{if eq .Page "settings"}}<a class="skip" href="#settings-page">Skip to the settings</a>{{else if eq .Page "dead-letters"}}<a class="skip" href="#dead-letters-page">Skip to the dead letters</a>{{else}}<a class="skip" href="{{if eq .Page "game"}}#game{{else}}#calculator{{end}}">Skip to the {{if eq .Page "game"}}game{{else}}calculator{{end}}</a>{{end}}
 
 <header class="site-nav">
   <nav class="wrap" aria-label="Main">
@@ -47,6 +47,9 @@
       <li><a href="/docs/">API</a></li>
       {{- if .Writer}}
       <li><a href="/settings"{{if eq .Page "settings"}} aria-current="page"{{end}}>Settings</a></li>
+      {{- end}}
+      {{- if .Operator}}
+      <li><a href="/dead-letters"{{if eq .Page "dead-letters"}} aria-current="page"{{end}}>Dead letters</a></li>
       {{- end}}
       {{- if .User}}
       <li class="nav-account"><span class="nav-user">{{.User.Name}}</span> <span class="nav-member">Member</span> <button type="button" class="tape-clear secondary outline" hx-post="/auth/logout">Log out</button></li>

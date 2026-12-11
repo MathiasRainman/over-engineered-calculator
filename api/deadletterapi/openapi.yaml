@@ -3,14 +3,15 @@ info:
   title: over-engineered-calculator deadletter service
   version: 0.1.0
   description: |
-    The internal contract of the `deadletter` service (ADR 0011). It is not
-    routed by the gateway.
+    The internal contract of the `deadletter` service (ADR 0011). The
+    gateway does not route it; its page `/dead-letters` calls it with the
+    user's token.
 
     `deadletter` stores every message that Pub/Sub forwards to a dead-letter
     topic, `<subscription>-dead`, after its fifth failed delivery. An
-    operator lists them and replays one to the topic it came from. Both
-    operations need a token whose user has the realm role
-    `deadletter-operator`.
+    operator lists them and replays one, or many at once, to the topic each
+    came from. Every operation on them needs a token whose user has the
+    realm role `deadletter-operator`.
 
     The list holds metadata only, never the payload: the payload holds the
     expression and the user id. Pub/Sub does not forward the consumer's
@@ -67,6 +68,50 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /v1/dead-letters/replay:
+    post:
+      operationId: replayDeadLetters
+      tags: [dead-letters]
+      security:
+        - bearer: []
+      summary: Replay many dead letters at once
+      description: |
+        Replays each listed dead letter as `replayDeadLetter` does, in the
+        order given and each in its own transaction, so one that cannot be
+        replayed does not hold back the others. The answer has one result
+        per id, in the same order: `replayed` is in the outbox and is
+        published shortly; `already_replayed` and `not_found` changed
+        nothing; `failed` could not be stored, changed nothing and may be
+        sent again.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReplayRequest'
+            example:
+              ids: [0193a4f2-7c1e-7d2a-9b3c-4d5e6f708192, 0193a4f2-7c1e-7d2a-9b3c-4d5e6f708193]
+      responses:
+        '200':
+          description: Every id was tried; each result says what happened to it.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReplayResults'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
         '500':
           $ref: '#/components/responses/InternalError'
         '503':
@@ -230,6 +275,43 @@ components:
         next_cursor:
           type: string
           description: Present when more dead letters exist.
+    ReplayRequest:
+      type: object
+      description: The dead letters to replay, each at most once.
+      required: [ids]
+      properties:
+        ids:
+          type: array
+          minItems: 1
+          maxItems: 100
+          uniqueItems: true
+          items:
+            type: string
+            description: The `id` of a dead letter.
+    ReplayResults:
+      type: object
+      required: [results]
+      properties:
+        results:
+          type: array
+          description: One per requested id, in the order of the request.
+          items:
+            $ref: '#/components/schemas/ReplayResult'
+    ReplayResult:
+      type: object
+      description: |
+        What happened to one requested id. `dead_letter` is present when
+        `outcome` is `replayed`.
+      required: [id, outcome]
+      properties:
+        id:
+          type: string
+          description: The id as requested.
+        outcome:
+          type: string
+          enum: [replayed, already_replayed, not_found, failed]
+        dead_letter:
+          $ref: '#/components/schemas/DeadLetter'
   responses:
     Unauthorized:
       description: The token is not valid, or login is needed and there is none.
@@ -254,6 +336,18 @@ components:
         application/problem+json:
           schema:
             $ref: '../openapi.yaml#/components/schemas/ValidationProblem'
+    TooLarge:
+      description: The request body is larger than 64 KiB.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '../openapi.yaml#/components/schemas/Problem'
+    UnsupportedMediaType:
+      description: The request body is not `application/json`.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '../openapi.yaml#/components/schemas/Problem'
     InternalError:
       description: The service failed; nothing was changed.
       content:

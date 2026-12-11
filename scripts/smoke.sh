@@ -145,6 +145,11 @@ got=$(curl -sS -o "$tmp" -w '%{http_code}' "$BASE_URL/settings") || fail "GET /s
 [ "$got" = 403 ] || fail "GET /settings: got $got, want 403"
 grep -q 'needs the role config-writer' "$tmp" || fail "GET /settings: not the settings refusal"
 printf 'ok   GET /settings -> 403 html\n'
+# The dead-letters page likewise needs the role deadletter-operator.
+got=$(curl -sS -o "$tmp" -w '%{http_code}' "$BASE_URL/dead-letters") || fail "GET /dead-letters: curl failed"
+[ "$got" = 403 ] || fail "GET /dead-letters: got $got, want 403"
+grep -q 'need the role deadletter-operator' "$tmp" || fail "GET /dead-letters: not the dead-letters refusal"
+printf 'ok   GET /dead-letters -> 403 html\n'
 
 # Anonymous: calculating works, the history needs a login, a bad token is refused.
 expect POST /v1/calculations '{"expression":"1 + 1"}' -- 201 '.result == "2"'
@@ -278,9 +283,15 @@ mine="[.items[] | select(.event_id == \"$event\")]"
 WAIT_SECONDS=$DEAD_LETTER_WAIT_SECONDS eventually '/v1/dead-letters?limit=100' 200 \
 	"($mine | map(.source_subscription) | sort) == [\"game-calculations\", \"history-calculations\"] and ($mine | all(.status == \"dead\" and .delivery_attempts == 5 and .type == \"CalculationPerformed\" and has(\"payload\") == false))"
 id=$(jq -r "$mine | map(select(.source_subscription == \"history-calculations\"))[0].id" "$tmp")
+game_id=$(jq -r "$mine | map(select(.source_subscription == \"game-calculations\"))[0].id" "$tmp")
 expect GET '/v1/dead-letters?limit=0' -- 400 '.errors[0].field == "limit"'
 expect POST "/v1/dead-letters/$id/replay" -- 202 '.status == "replayed" and .replayed_by != null and has("payload") == false'
 expect POST "/v1/dead-letters/$id/replay" -- 409 '.status == 409'
 expect POST /v1/dead-letters/00000000-0000-0000-0000-000000000000/replay -- 404 '.status == 404'
+# Bulk replay answers per id: the history copy was replayed above, the game
+# copy is replayed now, and an unknown id is not found.
+expect POST /v1/dead-letters/replay "{\"ids\":[\"$id\",\"$game_id\",\"00000000-0000-0000-0000-000000000000\"]}" -- 200 \
+	'.results | map(.outcome) == ["already_replayed", "replayed", "not_found"]'
+expect POST /v1/dead-letters/replay '{"ids":[]}' -- 400 '.errors[0].field == "ids"'
 
 echo "smoke: all checks passed against $BASE_URL"
