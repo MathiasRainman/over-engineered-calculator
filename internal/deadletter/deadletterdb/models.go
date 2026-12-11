@@ -35,4 +35,6 @@ type DeadletterOutbox struct {
 	Payload     []byte
 	CreatedAt   time.Time
 	Traceparent *string
+	Attempts    int32
+	RetryAt     time.Time
 }

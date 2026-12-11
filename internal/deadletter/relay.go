@@ -61,14 +61,17 @@ func Relay(ctx context.Context, pool *pgxpool.Pool, open OpenPublisher, logger *
 			return
 		case <-tick.C:
 		}
-		if err := relayBatch(ctx, pool, pubs); err != nil && ctx.Err() == nil {
+		if err := relayBatch(ctx, pool, pubs, logger); err != nil && ctx.Err() == nil {
 			logger.ErrorContext(ctx, "relay failed; retrying at the next poll", logging.KeyError, err.Error())
 		}
 	}
 }
 
-// relayBatch publishes up to batchSize rows and deletes those Pub/Sub accepted, stopping at the first failure.
-func relayBatch(ctx context.Context, pool *pgxpool.Pool, pubs *publishers) error {
+// relayBatch publishes up to batchSize rows and deletes those Pub/Sub
+// accepted. At the first failure it defers that row, so later rows go first
+// from the next poll on, and stops. A row's first failure and its eventual
+// publish are logged, as they happen; the failures between are not.
+func relayBatch(ctx context.Context, pool *pgxpool.Pool, pubs *publishers, logger *slog.Logger) error {
 	tx, err := pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("begin: %w", err)
@@ -79,7 +82,6 @@ func relayBatch(ctx context.Context, pool *pgxpool.Pool, pubs *publishers) error
 	if err != nil {
 		return fmt.Errorf("lock outbox: %w", err)
 	}
-	var pubErr error
 	for _, row := range rows {
 		attrs := replayAttributes(row)
 		spanCtx, span := telemetry.StartPublish(ctx, row.Topic, attrs[events.AttrEventID], attrs[events.AttrTraceparent])
@@ -89,17 +91,26 @@ func relayBatch(ctx context.Context, pool *pgxpool.Pool, pubs *publishers) error
 		}
 		telemetry.End(span, "", err)
 		if err != nil {
-			pubErr = fmt.Errorf("publish replay %s to %s: %w", row.ID, row.Topic, err)
+			if err := queries.DeferOutbox(ctx, row.ID); err != nil {
+				return fmt.Errorf("defer outbox row: %w", err)
+			}
+			if row.Attempts == 0 {
+				logger.ErrorContext(ctx, "replay failed; the row is retried with backoff while later rows go on",
+					"replay_id", row.ID.String(), "topic", row.Topic, logging.KeyError, err.Error())
+			}
 			break
 		}
 		if err := queries.DeleteOutbox(ctx, row.ID); err != nil {
 			return fmt.Errorf("delete outbox row: %w", err)
 		}
+		if row.Attempts > 0 {
+			logger.InfoContext(ctx, "replay published after failed attempts", "replay_id", row.ID.String(), "topic", row.Topic, "failed_attempts", row.Attempts)
+		}
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("commit: %w", err)
 	}
-	return pubErr
+	return nil
 }
 
 // replayAttributes are the original event id, type and traceparent, each
