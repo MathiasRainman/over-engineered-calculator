@@ -9,7 +9,8 @@ metadata:
   labels:
     app.kubernetes.io/name: collector
 data:
-  # A change here does not restart the pod: run kubectl rollout restart.
+  # A change here restarts the pod only when the Deployment's
+  # calculator/collector-config annotation changes with it.
   config.yaml: |
     extensions:
       health_check:
@@ -26,6 +27,31 @@ data:
         check_interval: 1s
         limit_percentage: 75
         spike_limit_percentage: 20
+      # The services send every trace (OTEL_TRACES_SAMPLER_ARG=1); this keeps
+      # every trace with an error span, every trace longer than a second, and
+      # 10 % of the rest. It holds a trace for 10 s after its first span, so
+      # all spans of a trace must reach this one replica (B-15).
+      tail_sampling:
+        decision_wait: 10s
+        num_traces: 20000
+        expected_new_traces_per_sec: 20
+        # A span that arrives after the decision follows it.
+        decision_cache:
+          sampled_cache_size: 20000
+          non_sampled_cache_size: 20000
+        policies:
+          - name: errors
+            type: status_code
+            status_code:
+              status_codes: [ERROR]
+          - name: slow
+            type: latency
+            latency:
+              threshold_ms: 1000
+          - name: rest
+            type: probabilistic
+            probabilistic:
+              sampling_percentage: 10
       # Cluster, location and project of the pod, read from the metadata server.
       resourcedetection:
         detectors: [gcp]
@@ -91,7 +117,7 @@ data:
       pipelines:
         traces:
           receivers: [otlp]
-          processors: [memory_limiter, resourcedetection, resource/namespace, batch]
+          processors: [memory_limiter, tail_sampling, resourcedetection, resource/namespace, batch]
           exporters: [googlecloud]
         metrics:
           receivers: [otlp]
@@ -105,6 +131,8 @@ metadata:
   labels:
     app.kubernetes.io/name: collector
 spec:
+  # One replica: tail sampling needs every span of a trace in one collector.
+  # More replicas need a load-balancing layer that routes by trace id.
   replicas: 1
   selector:
     matchLabels:
@@ -113,6 +141,10 @@ spec:
     metadata:
       labels:
         app.kubernetes.io/name: collector
+      annotations:
+        # Change it with the ConfigMap above, so that a deploy restarts the
+        # collector with the new configuration.
+        calculator/collector-config: "2026-12-11 tail sampling"
     spec:
       # Bound to Google service account calc-collector (deploy/tofu/telemetry.tf).
       serviceAccountName: collector
