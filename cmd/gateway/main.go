@@ -75,6 +75,16 @@ func run(ctx context.Context, cfg config, logger *slog.Logger, ready func(net.Ad
 	if err != nil {
 		return err
 	}
+	sweepCtx, stopSweep := context.WithCancel(ctx)
+	swept := make(chan struct{})
+	go func() {
+		defer close(swept)
+		sessions.Sweep(sweepCtx, web.SweepInterval)
+	}()
+	defer func() {
+		stopSweep()
+		<-swept
+	}()
 	ps, err := pubsub.Open(ctx, cfg.PubSubProjectID)
 	if err != nil {
 		return err

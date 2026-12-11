@@ -23,6 +23,7 @@ const messageTimeout = 5 * time.Second
 const (
 	outcomeRecorded  = "recorded"
 	outcomeDuplicate = "duplicate"
+	outcomeCleared   = "cleared"
 	outcomeRejected  = "rejected"
 	outcomeFailed    = "failed"
 )
@@ -70,7 +71,8 @@ func deliveryAttempt(msg *pubsub.Message) int {
 	return *msg.DeliveryAttempt
 }
 
-// record stores the event and its id in one transaction; a known id writes nothing.
+// record stores the event and its id in one transaction; a known id writes
+// nothing, and neither does a calculation made before its user last cleared.
 func (svc *Service) record(ctx context.Context, attrs map[string]string, data []byte) (string, error) {
 	eventID, ev, err := events.Decode(attrs, data)
 	if err != nil {
@@ -95,6 +97,17 @@ func (svc *Service) record(ctx context.Context, attrs map[string]string, data []
 		}
 		if count == 0 {
 			outcome = outcomeDuplicate
+			return nil
+		}
+		if err := queries.EnsureClears(ctx, event.UserID); err != nil {
+			return err
+		}
+		cleared, err := queries.ClearedSince(ctx, historydb.ClearedSinceParams{UserID: event.UserID, CreatedAt: event.CreatedAt})
+		if err != nil {
+			return err
+		}
+		if cleared {
+			outcome = outcomeCleared
 			return nil
 		}
 		return queries.InsertEntry(ctx, historydb.InsertEntryParams{

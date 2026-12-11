@@ -33,14 +33,22 @@ WHERE m.id = sqlc.arg(dead_letter_id)::uuid;
 
 -- name: LockOutboxBatch :many
 -- Run inside a transaction; other relays skip the locked rows.
-SELECT id, topic, event_id, type, payload, traceparent
+SELECT id, topic, event_id, type, payload, traceparent, attempts
 FROM deadletter.outbox
+WHERE retry_at <= now()
 ORDER BY created_at, id
 LIMIT sqlc.arg(row_limit)
 FOR UPDATE SKIP LOCKED;
 
 -- name: DeleteOutbox :exec
 DELETE FROM deadletter.outbox WHERE id = $1;
+
+-- name: DeferOutbox :exec
+-- After a failed publish the row waits 2^attempts seconds, at most a minute.
+UPDATE deadletter.outbox
+SET attempts = attempts + 1,
+    retry_at = now() + least(interval '1 second' * power(2, least(attempts, 6)), interval '1 minute')
+WHERE id = $1;
 
 -- name: DeleteExpired :execrows
 -- Retention (ADR 0011): 30 days after a replay, 90 days after arrival when

@@ -1,6 +1,6 @@
 {{define "glossary"}}<div class="glossary">
   <div id="term-outbox" class="term-pop" popover>
-    <p><strong>Outbox</strong> A table the calculate service writes each event into, in the same database transaction as the calculation. A relay publishes it afterwards, so no event is lost and none is sent for a calculation that was not stored.</p>
+    <p><strong>Outbox</strong> A table the calculate service writes each event into before it answers. A relay publishes the row to the message bus afterwards and then deletes it, so an event waits out a bus outage instead of being lost. If the row cannot be written, the calculation fails.</p>
     <button type="button" class="link-button" popovertarget="term-outbox" popovertargetaction="hide">Close</button>
   </div>
   <div id="term-pubsub" class="term-pop" popover>

@@ -77,7 +77,7 @@ through the guest's memory.
 
 Not chosen:
 
-- The planned gRPC `magnituded` service: every settle becomes a network
+- The gRPC `magnituded` service (backlog B-25): every settle becomes a network
   call, and `game` fails when `magnituded` is down.
 - cgo against a static library: fastest, but it needs a C toolchain in every
   build and image, and it drops Go's easy cross-compiling.

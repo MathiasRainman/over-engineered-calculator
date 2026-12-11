@@ -1,6 +1,6 @@
 # Architecture
 
-What is built. Planned parts are in [architecture-planned.md](architecture-planned.md);
+What is built. The work that is not done is in the [backlog](backlog.md);
 the reasons are in the [ADRs](adr/README.md).
 
 ![Overview](diagrams/overview.svg)
@@ -213,6 +213,10 @@ the page only shows and sends.
   stored once per player. "Show your work" needs an event with 10 or more
   steps. A calculation with more than 32 steps carries no steps (ADR 0001),
   so it never earns it.
+- The shop has eleven operators and twelve upgrades (`Operators` and
+  `Upgrades` in `internal/game/rules.go`) and the game has thirteen
+  achievements (`internal/game/achievements.go`). An operator is discovered
+  once the one before it is owned; each upgrade has a condition in code.
 - Amounts are `magnitude` values: `{"mantissa", "exponent", "display"}` in
   the contract, two columns in the database (a CHECK constraint keeps them
   non-negative). There is no `float64` arithmetic in Go; a test in
@@ -291,6 +295,20 @@ Under a result and under each entry with steps, a native `<details>` block
 ("How") lists them; in an inexact calculation the first rounded step is marked
 as where exactness was lost.
 
+- The front page (`GET /`, `home.html`) is the calculator and, below it, four
+  numbered sections, in a blueprint look: blue hairlines on drafting paper with
+  a faint grid.
+  "The route" walks one sum through the stops from the gateway to `history`,
+  marking which ones the user waits for. "The parts" is a parts list of the six
+  services, then cards on exact decimals, the functions, error positions,
+  eventual consistency and contract first. A comparison runs the same sum as
+  JavaScript floats in the browser and as exact decimal through the API
+  (`floats.html`, `floats.js`), and "Carry the One" (04) teases the game. Terms open in popovers from a
+  glossary (`glossary.html`). `how.html` (the "How" steps block), `floats.html`
+  (section 03) and `glossary.html` are template partials that the pages
+  include; none is a route. Every page loads the scripts `app.js`,
+  `keypad.js`, `floats.js` and the game scripts (`charts.js` draws the game's charts), under `internal/web/static`; the vendored
+  files are listed in its README.
 - Routes: `GET /`, `GET /game`, `GET /web/static/{file}`,
   `POST /web/calculate`, `GET /web/history`, `GET /web/history/{id}`,
   `POST /web/history/clear`, `GET /web/game`, `POST /web/game/presses`,
@@ -446,6 +464,34 @@ from `internal/platform/telemetry`. Spans, metric names and the local stack:
   rule files; both are in the `tools` module only, no service links them. The
   local collector also reads the containers' log files into Loki.
 
+## Cloud
+
+[ADR 0009](adr/0009-deploy-to-gke-autopilot-with-opentofu.md). The same images
+run on GKE Autopilot in one namespace; `deploy/tofu` creates the cloud
+resources and `deploy/k8s` holds the manifests.
+
+- `gateway`, `calculate`, `history` and `game` run two replicas each.
+  `config`, `deadletter`, Keycloak and the collector run one. Every pod asks
+  for 50m CPU and 128Mi.
+- Each of the four has a topology spread that prefers one replica per zone and
+  never blocks a start, and a PodDisruptionBudget (`deploy/k8s/disruption.yaml`)
+  that lets one replica of a service be evicted at a time. A pod keeps
+  answering for a few seconds after it is told to stop (40 for the gateway).
+- Pods reach Keycloak inside the cluster through `OIDC_DISCOVERY_URL`; the
+  issuer in every token is the public address.
+- `.github/workflows/deploy.yml` runs after the gate passes on `main`, or by
+  hand. The first job builds and pushes the six images tagged with the commit,
+  renders the manifests with their digests (`scripts/pin-images.sh`) and writes
+  the difference against the cluster to the run's summary. The second job
+  applies exactly that rendering, and runs in the GitHub environment
+  `production`: a required reviewer approves it, and only `main` may use it. It
+  then waits for the rollouts and asks the public address for the page and one
+  calculation. It signs in through Workload Identity Federation, so no key file
+  exists. Infrastructure changes are applied by hand with OpenTofu.
+- The alert rule files in `deploy/observability/alerts/` are checked by
+  `tools/obscheck` and are not applied in the cloud
+  ([B-12](backlog.md)).
+
 ## Confidential data
 
 What makes the system fit for data that must not leak, in one place. Each
@@ -482,10 +528,10 @@ point is decided in the record it links to.
   clears them. A dead letter holds the whole message, for 30 days after a
   replay and 90 days otherwise
   ([ADR 0011](adr/0011-a-dead-letter-service-for-messages-that-cannot-be-consumed.md)).
-- **Not built.** Removing everything about one user on request: clearing the
-  history removes the entries, and nothing removes the player's game or a
-  dead letter before its time. Encryption at rest is the provider's, with
-  no key of our own.
+- **Erasure and encryption at rest.** Clearing the history removes the
+  entries; the player's game and a dead letter go when their time is up. There
+  is no per-user erasure ([B-28](backlog.md)). Encryption at rest is the
+  provider's, with no key of our own.
 
 ## `magnitude`
 

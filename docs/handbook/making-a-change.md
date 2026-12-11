@@ -9,7 +9,7 @@
 ## Add or change an endpoint
 
 1. Edit the contract first: `api/openapi.yaml` for the public API, and
-   `api/calculateapi/`, `api/historyapi/`, `api/gameapi/` or `api/configapi/`
+   `api/calculateapi/`, `api/historyapi/`, `api/gameapi/`, `api/configapi/` or `api/deadletterapi/`
    for the service behind it. Give
    each operation an `operationId`.
 2. Run `scripts/generate.sh`. The build now fails where nothing implements the

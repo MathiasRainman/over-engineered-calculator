@@ -30,10 +30,11 @@ var SettingsServices = []string{"gateway", "calculate", "history", "game", "dead
 // The fake ignores the retry policy, so it redelivers a nacked message at
 // once, and after the last attempt it forwards the message to the dead-letter
 // topic again on every tick, with no Pub/Sub attributes; a test of the
-// deadletter service publishes to the dead-letter topic itself.
-func Start(test *testing.T) *pstest.Server {
+// deadletter service publishes to the dead-letter topic itself. Reactors in
+// opts see each request before the fake does.
+func Start(test *testing.T, opts ...pstest.ServerReactorOption) *pstest.Server {
 	test.Helper()
-	srv := pstest.NewServer()
+	srv := pstest.NewServer(opts...)
 	test.Cleanup(func() { _ = srv.Close() })
 	test.Setenv("PUBSUB_EMULATOR_HOST", srv.Addr)
 

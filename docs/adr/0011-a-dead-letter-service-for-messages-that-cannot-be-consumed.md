@@ -132,19 +132,19 @@ MUST, MUST NOT, SHOULD and MAY are used as in RFC 2119 and RFC 8174.
 
 ### Built and planned
 
-Built in the first change: everything above except the cloud part.
+Built: everything above, including the topics, subscriptions, policies,
+forwarding rights, database role and workload identity in `deploy/tofu`
+(ADR 0009).
 
-Planned, each in a later change:
+Open, in the [backlog](../backlog.md):
 
-- The topics, subscriptions, policies, forwarding rights, database role and
-  workload identity in `deploy/tofu` (ADR 0009).
-- Metrics (ADR 0012): messages received by source subscription and type, the
+- [B-17](../backlog.md) Metrics (ADR 0012): messages received by source subscription and type, the
   number stored with status `dead`, and the age of the oldest.
-- Alerts, as files (ADR 0012): any message `dead` for 15 minutes (a ticket,
+- [B-17](../backlog.md) Alerts, as files (ADR 0012): any message `dead` for 15 minutes (a ticket,
   not a page); the oldest unacked message on a dead-letter subscription
   older than 5 minutes (the service is down or cannot store).
-- A page on the site that lists dead letters and replays one, for a user
-  with the role.
+- [B-18](../backlog.md) A page on the site that lists dead letters and
+  replays one, for a user with the role.
 
 ## Alternatives
 
@@ -179,8 +179,8 @@ Planned, each in a later change:
   A new consumer of `calculations` MUST be idempotent on the event id.
 - The relay publishes in order. A replay to a topic that no longer exists
   holds back the replays behind it until the topic is back.
-- Until the metrics and alerts exist, a dead letter is seen only in the
-  list and as a warning in the log of `deadletter`.
+- A dead letter is seen in the list and as a warning in the log of
+  `deadletter`; it has no metric or alert of its own (B-17).
 - Not checked: Pub/Sub in the cloud, and a long database outage filling
   the list.
 - The Pub/Sub emulator forwards to dead-letter topics: measured with the

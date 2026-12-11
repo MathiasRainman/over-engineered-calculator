@@ -15,8 +15,9 @@ collection asks Keycloak for one for the demo user (`demo` / `demo`, a public
 local credential) and keeps it in the environment until it is about to expire.
 The health requests and the "without a token" errors send none.
 
-The folders are Health, Calculations, Game, Settings and Errors. Every route of
-`api/openapi.yaml` and `api/configapi/openapi.yaml` is in there. "Create a
+The folders are Health, Calculations, Game, Settings and Errors. The collection covers the routes of `api/openapi.yaml` and
+`api/configapi/openapi.yaml`, except buying an upgrade; the `deadletter`
+service (`api/deadletterapi/openapi.yaml`) has no requests. "Create a
 calculation" saves the new id, and "Get one calculation" reads it back. The
 history is eventually consistent, so that request retries for a few seconds
 until the calculation shows up.

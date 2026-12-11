@@ -12,6 +12,27 @@ import (
 	"uuid"
 )
 
+const clearedSince = `-- name: ClearedSince :one
+SELECT cleared_at >= $2::timestamptz AS cleared
+FROM history.clears
+WHERE user_id = $1
+FOR SHARE
+`
+
+type ClearedSinceParams struct {
+	UserID    string
+	CreatedAt time.Time
+}
+
+// Whether the user cleared at or after created_at. FOR SHARE makes a clear
+// in progress finish first, and a clear wait for this transaction.
+func (q *Queries) ClearedSince(ctx context.Context, arg ClearedSinceParams) (bool, error) {
+	row := q.db.QueryRow(ctx, clearedSince, arg.UserID, arg.CreatedAt)
+	var cleared bool
+	err := row.Scan(&cleared)
+	return cleared, err
+}
+
 const deleteUserEntries = `-- name: DeleteUserEntries :execrows
 DELETE FROM history.entries WHERE user_id = $1
 `
@@ -22,6 +43,16 @@ func (q *Queries) DeleteUserEntries(ctx context.Context, userID string) (int64, 
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const ensureClears = `-- name: EnsureClears :exec
+INSERT INTO history.clears (user_id) VALUES ($1)
+ON CONFLICT (user_id) DO NOTHING
+`
+
+func (q *Queries) EnsureClears(ctx context.Context, userID string) error {
+	_, err := q.db.Exec(ctx, ensureClears, userID)
+	return err
 }
 
 const getEntry = `-- name: GetEntry :one
@@ -195,4 +226,15 @@ func (q *Queries) ListEntriesBefore(ctx context.Context, arg ListEntriesBeforePa
 		return nil, err
 	}
 	return items, nil
+}
+
+const markCleared = `-- name: MarkCleared :exec
+INSERT INTO history.clears (user_id, cleared_at) VALUES ($1, now())
+ON CONFLICT (user_id) DO UPDATE SET cleared_at = greatest(clears.cleared_at, excluded.cleared_at)
+`
+
+// Moves the user's watermark to now, never back.
+func (q *Queries) MarkCleared(ctx context.Context, userID string) error {
+	_, err := q.db.Exec(ctx, markCleared, userID)
+	return err
 }

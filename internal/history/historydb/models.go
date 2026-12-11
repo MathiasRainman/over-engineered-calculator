@@ -10,6 +10,11 @@ import (
 	"uuid"
 )
 
+type HistoryClear struct {
+	UserID    string
+	ClearedAt time.Time
+}
+
 type HistoryEntry struct {
 	ID         uuid.UUID
 	Expression string

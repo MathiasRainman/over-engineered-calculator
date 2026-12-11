@@ -122,13 +122,22 @@ func (svc *Service) GetCalculation(ctx context.Context, req historyapi.GetCalcul
 	return historyapi.GetCalculation200JSONResponse(calc), nil
 }
 
-// ClearCalculations deletes the caller's entries; the processed event ids stay.
+// ClearCalculations deletes the caller's entries and moves their watermark to
+// now, so an event for an earlier calculation that arrives later writes none.
 func (svc *Service) ClearCalculations(ctx context.Context, _ historyapi.ClearCalculationsRequestObject) (historyapi.ClearCalculationsResponseObject, error) {
 	user, ok := auth.UserFrom(ctx)
 	if !ok {
 		return historyapi.ClearCalculations401ApplicationProblemPlusJSONResponse{UnauthorizedApplicationProblemPlusJSONResponse: unauthorized(ctx)}, nil
 	}
-	if _, err := svc.queries.DeleteUserEntries(ctx, user.ID); err != nil {
+	err := pgx.BeginFunc(ctx, svc.pool, func(tx pgx.Tx) error {
+		queries := svc.queries.WithTx(tx)
+		if err := queries.MarkCleared(ctx, user.ID); err != nil {
+			return err
+		}
+		_, err := queries.DeleteUserEntries(ctx, user.ID)
+		return err
+	})
+	if err != nil {
 		return nil, fmt.Errorf("clear history: %w", err)
 	}
 	return historyapi.ClearCalculations204Response{}, nil

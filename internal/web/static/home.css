@@ -14,7 +14,7 @@
   padding: clamp(0.9rem, 2.2vw, 1.4rem);
   border: 1px solid var(--device-line);
   border-radius: var(--r);
-  background: linear-gradient(180deg, #14294a, var(--device) 40%);
+  background: linear-gradient(180deg, var(--device-top), var(--device) 40%);
   box-shadow: var(--shadow), inset 0 1px 0 rgb(255 255 255 / 6%);
   color: var(--pico-color);
 }
@@ -39,7 +39,7 @@
 }
 
 .device-leds { display: inline-flex; gap: 0.35rem; }
-.device-leds i { width: 0.5rem; height: 0.5rem; border-radius: 50%; background: #24406a; }
+.device-leds i { width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--device-led); }
 .device-leds i:last-child { background: var(--accent); }
 
 /* The display: what #result swaps into. */
@@ -79,7 +79,7 @@
   font-size: clamp(1.05rem, 1.8vw, 1.3rem);
   line-height: 1.45;
   text-align: left;
-  scrollbar-color: #2a4a78 transparent;
+  scrollbar-color: var(--lcd-scroll) transparent;
 }
 
 .readout-meta {
@@ -235,7 +235,7 @@
 .chip { margin: 0; padding: 0.28rem 0.75rem; font-size: 0.8rem; }
 
 .chip:hover,
-.chip:focus-visible { border-color: var(--accent); background: rgb(108 198 255 / 10%); color: var(--lcd-ink); }
+.chip:focus-visible { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); color: var(--lcd-ink); }
 
 /* The failing examples: same chips, marked as errors on purpose. */
 .examples-fail { margin-top: 0.75rem; padding-top: 0.75rem; }
@@ -258,14 +258,14 @@
   padding: 0;
   border: 1px solid var(--device-line);
   border-radius: var(--r);
-  background: #132744;
+  background: var(--key);
   box-shadow: inset 0 -2px 0 rgb(0 0 0 / 30%);
   color: var(--lcd-ink);
   font-size: 0.95rem;
   line-height: 1;
 }
 
-.keys-fn button { background: #0f2038; color: #b9cbe2; font-size: 0.8rem; }
+.keys-fn button { background: var(--key-fn); color: var(--key-fn-ink); font-size: 0.8rem; }
 .keypad .key-op { color: var(--accent); font-size: 1.1rem; }
 .keypad .key-edit { color: var(--lcd-muted); }
 .keypad .key-eq { grid-column: span 2; border-color: var(--accent); background: var(--accent); color: var(--accent-ink); font-size: 1.2rem; font-weight: 700; }
@@ -554,7 +554,7 @@ details.how[open] > summary::before { content: "▾ " / ""; }
 
 .mini-expr { color: var(--lcd-muted); font-size: 0.85rem; }
 .mini-value { font-size: 1.6rem; font-weight: 700; }
-.mini-strike { color: #6d86a6; font-size: 0.8rem; text-decoration: line-through; }
+.mini-strike { color: var(--lcd-strike); font-size: 0.8rem; text-decoration: line-through; }
 .mini-problem { text-align: left; }
 .mini-problem .mini-expr { color: var(--problem); font-weight: 600; }
 .mini-problem .caret-line { font-size: 1.3rem; }
@@ -597,7 +597,7 @@ details.how[open] > summary::before { content: "▾ " / ""; }
   padding: 1rem 1.2rem;
   border-radius: var(--r);
   background: var(--lcd);
-  color: #dbe8f8;
+  color: var(--lcd-code);
   font-size: 0.85rem;
   line-height: 1.6;
 }
