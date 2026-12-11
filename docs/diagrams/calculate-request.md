@@ -34,11 +34,12 @@ sequenceDiagram
 
 ```mermaid
 sequenceDiagram
-  title The event: outbox to history, at least once
+  title The event: outbox to history and game, at least once
   participant R as relay (in calculate)
   participant DB as Postgres
   participant P as Pub/Sub
   participant H as history
+  participant M as game
   participant D as deadletter
 
   loop every 500 ms
@@ -46,11 +47,11 @@ sequenceDiagram
     R->>P: publish CalculationPerformed
     alt accepted
       R->>DB: delete the row
-    else Pub/Sub down
-      R->>DB: roll back, row stays
+    else Pub/Sub refuses a row
+      R->>DB: stop, commit the deletes so far,<br/>this row and the rest stay
     end
   end
-  P->>H: deliver, in any order, maybe twice
+  P->>H: deliver on history-calculations,<br/>in any order, maybe twice
   alt new event id
     H->>DB: one transaction: event id<br/>+ history entry with steps
     H-->>P: ack
@@ -59,14 +60,15 @@ sequenceDiagram
   else database down, or a message that cannot be decoded
     H-->>P: nack, redelivered 10 s to 10 min later
   end
-  opt fifth delivery not acked
-    P->>D: the message, on history-calculations-dead
+  P->>M: the same event on game-calculations,<br/>with the same rules: event id, one transaction, ack or nack
+  opt fifth delivery not acked, on either subscription
+    P->>D: the message, on history-calculations-dead<br/>or game-calculations-dead
     D->>DB: store it once, for an operator to replay
   end
 ```
 
-An anonymous calculation is answered and writes no event. `game` consumes the
-same event on its own subscription, with the same rules. The token checks are
+An anonymous calculation is answered and writes no event. The token checks are
 in [login and tokens](login.md), the dead-letter rules in
 [dead letters](../architecture.md#dead-letters).
-Each service writes one access line per request and `history` one line per message.
+Each service writes one access line per request; `history` and `game` one line per message.
+The whole path of an event, with the replay, is in [event flow](event-flow.md).

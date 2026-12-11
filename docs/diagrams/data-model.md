@@ -57,7 +57,6 @@ erDiagram
 
 ```mermaid
 erDiagram
-  PROCESSED_EVENT ||--o| ENTRY : "same transaction"
   PROCESSED_EVENT["history.processed_events"] {
     uuid event_id PK
     timestamptz processed_at
@@ -93,6 +92,10 @@ erDiagram
     text_array upgrades
     timestamptz settled_at "production is paid up to here"
     timestamptz press_at "the press allowance"
+    timestamptz active_at "last time the player was present"
+    timestamptz bonus_at "the bonus allowance runs from here"
+    timestamptz created_at
+    timestamptz updated_at
   }
   ACHIEVEMENT["game.achievements"] {
     text user_id PK
@@ -108,7 +111,6 @@ erDiagram
 
 ```mermaid
 erDiagram
-  DEAD_LETTER ||--o| DL_OUTBOX : "a replay, same transaction"
   DEAD_LETTER["deadletter.messages"] {
     uuid id PK "UUIDv7"
     text message_id "Pub/Sub's; unique with source_subscription"
@@ -139,6 +141,7 @@ erDiagram
 The current version is the highest in `config.changes`; 0 when empty.
 Expired logins and sessions are deleted at each new login.
 The relay deletes an outbox row once Pub/Sub accepts it.
+A history event id and its entry commit in one transaction; so do a replayed dead letter and its outbox row.
 A game event id, its bonus and its achievements commit in one transaction.
 Dead letters are deleted 30 days after a replay, or 90 days after arrival when never replayed.
 A clear deletes `history.entries` only; processed event ids stay, so a redelivery cannot bring an entry back.
