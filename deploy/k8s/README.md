@@ -71,13 +71,16 @@ account `calc-collector`, which `deploy/tofu` creates with the Kubernetes
 service account `collector`; run `deploy/tofu` first.
 
 The `services` ConfigMap gives every service `OTEL_EXPORTER_OTLP_ENDPOINT`,
-`OTEL_TRACES_SAMPLER_ARG=0.1` (10 % of new traces; an error is kept at the same rate, [B-15](../../docs/backlog.md)) and `LOG_TRACE_PROJECT` (from `PROJECT_ID`, so Cloud Logging links log
+`OTEL_TRACES_SAMPLER_ARG=1` (every trace; the collector keeps errors, traces over 1 s and 10 % of the rest) and `LOG_TRACE_PROJECT` (from `PROJECT_ID`, so Cloud Logging links log
 lines to traces). Environment variables are read at start: after the first
 apply, restart the services (`kubectl -n calculator rollout restart
 deployment gateway calculate history game config deadletter`).
 
 The collector's configuration is a ConfigMap and a change does not restart
-it: `kubectl -n calculator rollout restart deployment collector`.
+it by itself: change the `calculator/collector-config` annotation of its
+Deployment in the same change, so the deploy restarts it, or run
+`kubectl -n calculator rollout restart deployment collector`. It runs one
+replica, since tail sampling needs every span of a trace in one collector.
 
 `network-policy.yaml` lets only the six services reach the collector, and
 lets the collector reach DNS, the metadata server and port 443 outside the

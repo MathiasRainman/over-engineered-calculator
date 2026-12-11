@@ -45,9 +45,10 @@ configMapGenerator:
       - OIDC_ISSUER_URL=https://AUTH_HOST/realms/calculator
       - OIDC_DISCOVERY_URL=http://keycloak:8080/realms/calculator
       - PUBSUB_PROJECT_ID=PROJECT_ID
-      # Telemetry goes to the collector (ADR 0012); 10 % of new traces are kept.
+      # Telemetry goes to the collector (ADR 0012), every trace: the collector
+      # samples by tail (B-15).
       - OTEL_EXPORTER_OTLP_ENDPOINT=http://collector:4318
-      - OTEL_TRACES_SAMPLER_ARG=0.1
+      - OTEL_TRACES_SAMPLER_ARG=1
       # Log lines name their trace projects/<id>/traces/<trace id>, which Cloud Logging links.
       - LOG_TRACE_PROJECT=PROJECT_ID
   # A copy of keycloak/realm.json: kustomize reads no file outside this directory.

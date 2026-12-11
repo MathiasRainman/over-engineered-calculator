@@ -164,8 +164,8 @@ for a while:
 - The load balancer's forwarding rule, once the Gateway exists, and its
   traffic.
 - The static address, if it is reserved but not in use.
-- Cloud Trace and Managed Service for Prometheus bill by volume: 10 % of
-  traces and a few metrics with fixed labels. The cost has not been measured ([B-16](../../docs/backlog.md)).
+- Cloud Trace and Managed Service for Prometheus bill by volume: every trace with an
+  error or over 1 s, 10 % of the rest, and a few metrics with fixed labels. The cost has not been measured ([B-16](../../docs/backlog.md)).
 - Small amounts: Artifact Registry storage, Secret Manager versions, Pub/Sub
   messages, Cloud Logging above the free quota.
 

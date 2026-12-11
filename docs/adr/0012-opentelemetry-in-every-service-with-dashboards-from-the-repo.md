@@ -99,3 +99,23 @@ open and says logs already have the shape Cloud Logging reads.
   and the label rules above keep that small. The measured cost is
   [B-16](../backlog.md).
 - Not decided: a service-level objective per route ([B-22](../backlog.md)).
+
+## Addition (2026-12-11): tail sampling in the cloud collector
+
+- **Why.** The head ratio of 10 % in the SDK kept a trace with an error at
+  the same 10 % as any other, so most failures had no trace (B-15).
+- **What changes.** In the cloud the SDK keeps every trace
+  (`OTEL_TRACES_SAMPLER_ARG=1`) and the collector decides: its
+  `tail_sampling` processor (in the contrib build already in use) waits 10 s
+  after a trace's first span, then keeps the trace when a span has status
+  error or the trace lasts more than 1 s, and 10 % of the rest. Spans that
+  arrive after the decision follow it. Locally nothing changes: the ratio is
+  1 and there is no tail sampler.
+- **One collector.** All spans of a trace must reach the same collector, so
+  it runs one replica. A second replica needs a first layer that routes by
+  trace id (the `loadbalancing` exporter) and is not built. A rollout runs
+  two pods for a moment and can split a trace.
+- **Costs.** The services send every span to the collector, which holds up
+  to 20 000 traces in memory within its 256 MiB limit. Cloud Trace receives
+  more than before: every error and every slow trace. Log lines say
+  `trace_sampled` for every trace, so a line can link to a dropped trace.

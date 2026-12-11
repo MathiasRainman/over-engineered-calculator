@@ -36,10 +36,10 @@ also seen working there.
   `deploy/observability/alerts/` are checked by `tools/obscheck` and evaluated
   nowhere. Needs a Cloud Monitoring alert policy in `deploy/tofu` for each
   rule, and the same rules kept as the single source.
-- **B-15 Tail sampling in the cloud collector.** A trace with an error is
-  always kept. Needs the SDK ratio at 1, a `tail_sampling` processor in
-  `deploy/k8s/collector.yaml` (the collector holds spans in memory until a
-  trace ends) and an addition to ADR 0012.
+- **B-15 Tail sampling in the cloud collector.** Written: errors and traces
+  over 1 s are kept, 10 % of the rest (ADR 0012, addition of 2026-12-11),
+  checked with the collector's `validate`. It takes effect at the next
+  deploy; done when the hosted copy shows an error trace in Cloud Trace.
 - **B-16 The measured cost, and the hosted copy removed after the review.**
   Read the bill after a week and state the figure in `deploy/tofu/README.md`;
   `tofu destroy` when the review is over.
