@@ -79,10 +79,27 @@ func (par *parser) parseExpr() (node, error) {
 func (par *parser) parseTerm() (node, error) {
 	start := par.tok.span.pos
 	left, err := par.parseUnary()
-	for err == nil && (par.tok.kind == '*' || par.tok.kind == '/') {
-		left, err = par.parseBinary(start, left, par.parseUnary)
+	for err == nil {
+		switch par.tok.kind {
+		case '*', '/':
+			left, err = par.parseBinary(start, left, par.parseUnary)
+		case tokIdent, '(':
+			left, err = par.parseImplied(start, left)
+		default:
+			return left, nil
+		}
 	}
-	return left, err
+	return nil, err
+}
+
+// parseImplied joins left and the operand that follows it with no operator
+// as '*' would; parsePostfix has already refused what may not follow.
+func (par *parser) parseImplied(start int, left node) (node, error) {
+	right, err := par.parseUnary()
+	if err != nil {
+		return nil, err
+	}
+	return &binaryNode{op: '*', left: left, right: right, sp: par.spanFrom(start)}, nil
 }
 
 // parseBinary consumes the operator and the right operand and joins them to left.
@@ -151,8 +168,10 @@ func (par *parser) parsePostfix() (node, error) {
 			return nil, newError(KindSyntax, par.tok.span,
 				"'%%' is a postfix percent (50%% is 0.5) and there is no modulo; insert '*' before %s to multiply", par.tok.describe())
 		}
-		return nil, newError(KindSyntax, par.tok.span,
-			"implicit multiplication is not supported; insert '*' before %s", par.tok.describe())
+		if par.tok.kind == tokNumber {
+			// "2 3" is as likely a mistyped 23 as a product.
+			return nil, newError(KindSyntax, par.tok.span, "missing operator before number; insert '*' to multiply")
+		}
 	}
 	return left, nil
 }
@@ -171,12 +190,13 @@ func (par *parser) parsePrimary() (node, error) {
 		if err := par.advance(); err != nil {
 			return nil, err
 		}
-		if par.tok.kind == '(' {
-			return par.parseCall(tok)
-		}
 		name := strings.ToLower(tok.text)
 		if _, ok := constants[name]; ok {
+			// Before '(' too: pi(2) is pi*2.
 			return &constNode{name: name, sp: tok.span}, nil
+		}
+		if par.tok.kind == '(' {
+			return par.parseCall(tok)
 		}
 		if fn, ok := lookupFunction(name); ok {
 			return nil, newError(KindSyntax, tok.span, "%s is a function; call it as %s(x)", fn, fn)
@@ -199,9 +219,6 @@ func (par *parser) parsePrimary() (node, error) {
 func (par *parser) parseCall(name token) (node, error) {
 	fn, ok := lookupFunction(name.text)
 	if !ok {
-		if _, ok := constants[strings.ToLower(name.text)]; ok {
-			return nil, newError(KindSyntax, name.span, "%s is a constant, not a function", strings.ToLower(name.text))
-		}
 		return nil, newError(KindUnknownName, name.span, "unknown function %s", quote(name.text))
 	}
 	open := par.tok
