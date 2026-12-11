@@ -67,7 +67,8 @@ func FuzzEvaluate(fuzz *testing.F) {
 		e2, err := Parse(canon, opts)
 		if err != nil {
 			// The canonical form may only be longer than the input by
-			// spaces, so the length limit is the one acceptable failure.
+			// spaces and the '*' of implicit multiplication, so the length
+			// limit is the one acceptable failure.
 			if errors.Is(err, KindLimit) && len(canon) > opts.MaxLength {
 				return
 			}

@@ -66,3 +66,43 @@ than asked for, and guard digits are an implementation detail); keeping the
 first 32 steps of a long calculation (it drops the outer steps, which matter
 most); a step table in `history` (the steps are only ever read with their
 entry).
+
+## Addition: implicit multiplication (2026-12-11)
+
+Status: Proposed.
+
+A name or an opening parenthesis written straight after a complete operand
+multiplies: `2pi`, `2(3)`, `(1+2)(3+4)`, `2 sin(30)`, `3!pi`. In the grammar
+of `internal/expr/doc.go`:
+
+```ebnf
+term    = unary { ("*" | "/") unary | implied } .
+implied = ( name | name "(" [ expr { "," expr } ] ")" | "(" expr ")" )
+          { "!" | "%" } [ "^" unary ] .
+```
+
+- **Precedence.** Implicit multiplication is `*`: the same precedence, left
+  to right, and the right operand is what `*` would take. So `1/2pi` is
+  `(1/2)*pi`, `2^3pi` is `(2^3)*pi`, `2pi^2` is `2*(pi^2)`, `-2pi` is
+  `(-2)*pi`, `2pi!` is `2*(pi!)` and `2(3)!` is `12`. A tighter binding
+  (`1/2pi` as `1/(2pi)`) is a textbook habit but makes `2pi` and `2*pi`
+  differ, which no explicit form shows.
+- **A number never starts an implied factor.** `2 3`, `(1+2)3`, `pi 2` and
+  `3!2` are errors, "missing operator before number", at the second number:
+  `2 3` is as likely a mistyped `23` as a product, and `3!2` reads as
+  nothing.
+- **A sign never starts one.** `2 -3` is `-1`; `2(-3)` is `-6`.
+- **Names.** A function name before `(` is a call (`sin(2)`); a constant
+  before `(` multiplies (`pi(2)` is `2pi`). A name is read whole: `pie` is an
+  unknown name, not `pi*e`, and `2e3` is the number 2000 while `2e`, `2e(3)`
+  and `2e+x` multiply by `e`, as the lexer already decides.
+- **Not after `%`.** `7%(2)` and `50%pi` stay errors with the modulo hint, as
+  `7 % 2` does, since many read `%` there as modulo.
+- **Output.** The canonical form and the steps print an explicit `*`
+  (`2pi` is `2 * pi`), so the canonical form still parses back to the same
+  tree.
+
+Rejected: implicit multiplication tighter than `*` and `/` (see above); a
+number after a closing parenthesis or a postfix operator (`(1+2)3`, `3!2`),
+for the reason above; splitting unknown names into constants (`pie`), which
+guesses.

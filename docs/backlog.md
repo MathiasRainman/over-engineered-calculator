@@ -62,8 +62,6 @@ also seen working there.
   list and replay for a user with `deadletter-operator`; a replay of many at
   once, for the list a long outage fills. Today both are REST on `deadletter`
   only and replay is one message at a time. Needs an ADR addition.
-- **B-19 Implicit multiplication in expressions** (`2pi`, `2(3)`). A parser
-  change with an addition to ADR 0001; today both are errors.
 - **B-20 A first feature switch, with the feature it switches.** The boolean
   setting kind and `Snapshot.Bool` arrive in the same change; see the
   proposal in [ADR 0010](adr/0010-a-config-service-and-one-way-for-settings-to-reach-services.md#addition-proposed-2026-12-03-feature-switches).
@@ -99,3 +97,5 @@ also seen working there.
   off and the rest go on (ADR 0003).
 - B-13 The game state carries `rate_now` and `presence`, and the page shows
   the rate that applies.
+- B-19 Implicit multiplication in expressions: `2pi`, `2(3)`, at the
+  precedence of `*` (ADR 0001).

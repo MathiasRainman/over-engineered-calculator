@@ -81,7 +81,7 @@ imports from another service. Events go through an outbox and Pub/Sub. Read
 | Constants | `pi`, `e` |
 | Angles | `angle_unit` is `radians` (default) or `degrees`. In degrees, multiples of 30 and 45 are exact: `sin(30)` is `0.5`. |
 | Precision | `precision` is 1 to 100 significant digits, default 34. `exact` is false when any step rounded; `steps` shows each step and which ones rounded. |
-| Not supported | Implicit multiplication: `2pi` and `2(3)` are errors. |
+| Implicit multiplication | A name or `(` right after an operand multiplies, as `*` does: `2pi`, `2(3)`, `(1+2)(3+4)`, `2 sin(30)`, `pi(2)`. So `1/2pi` is `(1/2)*pi`. A number never multiplies implicitly: `2 3` and `(1+2)3` are errors. The canonical form shows the `*`. |
 | Limits | By default 1024 bytes of input, nesting depth 64, factorial up to 1000, and non-zero values between `1e-6144` and just under `1e6145`. These limits are runtime settings: see [Runtime settings](docs/architecture.md#runtime-settings). |
 
 Names are case-insensitive. Arithmetic is exact decimal, never binary floating
