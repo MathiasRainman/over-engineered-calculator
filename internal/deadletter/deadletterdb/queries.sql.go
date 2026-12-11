@@ -12,6 +12,27 @@ import (
 	"uuid"
 )
 
+const deadBacklog = `-- name: DeadBacklog :one
+SELECT count(*)::bigint AS rows,
+       coalesce(extract(epoch FROM now() - min(received_at)), 0)::float8 AS oldest_seconds
+FROM deadletter.messages
+WHERE status = 'dead'
+`
+
+type DeadBacklogRow struct {
+	Rows          int64
+	OldestSeconds float64
+}
+
+// The relay's reading for the dead-letter gauges: messages still dead; age is
+// 0 when there are none.
+func (q *Queries) DeadBacklog(ctx context.Context) (DeadBacklogRow, error) {
+	row := q.db.QueryRow(ctx, deadBacklog)
+	var i DeadBacklogRow
+	err := row.Scan(&i.Rows, &i.OldestSeconds)
+	return i, err
+}
+
 const deferOutbox = `-- name: DeferOutbox :exec
 UPDATE deadletter.outbox
 SET attempts = attempts + 1,
@@ -277,4 +298,24 @@ func (q *Queries) MessageExists(ctx context.Context, id uuid.UUID) (bool, error)
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
+}
+
+const outboxBacklog = `-- name: OutboxBacklog :one
+SELECT count(*)::bigint AS rows,
+       coalesce(extract(epoch FROM now() - min(created_at)), 0)::float8 AS oldest_seconds
+FROM deadletter.outbox
+`
+
+type OutboxBacklogRow struct {
+	Rows          int64
+	OldestSeconds float64
+}
+
+// The relay's reading for the outbox gauges: replays waiting; age is 0 when
+// the outbox is empty.
+func (q *Queries) OutboxBacklog(ctx context.Context) (OutboxBacklogRow, error) {
+	row := q.db.QueryRow(ctx, outboxBacklog)
+	var i OutboxBacklogRow
+	err := row.Scan(&i.Rows, &i.OldestSeconds)
+	return i, err
 }

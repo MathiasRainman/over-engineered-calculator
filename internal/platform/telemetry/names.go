@@ -20,6 +20,9 @@ func Metrics() []Metric {
 		{MetricDeliveryAttempt, "{attempt}", true},
 		{MetricSettingsVersion, "{version}", false},
 		{MetricWasmDuration, "s", true},
+		{MetricDeadReceived, "{message}", false},
+		{MetricDeadRows, "{message}", false},
+		{MetricDeadAge, "s", false},
 	}
 }
 

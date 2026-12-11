@@ -26,6 +26,7 @@ import (
 	"github.com/MathiasRainman/over-engineered-calculator/internal/deadletter/deadletterdb"
 	"github.com/MathiasRainman/over-engineered-calculator/internal/platform/auth"
 	"github.com/MathiasRainman/over-engineered-calculator/internal/platform/logging"
+	"github.com/MathiasRainman/over-engineered-calculator/internal/platform/telemetry"
 )
 
 // OperatorRole is the realm role a user needs to list and replay dead letters.
@@ -42,6 +43,7 @@ type Service struct {
 	pool       *pgxpool.Pool
 	queries    *deadletterdb.Queries
 	logger     *slog.Logger
+	dead       *telemetry.DeadLetters
 	subscribed atomic.Bool
 }
 
@@ -49,7 +51,7 @@ var _ deadletterapi.StrictServerInterface = (*Service)(nil)
 
 // New returns a Service on pool, whose migrations have been applied.
 func New(pool *pgxpool.Pool, logger *slog.Logger) *Service {
-	return &Service{pool: pool, queries: deadletterdb.New(pool), logger: logger}
+	return &Service{pool: pool, queries: deadletterdb.New(pool), logger: logger, dead: telemetry.NewDeadLetters()}
 }
 
 // ListDeadLetters returns one page of dead letters, metadata only.

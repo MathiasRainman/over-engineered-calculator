@@ -43,10 +43,6 @@ also seen working there.
 - **B-16 The measured cost, and the hosted copy removed after the review.**
   Read the bill after a week and state the figure in `deploy/tofu/README.md`;
   `tofu destroy` when the review is over.
-- **B-17 Metrics and alerts for dead letters.** Messages received by source
-  subscription and type, the number stored `dead`, the age of the oldest, and
-  two alert files, as [ADR 0011](adr/0011-a-dead-letter-service-for-messages-that-cannot-be-consumed.md)
-  lists them. The names go into `internal/platform/telemetry/names.go`.
 - **B-21 Metric batches that Google answers with "Internal error" are
   retried.** The Managed Prometheus exporter cannot; this means sending OTLP
   to Google with the collector's own retry and queue, and an addition to
@@ -99,3 +95,6 @@ also seen working there.
   off and the rest go on (ADR 0003).
 - B-13 The game state carries `rate_now` and `presence`, and the page shows
   the rate that applies.
+- B-17 Metrics and alerts for dead letters: received by source subscription
+  and type, the number `dead` and the age of the oldest; two alert rules
+  (ADR 0011). The rules take effect in the cloud with B-12.
