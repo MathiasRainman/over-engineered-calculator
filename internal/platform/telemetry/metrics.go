@@ -19,6 +19,8 @@ const (
 	LabelSubscription = "subscription"
 	LabelOutcome      = "outcome"
 	LabelOperation    = "operation"
+	LabelSource       = "source_subscription"
+	LabelType         = "type"
 )
 
 // The metric names, as registered.
@@ -30,6 +32,9 @@ const (
 	MetricDeliveryAttempt = "consumer_delivery_attempt"
 	MetricSettingsVersion = "settings_version"
 	MetricWasmDuration    = "game_wasm_call_duration_seconds"
+	MetricDeadReceived    = "deadletter_received_total"
+	MetricDeadRows        = "deadletter_dead_rows"
+	MetricDeadAge         = "deadletter_oldest_dead_age_seconds"
 )
 
 // durationBuckets are the default buckets of every duration histogram, in
@@ -159,4 +164,41 @@ func NewWasmCalls() *WasmCalls {
 // Record adds one call of operation.
 func (calls *WasmCalls) Record(ctx context.Context, operation string, elapsed time.Duration) {
 	calls.duration.Record(ctx, elapsed.Seconds(), metric.WithAttributes(attribute.String(LabelOperation, operation)))
+}
+
+// DeadLetters counts new dead letters and records those still `dead` (ADR 0011).
+type DeadLetters struct {
+	received metric.Int64Counter
+	rows     metric.Int64Gauge
+	age      metric.Float64Gauge
+}
+
+// NewDeadLetters returns the dead-letter metrics.
+func NewDeadLetters() *DeadLetters {
+	received, err := meter().Int64Counter(MetricDeadReceived, metric.WithUnit("{message}"),
+		metric.WithDescription("Dead letters stored, by source subscription and event type; a redelivery is not counted."))
+	report(err)
+	rows, err := meter().Int64Gauge(MetricDeadRows, metric.WithUnit("{message}"),
+		metric.WithDescription("Dead letters with status dead at the relay's last poll."))
+	report(err)
+	age, err := meter().Float64Gauge(MetricDeadAge, metric.WithUnit("s"),
+		metric.WithDescription("Age of the oldest dead letter with status dead at the relay's last poll; 0 when none."))
+	report(err)
+	return &DeadLetters{received: received, rows: rows, age: age}
+}
+
+// Received counts one new dead letter of source with eventType, which the caller bounds to known types.
+func (dead *DeadLetters) Received(ctx context.Context, source, eventType string) {
+	dead.received.Add(ctx, 1, metric.WithAttributes(attribute.String(LabelSource, source), attribute.String(LabelType, eventType)))
+}
+
+// Enabled reports whether a reading would go anywhere, so the relay can skip the query.
+func (dead *DeadLetters) Enabled(ctx context.Context) bool {
+	return Enabled() && dead.rows.Enabled(ctx)
+}
+
+// Record sets the number of dead letters waiting and the age of the oldest.
+func (dead *DeadLetters) Record(ctx context.Context, rows int64, oldest time.Duration) {
+	dead.rows.Record(ctx, rows)
+	dead.age.Record(ctx, oldest.Seconds())
 }
