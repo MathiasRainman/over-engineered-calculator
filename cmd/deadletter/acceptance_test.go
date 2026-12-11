@@ -153,9 +153,18 @@ func (rig *harness) deadLetter(topic string, attrs map[string]string, data []byt
 
 func (rig *harness) do(token, method, path string) (int, map[string]any) {
 	rig.test.Helper()
-	req, err := http.NewRequestWithContext(context.Background(), method, rig.base+path, nil)
+	return rig.send(token, method, path, "", "")
+}
+
+// send is do with a body of contentType, when not empty.
+func (rig *harness) send(token, method, path, contentType, body string) (int, map[string]any) {
+	rig.test.Helper()
+	req, err := http.NewRequestWithContext(context.Background(), method, rig.base+path, strings.NewReader(body))
 	if err != nil {
 		rig.test.Fatal(err)
+	}
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
 	}
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
@@ -397,5 +406,70 @@ func TestAcceptanceSubscriptionMissing(test *testing.T) {
 	}
 	if err := rig.start(); err == nil || !strings.Contains(err.Error(), "does not exist") {
 		test.Errorf("start: %v, want a missing subscription error", err)
+	}
+}
+
+// A bulk replay answers per id over HTTP, publishes each replayed letter
+// once, and holds its body to the contract.
+func TestAcceptanceBulkReplay(test *testing.T) {
+	rig := newHarness(test)
+	if err := rig.start(); err != nil {
+		test.Fatal(err)
+	}
+	eventID := uuid.NewV7()
+	original := events.Attributes(eventID, events.TypeCalculationPerformed)
+	rig.deadLetter(events.DeadLetterTopic(events.HistorySubscription), original, poison)
+	rig.deadLetter(events.DeadLetterTopic(events.GameSubscription), original, poison)
+	operator := rig.iss.TokenWithRoles(test, "user-op", "demo", deadletter.OperatorRole)
+	const path, jsonType = "/v1/dead-letters/replay", "application/json"
+
+	_, page := rig.do(operator, "GET", "/v1/dead-letters")
+	ids := map[string]string{}
+	for _, item := range page["items"].([]any) {
+		letter := item.(map[string]any)
+		ids[letter["source_subscription"].(string)] = letter["id"].(string)
+	}
+	hist, game, unknown := ids[events.HistorySubscription], ids[events.GameSubscription], uuid.NewV7().String()
+
+	outcomes := func(body map[string]any) string {
+		var out []string
+		for _, item := range body["results"].([]any) {
+			out = append(out, item.(map[string]any)["outcome"].(string))
+		}
+		return strings.Join(out, ",")
+	}
+	status, body := rig.send(operator, "POST", path, jsonType, fmt.Sprintf(`{"ids":[%q,%q]}`, hist, unknown))
+	if status != 200 || outcomes(body) != "replayed,not_found" {
+		test.Fatalf("first batch: %d %v", status, body)
+	}
+	status, body = rig.send(operator, "POST", path, jsonType, fmt.Sprintf(`{"ids":[%q,%q]}`, hist, game))
+	if status != 200 || outcomes(body) != "already_replayed,replayed" {
+		test.Fatalf("second batch: %d %v", status, body)
+	}
+	// Both sources read calculations, so the watch sees each replay once.
+	for _, msg := range rig.pullReplays(watch, 2) {
+		if msg.Attributes[events.AttrEventID] != eventID.String() || string(msg.Data) != string(poison) {
+			test.Errorf("replayed %v %q", msg.Attributes, msg.Data)
+		}
+	}
+
+	plain := rig.iss.Token(test, "user-2", "other")
+	for _, tc := range []struct {
+		name, token, contentType, body string
+		status                         int
+	}{
+		{"no token", "", jsonType, `{"ids":["x"]}`, 401},
+		{"no role", plain, jsonType, `{"ids":["x"]}`, 403},
+		{"not json", operator, "text/plain", `{"ids":["x"]}`, 415},
+		{"unknown member", operator, jsonType, `{"ids":["x"],"all":true}`, 400},
+		{"empty", operator, jsonType, `{"ids":[]}`, 400},
+		{"no ids", operator, jsonType, `{}`, 400},
+	} {
+		if status, body := rig.send(tc.token, "POST", path, tc.contentType, tc.body); status != tc.status || body["status"] != json.Number(fmt.Sprint(tc.status)) {
+			test.Errorf("%s: %d %v, want %d", tc.name, status, body, tc.status)
+		}
+	}
+	if logs := rig.logs.String(); strings.Contains(logs, "secret") || strings.Contains(logs, operator) {
+		test.Errorf("logs hold the payload or the token: %s", logs)
 	}
 }

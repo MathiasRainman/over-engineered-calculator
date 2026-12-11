@@ -115,14 +115,72 @@ func (svc *Service) ReplayDeadLetter(ctx context.Context, req replayReq) (replay
 	case err != nil:
 		return nil, err
 	}
-	// Metadata only: no payload and no user id, as for a metric.
+	svc.logReplayed(ctx, row)
+	return deadletterapi.ReplayDeadLetter202JSONResponse(toAPI(row)), nil
+}
+
+// logReplayed logs metadata only: no payload and no user id, as for a metric.
+func (svc *Service) logReplayed(ctx context.Context, row deadletterdb.ListMessagesRow) {
 	svc.logger.InfoContext(ctx, "dead letter replayed",
 		"dead_letter_id", row.ID.String(),
 		events.AttrEventID, deref(row.EventID),
 		events.AttrType, deref(row.Type),
 		"source_subscription", row.SourceSubscription,
 		"source_topic", row.SourceTopic)
-	return deadletterapi.ReplayDeadLetter202JSONResponse(toAPI(row)), nil
+}
+
+// ReplayDeadLetters replays each id as ReplayDeadLetter does, each in its own
+// transaction, and answers what happened to each. One transaction per
+// message keeps a replay what it is alone: a row and its outbox row commit
+// together, and one that fails or was replayed meanwhile rolls back only
+// itself.
+func (svc *Service) ReplayDeadLetters(ctx context.Context, req bulkReq) (bulkRes, error) {
+	user, refused := operator(ctx)
+	if refused != nil {
+		return refused.bulk(), nil
+	}
+	if req.Body == nil || len(req.Body.Ids) == 0 || len(req.Body.Ids) > maxLimit {
+		return invalidBulk(ctx, fmt.Sprintf("must hold 1 to %d ids", maxLimit)), nil
+	}
+	seen := make(map[string]bool, len(req.Body.Ids))
+	for _, id := range req.Body.Ids {
+		if seen[id] {
+			return invalidBulk(ctx, "must not hold an id twice"), nil
+		}
+		seen[id] = true
+	}
+	results := make([]deadletterapi.ReplayResult, 0, len(req.Body.Ids))
+	var failed int
+	var lastErr error
+	for _, raw := range req.Body.Ids {
+		result := deadletterapi.ReplayResult{Id: raw, Outcome: deadletterapi.ReplayResultOutcomeNotFound}
+		id, err := uuid.Parse(raw)
+		if err == nil {
+			// Once the request is cancelled or out of time, the rest are not tried.
+			if err = ctx.Err(); err == nil {
+				var row deadletterdb.ListMessagesRow
+				row, err = svc.replay(ctx, id, user.ID)
+				if err == nil {
+					svc.logReplayed(ctx, row)
+					result.Outcome, result.DeadLetter = deadletterapi.ReplayResultOutcomeReplayed, new(toAPI(row))
+				}
+			}
+			switch {
+			case err == nil, errors.Is(err, errNotFound):
+			case errors.Is(err, errReplayed):
+				result.Outcome = deadletterapi.ReplayResultOutcomeAlreadyReplayed
+			default:
+				result.Outcome = deadletterapi.ReplayResultOutcomeFailed
+				failed, lastErr = failed+1, err
+			}
+		}
+		results = append(results, result)
+	}
+	if failed > 0 {
+		// Handled here, by the result of each: logged once for the request.
+		svc.logger.ErrorContext(ctx, "bulk replay: some dead letters failed", "failed", failed, "requested", len(results), logging.KeyError, lastErr.Error())
+	}
+	return deadletterapi.ReplayDeadLetters200JSONResponse{Results: results}, nil
 }
 
 // replay marks the row replayed by userID and copies its source topic, event
