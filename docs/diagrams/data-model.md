@@ -54,7 +54,8 @@ erDiagram
 The entries a user sees, newest first. An event id and its entry commit in one
 transaction, so a redelivery changes nothing. A clear deletes the user's
 entries and raises the user's `clears` watermark in the same transaction; the
-consumer skips calculations made at or before it. Processed event ids stay.
+consumer skips calculations made at or before it. Processed event ids stay
+through a clear and are deleted 120 days after their last delivery.
 
 ```mermaid
 erDiagram
@@ -83,8 +84,9 @@ erDiagram
 ## game
 
 The player's state, the achievements earned and the events already paid. An
-event id, its bonus and its achievements commit in one transaction. Magnitude
-values are a mantissa and an exponent column each.
+event id, its bonus and its achievements commit in one transaction. Event ids
+are deleted 120 days after their last delivery. Magnitude values are a
+mantissa and an exponent column each.
 
 ```mermaid
 erDiagram
