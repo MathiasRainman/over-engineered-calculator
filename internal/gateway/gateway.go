@@ -63,6 +63,8 @@ func (gate *Gateway) CreateCalculation(ctx context.Context, req api.CreateCalcul
 		return api.CreateCalculation422ApplicationProblemPlusJSONResponse(*resp.ApplicationproblemJSON422), nil
 	case resp.ApplicationproblemJSON503 != nil:
 		return api.CreateCalculation503ApplicationProblemPlusJSONResponse{UnavailableApplicationProblemPlusJSONResponse: api.UnavailableApplicationProblemPlusJSONResponse(*resp.ApplicationproblemJSON503)}, nil
+	case resp.ApplicationproblemJSON500 != nil:
+		return api.CreateCalculation500ApplicationProblemPlusJSONResponse{InternalErrorApplicationProblemPlusJSONResponse: api.InternalErrorApplicationProblemPlusJSONResponse(*resp.ApplicationproblemJSON500)}, nil
 	}
 	return nil, fmt.Errorf("calculate answered %s", resp.Status())
 }
@@ -83,6 +85,8 @@ func (gate *Gateway) ListCalculations(ctx context.Context, req api.ListCalculati
 		return api.ListCalculations400ApplicationProblemPlusJSONResponse{ValidationErrorApplicationProblemPlusJSONResponse: api.ValidationErrorApplicationProblemPlusJSONResponse(*resp.ApplicationproblemJSON400)}, nil
 	case resp.ApplicationproblemJSON503 != nil:
 		return api.ListCalculations503ApplicationProblemPlusJSONResponse{UnavailableApplicationProblemPlusJSONResponse: api.UnavailableApplicationProblemPlusJSONResponse(*resp.ApplicationproblemJSON503)}, nil
+	case resp.ApplicationproblemJSON500 != nil:
+		return api.ListCalculations500ApplicationProblemPlusJSONResponse{InternalErrorApplicationProblemPlusJSONResponse: api.InternalErrorApplicationProblemPlusJSONResponse(*resp.ApplicationproblemJSON500)}, nil
 	}
 	return nil, fmt.Errorf("history answered %s", resp.Status())
 }
@@ -105,6 +109,8 @@ func (gate *Gateway) GetCalculation(ctx context.Context, req api.GetCalculationR
 		return api.GetCalculation404ApplicationProblemPlusJSONResponse{NotFoundApplicationProblemPlusJSONResponse: api.NotFoundApplicationProblemPlusJSONResponse(problem)}, nil
 	case resp.ApplicationproblemJSON503 != nil:
 		return api.GetCalculation503ApplicationProblemPlusJSONResponse{UnavailableApplicationProblemPlusJSONResponse: api.UnavailableApplicationProblemPlusJSONResponse(*resp.ApplicationproblemJSON503)}, nil
+	case resp.ApplicationproblemJSON500 != nil:
+		return api.GetCalculation500ApplicationProblemPlusJSONResponse{InternalErrorApplicationProblemPlusJSONResponse: api.InternalErrorApplicationProblemPlusJSONResponse(*resp.ApplicationproblemJSON500)}, nil
 	}
 	return nil, fmt.Errorf("history answered %s", resp.Status())
 }
@@ -123,6 +129,8 @@ func (gate *Gateway) ClearCalculations(ctx context.Context, _ api.ClearCalculati
 		return api.ClearCalculations401ApplicationProblemPlusJSONResponse{UnauthorizedApplicationProblemPlusJSONResponse: unauthorized(resp.HTTPResponse, api.Problem(*resp.ApplicationproblemJSON401))}, nil
 	case resp.ApplicationproblemJSON503 != nil:
 		return api.ClearCalculations503ApplicationProblemPlusJSONResponse{UnavailableApplicationProblemPlusJSONResponse: api.UnavailableApplicationProblemPlusJSONResponse(*resp.ApplicationproblemJSON503)}, nil
+	case resp.ApplicationproblemJSON500 != nil:
+		return api.ClearCalculations500ApplicationProblemPlusJSONResponse{InternalErrorApplicationProblemPlusJSONResponse: api.InternalErrorApplicationProblemPlusJSONResponse(*resp.ApplicationproblemJSON500)}, nil
 	}
 	return nil, fmt.Errorf("history answered %s", resp.Status())
 }

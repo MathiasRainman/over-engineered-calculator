@@ -429,9 +429,9 @@ func TestProblems(test *testing.T) {
 			if reached := len(stack.fake.requestIDs) > 0; reached != tt.reached {
 				test.Errorf("reached a service: %v, want %v", reached, tt.reached)
 			}
-			// A service's own 503 was logged by that service, not again here.
+			// A service's own 500 or 503 was logged by that service, not again here.
 			errors := strings.Count(stack.logs.String(), `"severity":"ERROR"`)
-			if want := map[bool]int{true: 1}[tt.status >= 500 && tt.fail != 503]; errors != want {
+			if want := map[bool]int{true: 1}[tt.status >= 500 && tt.fail == 0]; errors != want {
 				test.Errorf("%d error lines, want %d: %s", errors, want, stack.logs)
 			}
 		})

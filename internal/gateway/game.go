@@ -24,6 +24,8 @@ func (gate *Gateway) GetGame(ctx context.Context, _ api.GetGameRequestObject) (a
 		return api.GetGame401ApplicationProblemPlusJSONResponse{UnauthorizedApplicationProblemPlusJSONResponse: unauthorized(resp.HTTPResponse, *resp.ApplicationproblemJSON401)}, nil
 	case resp.ApplicationproblemJSON503 != nil:
 		return api.GetGame503ApplicationProblemPlusJSONResponse{UnavailableApplicationProblemPlusJSONResponse: api.UnavailableApplicationProblemPlusJSONResponse(*resp.ApplicationproblemJSON503)}, nil
+	case resp.ApplicationproblemJSON500 != nil:
+		return api.GetGame500ApplicationProblemPlusJSONResponse{InternalErrorApplicationProblemPlusJSONResponse: api.InternalErrorApplicationProblemPlusJSONResponse(*resp.ApplicationproblemJSON500)}, nil
 	}
 	return nil, fmt.Errorf("game answered %s", resp.Status())
 }
@@ -46,6 +48,8 @@ func (gate *Gateway) PressEquals(ctx context.Context, req api.PressEqualsRequest
 		return api.PressEquals415ApplicationProblemPlusJSONResponse{UnsupportedMediaTypeApplicationProblemPlusJSONResponse: api.UnsupportedMediaTypeApplicationProblemPlusJSONResponse(*resp.ApplicationproblemJSON415)}, nil
 	case resp.ApplicationproblemJSON503 != nil:
 		return api.PressEquals503ApplicationProblemPlusJSONResponse{UnavailableApplicationProblemPlusJSONResponse: api.UnavailableApplicationProblemPlusJSONResponse(*resp.ApplicationproblemJSON503)}, nil
+	case resp.ApplicationproblemJSON500 != nil:
+		return api.PressEquals500ApplicationProblemPlusJSONResponse{InternalErrorApplicationProblemPlusJSONResponse: api.InternalErrorApplicationProblemPlusJSONResponse(*resp.ApplicationproblemJSON500)}, nil
 	}
 	return nil, fmt.Errorf("game answered %s", resp.Status())
 }
@@ -70,6 +74,8 @@ func (gate *Gateway) BuyItem(ctx context.Context, req api.BuyItemRequestObject) 
 		return api.BuyItem415ApplicationProblemPlusJSONResponse{UnsupportedMediaTypeApplicationProblemPlusJSONResponse: api.UnsupportedMediaTypeApplicationProblemPlusJSONResponse(*resp.ApplicationproblemJSON415)}, nil
 	case resp.ApplicationproblemJSON503 != nil:
 		return api.BuyItem503ApplicationProblemPlusJSONResponse{UnavailableApplicationProblemPlusJSONResponse: api.UnavailableApplicationProblemPlusJSONResponse(*resp.ApplicationproblemJSON503)}, nil
+	case resp.ApplicationproblemJSON500 != nil:
+		return api.BuyItem500ApplicationProblemPlusJSONResponse{InternalErrorApplicationProblemPlusJSONResponse: api.InternalErrorApplicationProblemPlusJSONResponse(*resp.ApplicationproblemJSON500)}, nil
 	}
 	return nil, fmt.Errorf("game answered %s", resp.Status())
 }
@@ -90,6 +96,8 @@ func (gate *Gateway) RefactorGame(ctx context.Context, _ api.RefactorGameRequest
 		return api.RefactorGame409ApplicationProblemPlusJSONResponse{ConflictApplicationProblemPlusJSONResponse: api.ConflictApplicationProblemPlusJSONResponse(*resp.ApplicationproblemJSON409)}, nil
 	case resp.ApplicationproblemJSON503 != nil:
 		return api.RefactorGame503ApplicationProblemPlusJSONResponse{UnavailableApplicationProblemPlusJSONResponse: api.UnavailableApplicationProblemPlusJSONResponse(*resp.ApplicationproblemJSON503)}, nil
+	case resp.ApplicationproblemJSON500 != nil:
+		return api.RefactorGame500ApplicationProblemPlusJSONResponse{InternalErrorApplicationProblemPlusJSONResponse: api.InternalErrorApplicationProblemPlusJSONResponse(*resp.ApplicationproblemJSON500)}, nil
 	}
 	return nil, fmt.Errorf("game answered %s", resp.Status())
 }
@@ -110,6 +118,8 @@ func (gate *Gateway) GetLeaderboard(ctx context.Context, req api.GetLeaderboardR
 		return api.GetLeaderboard400ApplicationProblemPlusJSONResponse{ValidationErrorApplicationProblemPlusJSONResponse: api.ValidationErrorApplicationProblemPlusJSONResponse(*resp.ApplicationproblemJSON400)}, nil
 	case resp.ApplicationproblemJSON503 != nil:
 		return api.GetLeaderboard503ApplicationProblemPlusJSONResponse{UnavailableApplicationProblemPlusJSONResponse: api.UnavailableApplicationProblemPlusJSONResponse(*resp.ApplicationproblemJSON503)}, nil
+	case resp.ApplicationproblemJSON500 != nil:
+		return api.GetLeaderboard500ApplicationProblemPlusJSONResponse{InternalErrorApplicationProblemPlusJSONResponse: api.InternalErrorApplicationProblemPlusJSONResponse(*resp.ApplicationproblemJSON500)}, nil
 	}
 	return nil, fmt.Errorf("game answered %s", resp.Status())
 }
