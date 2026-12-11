@@ -4,24 +4,38 @@ Status: **built**. Prose: [ADR 0009](../adr/0009-deploy-to-gke-autopilot-with-op
 Source: `.github/workflows/check.yml` and `deploy.yml`.
 
 ```mermaid
-flowchart TD
-  push["push to main"] --> check["workflow check: scripts/check.sh gate"]
-  check -->|"workflow_run, success"| build
-  manual["workflow_dispatch"] --> build
-  subgraph job1["job build"]
-    build["build and push six images<br/>tagged with the commit"] --> pin["pin by digest<br/>scripts/pin-images.sh"]
-    pin --> diff["kubectl diff against the cluster<br/>shown in the run summary"]
+flowchart TB
+  subgraph one["1 · Check, on main"]
+    direction LR
+    push["Push"] --> check["Gate"]
   end
-  diff --> approve{{"reviewer approves<br/>environment production, main only"}}
-  subgraph job2["job apply"]
-    approve --> apply["kubectl apply, server-side<br/>the same rendered manifests"]
-    apply --> roll["wait for the six rollouts"]
-    roll --> pub["public check: page and (1+2)*3! = 18"]
+  subgraph two["2 · Build job"]
+    direction LR
+    build["Build images"] --> pin["Pin digests"] --> diff["Diff"]
   end
-  tofu["tofu apply, by hand<br/>cluster, Cloud SQL, Pub/Sub, IAM"] -.->|"rare, outside the workflow"| cluster[("GKE Autopilot")]
-  apply --> cluster
+  approve{{"Reviewer approves"}}
+  subgraph three["3 · Deploy job"]
+    direction LR
+    apply["Apply"] --> roll["Rollouts"] --> pub["Public check"]
+  end
+  one --> two
+  two --> approve --> three
+  subgraph hand["By hand"]
+    tofu["tofu apply"]
+  end
+  classDef gate fill:#9a6700,stroke:#633c01,color:#ffffff
+  class approve gate
 ```
 
+1. A push to `main` runs the gate, `scripts/check.sh`. When it passes, the
+   deploy workflow starts (`workflow_run`); it can also be started by hand.
+2. The build job builds and pushes the six images, tagged with the commit,
+   renders the manifests with each image's digest (`scripts/pin-images.sh`) and
+   shows `kubectl diff` against the cluster in the run summary.
+3. The deploy job waits for a reviewer in the `production` environment, which
+   accepts only `main`. It applies the same rendered manifests, waits for the six
+   rollouts, then asks the public address for the page and for `(1+2)*3!`, which
+   must be 18.
+
 The workflow signs in to Google Cloud with its OIDC token, so there is no key.
-Images go to the registry and the manifests change only after approval.
-Infrastructure in `deploy/tofu` is not part of the workflow.
+`tofu apply` for the cluster, Cloud SQL, Pub/Sub and IAM is not part of it.
