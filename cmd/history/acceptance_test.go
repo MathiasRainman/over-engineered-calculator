@@ -477,9 +477,34 @@ func TestAcceptanceClearKeepsProcessedEvents(test *testing.T) {
 		test.Errorf("a replayed event came back: %v", ids)
 	}
 	fresh := calc(1)
+	fresh.CreatedAt = time.Now().UTC().Truncate(time.Microsecond) // made after the clear
 	app.waitFor(app.publishEvent(uuid.NewV7(), fresh), acked)
 	if ids := app.ids(); len(ids) != 1 || ids[0] != fresh.ID.String() {
 		test.Errorf("new event after clear: %v", ids)
+	}
+}
+
+// An event first delivered after a clear, for a calculation made before it,
+// writes no entry: the clear holds whatever order the events arrive in.
+func TestAcceptanceLateEventAfterClear(test *testing.T) {
+	app := startHistory(test)
+	app.waitFor(app.publishEvent(uuid.NewV7(), calc(0)), acked)
+	if status, _ := app.do("DELETE", "/v1/calculations"); status != 204 {
+		test.Fatalf("DELETE: %d", status)
+	}
+	app.waitFor(app.publishEvent(uuid.NewV7(), calc(1)), acked)
+	if ids := app.ids(); len(ids) != 0 {
+		test.Errorf("a late event came back after the clear: %v", ids)
+	}
+	if got := app.outcomes(); !slices.Equal(got, []string{"recorded", "cleared"}) {
+		test.Errorf("outcomes %v", got)
+	}
+	other := calc(2)
+	other.UserID = "user-2"
+	app.waitFor(app.publishEvent(uuid.NewV7(), other), acked)
+	app.token = app.iss.Token(test, "user-2", "other")
+	if ids := app.ids(); len(ids) != 1 || ids[0] != other.ID.String() {
+		test.Errorf("another user's entry after user-1 cleared: %v", ids)
 	}
 }
 
