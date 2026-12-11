@@ -59,11 +59,12 @@ open and says logs already have the shape Cloud Logging reads.
   `OTEL_EXPORTER_OTLP_ENDPOINT` and the collector's configuration.
 - **As files.** `deploy/observability/` holds the Grafana dashboards (JSON,
   provisioned locally) and the alert rules; OpenTofu applies the alert rules
-  in the cloud. First alerts: 5xx rate, `outbox_oldest_age_seconds` over a
+  in the cloud ([B-12](../backlog.md)). First alerts: 5xx rate, `outbox_oldest_age_seconds` over a
   minute, `failed` outcomes, and those of ADR 0011.
 - **Cost and cardinality.** No user id, event id, expression or path as a
   metric label; those are allowed in traces and logs, except as above. Traces
-  are sampled at 10 % in the cloud (always when an error is recorded) and 100
+  are sampled at 10 % in the cloud (always when an error is recorded, which
+  needs [B-15](../backlog.md)) and 100
   % locally. Metric labels come from a short list in the shared telemetry
   package, so a new one is a code change in review. Histograms use the default
   buckets.
@@ -95,6 +96,6 @@ open and says logs already have the shape Cloud Logging reads.
 - A heavier local stack: the LGTM image is large and uses about a gigabyte of
   memory, so it sits behind a compose profile and starts only when asked.
 - In the cloud, Cloud Monitoring and Cloud Trace bill by volume; the sampling
-  and the label rules above keep that small, and the README states the
-  measured cost once it has run for a week.
-- Not decided: a service-level objective per route.
+  and the label rules above keep that small. The measured cost is
+  [B-16](../backlog.md).
+- Not decided: a service-level objective per route ([B-22](../backlog.md)).
