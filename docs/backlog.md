@@ -19,10 +19,6 @@ also seen working there.
   the code are cut; a hand-built mechanism is replaced only where the existing
   tests show the same behaviour. The pull request gives the lines before and
   after.
-- **B-11 Old event ids are pruned.** Rows of `history.processed_events` and
-  `game.processed_events` older than a period stated in an ADR are deleted on
-  a timer. The period is longer than the longest redelivery Pub/Sub can make,
-  and a test shows that a redelivery inside it is still recognised.
 - **B-29 The gateway acceptance test picks its port by a race.** It asks the
   system for a free port, closes it and listens again later, so another process
   can take it first ("address already in use" was seen once in CI). The test
@@ -97,5 +93,6 @@ also seen working there.
 - B-10 Tests for a relay killed between publish and delete and for a slow
   consumer (`cmd/calculate`, `cmd/history`); a row that cannot publish backs
   off and the rest go on (ADR 0003).
+- B-11 Event ids are pruned 120 days after their last delivery (ADR 0003).
 - B-13 The game state carries `rate_now` and `presence`, and the page shows
   the rate that applies.
