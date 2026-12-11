@@ -37,15 +37,19 @@ func New(addr string, handler http.Handler, logger *slog.Logger) *http.Server {
 	}
 }
 
-// Run listens on srv.Addr and serves until ctx is done, then shuts down
-// gracefully: it stops accepting connections and waits up to
-// shutdownTimeout for requests in flight. ready, when not nil, is called
-// with the bound address once the listener is open.
+// Run listens on srv.Addr and serves as Serve does.
 func Run(ctx context.Context, srv *http.Server, logger *slog.Logger, shutdownTimeout time.Duration, ready func(net.Addr)) error {
 	ln, err := (&net.ListenConfig{}).Listen(ctx, "tcp", srv.Addr)
 	if err != nil {
 		return fmt.Errorf("listen: %w", err)
 	}
+	return Serve(ctx, srv, ln, logger, shutdownTimeout, ready)
+}
+
+// Serve serves on ln until ctx is done, then shuts down gracefully: it stops
+// accepting connections and waits up to shutdownTimeout for requests in
+// flight. ready, when not nil, is called with the address of ln first.
+func Serve(ctx context.Context, srv *http.Server, ln net.Listener, logger *slog.Logger, shutdownTimeout time.Duration, ready func(net.Addr)) error {
 	logger.Info("listening", "addr", ln.Addr().String())
 	if ready != nil {
 		ready(ln.Addr())

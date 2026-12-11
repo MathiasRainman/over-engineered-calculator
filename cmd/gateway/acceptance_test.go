@@ -239,15 +239,16 @@ func launch(test *testing.T) *env {
 	ctx, cancel := context.WithCancel(context.Background())
 	addrc := make(chan net.Addr, 1)
 	done := make(chan error, 1)
-	// The issuer sends the browser back to PUBLIC_URL, so the port is chosen first.
+	// The issuer sends the browser back to PUBLIC_URL, so the port is chosen
+	// first; the gateway serves on this listener, so no one else can take it.
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		test.Fatal(err)
 	}
+	test.Cleanup(func() { _ = listener.Close() }) // for a start that fails before serving
 	addr := listener.Addr().String()
-	_ = listener.Close()
 	cfg := config{
-		Addr: addr, CalculateURL: calc.URL, HistoryURL: hist.URL, GameURL: game.URL, DatabaseURL: pgtest.NewDatabase(test), Auth: iss.Config(),
+		Addr: addr, listener: listener, CalculateURL: calc.URL, HistoryURL: hist.URL, GameURL: game.URL, DatabaseURL: pgtest.NewDatabase(test), Auth: iss.Config(),
 		Session:   web.SessionConfig{ClientID: "calculator-web", ClientSecret: "secret", Key: make([]byte, 32), PublicURL: "http://" + addr},
 		ConfigURL: cfgSrv.URL, PubSubProjectID: pubsubtest.ProjectID, level: level,
 	}

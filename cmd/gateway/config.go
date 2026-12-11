@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"log/slog"
+	"net"
 	"net/url"
 	"strings"
 	"time"
@@ -37,6 +38,8 @@ type config struct {
 	level *slog.LevelVar
 	// settingsStart is how long the start waits for the config service; zero is ADR 0010's 30 s.
 	settingsStart time.Duration
+	// listener, when set, is served instead of listening on Addr; tests only.
+	listener net.Listener
 }
 
 // loadConfig reads and validates the configuration; the error lists every problem.

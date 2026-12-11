@@ -137,7 +137,11 @@ func run(ctx context.Context, cfg config, logger *slog.Logger, ready func(net.Ad
 		httpserver.LimitBody(maxBodyBytes),
 		auth.NewVerifier(provider, cfg.Auth.Audience).Middleware,
 	)
-	return httpserver.Run(ctx, httpserver.New(cfg.Addr, handler, logger), logger, shutdownTimeout, ready)
+	srv := httpserver.New(cfg.Addr, handler, logger)
+	if cfg.listener != nil {
+		return httpserver.Serve(ctx, srv, cfg.listener, logger, shutdownTimeout, ready)
+	}
+	return httpserver.Run(ctx, srv, logger, shutdownTimeout, ready)
 }
 
 func forwardRequestID(ctx context.Context, req *http.Request) error {
