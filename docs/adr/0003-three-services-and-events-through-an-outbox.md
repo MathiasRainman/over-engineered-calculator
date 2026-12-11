@@ -31,3 +31,20 @@ ADR 0008 adds `game` and ADR 0010 adds `config`, joined the same way.
   result. The event waits, in the outbox if Pub/Sub is down or in the
   subscription if `history` is down, and is delivered when that part recovers.
 - Only `calculate`'s own outbox write can fail a calculation: a 500, no event.
+
+## Addition (accepted, 2026-12-11): a row that cannot publish does not hold back the rest
+
+- **Why.** A relay stopped its batch at the first failed publish and began
+  the next poll with the same row. A row that Pub/Sub kept refusing, such as
+  a replay to a topic that is gone, held back every row after it and logged
+  an error every 500 ms.
+- **What changes.** Each outbox (`calculate`, `config`, `deadletter`) counts
+  a row's failed publishes and keeps it until 2^attempts seconds after the
+  last, at most a minute. A poll skips rows that are waiting, so later rows go
+  past. When Pub/Sub itself is down, each poll still tries one row.
+- **Order.** A row that failed can be published after rows written later.
+  Consumers already accept any order.
+- **Logging.** A row's first failure is logged at error level and its
+  publish after failures at info level with the count; the attempts between
+  are not logged. In `calculate` and `config` the outbox-age gauge shows a
+  row that keeps waiting.
