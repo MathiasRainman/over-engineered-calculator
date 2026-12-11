@@ -1,7 +1,17 @@
 # Data model
 
-Status: **built**. One Postgres database, one schema per service. Each schema
-also holds goose's version table, `<schema>.goose_db_version`.
+Status: **built**. One Postgres database, one schema per service, and each
+service writes only its own schema. Each schema also holds goose's version
+table, `<schema>.goose_db_version`. The three outbox tables (calculate,
+config, deadletter) have the same shape and the same rule: the relay deletes a
+row once Pub/Sub accepts it; a failed publish defers the row with a backoff of
+up to a minute (`attempts`, `retry_at`) while later rows go.
+
+## gateway
+
+The web page's sign-in state. A login row lives from the redirect to the
+callback; a session row holds the sealed tokens. Expired logins and sessions
+are swept every minute.
 
 ```mermaid
 erDiagram
@@ -21,6 +31,11 @@ erDiagram
   }
 ```
 
+## calculate
+
+Only the outbox. A calculation by a logged-in user is stored as an outbox row,
+and nothing else is kept; the relay sends the rows in `created_at` order.
+
 ```mermaid
 erDiagram
   OUTBOX["calculate.outbox"] {
@@ -29,31 +44,17 @@ erDiagram
     jsonb payload "the calculation"
     text traceparent "the writing span; empty without one"
     timestamptz created_at "the relay sends rows in this order, id breaks ties"
+    integer attempts "failed publishes so far"
+    timestamptz retry_at "not sent before this"
   }
 ```
 
-```mermaid
-erDiagram
-  CHANGE ||--o{ SETTING : "last set by"
-  CHANGE["config.changes"] {
-    bigint version PK "1, 2, ...; one change at a time"
-    text changed_by "the token's sub"
-    timestamptz changed_at
-    jsonb settings "the keys and values of this change"
-  }
-  SETTING["config.settings"] {
-    text key PK "a catalogue key; a missing key takes its default"
-    text value
-    bigint version FK
-  }
-  CONFIG_OUTBOX["config.outbox"] {
-    uuid id PK "event id, UUIDv7"
-    text type "ConfigChanged"
-    jsonb payload "version and the whole snapshot"
-    text traceparent "the writing span; empty without one"
-    timestamptz created_at "the relay sends rows in this order, id breaks ties"
-  }
-```
+## history
+
+The entries a user sees, newest first. An event id and its entry commit in one
+transaction, so a redelivery changes nothing. A clear deletes the user's
+entries and raises the user's `clears` watermark in the same transaction; the
+consumer skips calculations made at or before it. Processed event ids stay.
 
 ```mermaid
 erDiagram
@@ -73,7 +74,17 @@ erDiagram
     timestamptz created_at "newest first"
     jsonb steps "text, value, exact per step; NULL when none"
   }
+  CLEAR["history.clears"] {
+    text user_id PK "the token's sub"
+    timestamptz cleared_at "the watermark"
+  }
 ```
+
+## game
+
+The player's state, the achievements earned and the events already paid. An
+event id, its bonus and its achievements commit in one transaction. Magnitude
+values are a mantissa and an exponent column each.
 
 ```mermaid
 erDiagram
@@ -109,6 +120,44 @@ erDiagram
   }
 ```
 
+## config
+
+The settings as a history of changes. A change writes the next version, the
+current values and an outbox row in one transaction. The current version is the
+highest in `config.changes`; 0 when empty.
+
+```mermaid
+erDiagram
+  CHANGE ||--o{ SETTING : "last set by"
+  CHANGE["config.changes"] {
+    bigint version PK "1, 2, ...; one change at a time"
+    text changed_by "the token's sub"
+    timestamptz changed_at
+    jsonb settings "the keys and values of this change"
+  }
+  SETTING["config.settings"] {
+    text key PK "a catalogue key; a missing key takes its default"
+    text value
+    bigint version FK
+  }
+  CONFIG_OUTBOX["config.outbox"] {
+    uuid id PK "event id, UUIDv7"
+    text type "ConfigChanged"
+    jsonb payload "version and the whole snapshot"
+    text traceparent "the writing span; empty without one"
+    timestamptz created_at "the relay sends rows in this order, id breaks ties"
+    integer attempts "failed publishes so far"
+    timestamptz retry_at "not sent before this"
+  }
+```
+
+## deadletter
+
+What history and game gave up on. A message is stored once per source
+subscription. A replay marks the message and writes its outbox row in one
+transaction. Dead letters are deleted 30 days after a replay, or 90 days after
+arrival when never replayed.
+
 ```mermaid
 erDiagram
   DEAD_LETTER["deadletter.messages"] {
@@ -135,13 +184,7 @@ erDiagram
     bytea payload "the dead letter's, as it arrived"
     text traceparent "the dead letter's"
     timestamptz created_at "relay order, with id"
+    integer attempts "failed publishes so far"
+    timestamptz retry_at "not sent before this"
   }
 ```
-
-The current version is the highest in `config.changes`; 0 when empty.
-Expired logins and sessions are deleted at each new login.
-The relay deletes an outbox row once Pub/Sub accepts it.
-A history event id and its entry commit in one transaction; so do a replayed dead letter and its outbox row.
-A game event id, its bonus and its achievements commit in one transaction.
-Dead letters are deleted 30 days after a replay, or 90 days after arrival when never replayed.
-A clear deletes `history.entries` only; processed event ids stay, so a redelivery cannot bring an entry back.

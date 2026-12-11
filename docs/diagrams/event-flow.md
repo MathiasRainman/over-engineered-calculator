@@ -20,5 +20,7 @@ Pub/Sub forwards a message to the `-dead` topic of a subscription after the
 fifth failed delivery. `deadletter` stores it once and an operator replays it:
 the relay publishes it again to the topic it came from, so both `history` and
 `game` receive it, and each ignores it if it already holds that event id.
+A publish that fails defers its outbox row with a backoff of up to a minute; the
+relay stops that batch and later polls skip the row until its `retry_at`.
 `config-changed` is not dead-lettered; a service keeps its last good snapshot
 and refetches every 5 minutes.

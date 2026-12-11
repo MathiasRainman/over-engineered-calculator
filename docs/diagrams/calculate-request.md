@@ -43,19 +43,21 @@ sequenceDiagram
   participant D as deadletter
 
   loop every 500 ms
-    R->>DB: lock up to 100 outbox rows
+    R->>DB: lock up to 100 due rows (retry_at passed)
     R->>P: publish CalculationPerformed
     alt accepted
       R->>DB: delete the row
     else Pub/Sub refuses a row
-      R->>DB: stop, commit the deletes so far,<br/>this row and the rest stay
+      R->>DB: defer that row with a backoff (up to a minute),<br/>stop the batch, commit the deletes so far
     end
   end
   P->>H: deliver on history-calculations,<br/>in any order, maybe twice
-  alt new event id
+  alt new event id, newer than the user's clear
     H->>DB: one transaction: event id<br/>+ history entry with steps
     H-->>P: ack
   else known event id
+    H-->>P: ack, nothing written
+  else made at or before the user's last clear
     H-->>P: ack, nothing written
   else database down, or a message that cannot be decoded
     H-->>P: nack, redelivered 10 s to 10 min later
