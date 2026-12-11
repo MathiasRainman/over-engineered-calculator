@@ -10,7 +10,11 @@ is kept in a history that fills in through events.
 A copy runs on GKE at <https://calc.34-117-108-151.sslip.io> while the review
 lasts. The host name is the address itself, through sslip.io, so no domain is
 involved. Log in as `demo` with password `demo`, as in the local stack.
-How it is deployed: [deploy/tofu](deploy/tofu/README.md) and
+A change reaches it through `.github/workflows/deploy.yml`. After the gate
+passes on `main`, the workflow builds the six images and pins them by digest.
+The job that changes the cluster waits until a reviewer approves it in the
+GitHub environment `production`. Infrastructure is applied by hand with
+OpenTofu. More: [deploy/tofu](deploy/tofu/README.md) and
 [deploy/k8s](deploy/k8s/README.md).
 
 ## Run
@@ -129,7 +133,7 @@ curl -H "Authorization: Bearer $TOKEN" -X DELETE localhost:8080/v1/calculations
 
 Every route, status and field is in `api/openapi.yaml`.
 
-A Postman collection with every route is in [`postman/`](postman/).
+A Postman collection is in [`postman/`](postman/). It covers health, calculations, the game and the config service's settings, and the error cases of those; it has no requests for the `deadletter` service.
 
 ## Tests
 
@@ -159,28 +163,10 @@ actionlint. For `magnitude/` it runs `cargo fmt`, `clippy` and `test`. In CI
 A plain `go test ./...` needs `scripts/wasm.sh` run once first. Prerequisites
 and every command: [getting started](docs/handbook/getting-started.md).
 
-## Not done
-
-The work in order, cut into two-week sprints, is in the [backlog](docs/backlog.md).
-
-- A deploy from CI. `deploy/tofu` and `deploy/k8s` were applied by hand, once
-  ([ADR 0009](docs/adr/0009-deploy-to-gke-autopilot-with-opentofu.md)).
-- From [ADR 0012](docs/adr/0012-opentelemetry-in-every-service-with-dashboards-from-the-repo.md):
-  tail sampling in the cloud collector (a trace with an error is not always
-  kept), the alert rules applied by OpenTofu and the measured cost; and
-  metrics and alerts for dead letters. Traces, metrics, the dashboards, the
-  alert rule files and the gate's checks of them are built, and the collector
-  runs in the cloud, see [observability](docs/handbook/observability.md).
-- Dead letters on the web page, and bulk replay after a long outage: replay is
-  one message at a time, and a long outage fills the list.
-- Implicit multiplication in expressions (`2pi`).
-
-The full list is in [planned](docs/architecture-planned.md).
-
 ## Documentation
 
 - [Architecture](docs/architecture.md): what is built.
-- [Planned](docs/architecture-planned.md): what is not built yet.
+- [Backlog](docs/backlog.md): the work that is not done.
 - [Decisions](docs/adr/README.md) and [diagrams](docs/diagrams/README.md).
 - [Handbook](docs/handbook/README.md): how to work here, for people and coding agents.
 - [`magnitude/`](magnitude/README.md): the Rust big-number crate behind the

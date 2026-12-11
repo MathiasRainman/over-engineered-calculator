@@ -29,3 +29,20 @@ DELETE FROM history.entries WHERE user_id = $1;
 -- Returns 0 when the event was processed before.
 INSERT INTO history.processed_events (event_id) VALUES ($1)
 ON CONFLICT (event_id) DO NOTHING;
+
+-- name: MarkCleared :exec
+-- Moves the user's watermark to now, never back.
+INSERT INTO history.clears (user_id, cleared_at) VALUES ($1, now())
+ON CONFLICT (user_id) DO UPDATE SET cleared_at = greatest(clears.cleared_at, excluded.cleared_at);
+
+-- name: EnsureClears :exec
+INSERT INTO history.clears (user_id) VALUES ($1)
+ON CONFLICT (user_id) DO NOTHING;
+
+-- name: ClearedSince :one
+-- Whether the user cleared at or after created_at. FOR SHARE makes a clear
+-- in progress finish first, and a clear wait for this transaction.
+SELECT cleared_at >= sqlc.arg(created_at)::timestamptz AS cleared
+FROM history.clears
+WHERE user_id = $1
+FOR SHARE;

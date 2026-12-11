@@ -1,16 +1,110 @@
 /* Over-engineered calculator: the site layer on top of Pico CSS v2.
-   One idea: the page is an engineering drawing of a calculator. Blueprint
-   blue on drafting paper, a faint grid, square corners, hairlines, and
-   labels set like a drawing's: small, spaced capitals in the numeral face.
-   Numbers are always monospace with tabular figures; the dark "display"
-   panels appear in both themes.
+   One idea: the page is an engineering drawing of a calculator. Drafting
+   paper with a faint grid in the accent's tint, square corners, hairlines,
+   and labels set like a drawing's: small, spaced capitals in the numeral
+   face. Numbers are always monospace with tabular figures; the dark
+   "display" panels appear in every scheme.
+
+   Two palettes, picked by data-palette on <html>: "paper" (the default)
+   is warm paper with an orange accent and near-black displays; "blueprint"
+   is cool paper with a blue accent and navy displays. Each has a light and
+   a dark scheme: data-theme on <html> picks one, and without it the
+   system's prefers-color-scheme does. theme.js sets both attributes from
+   the picker in the footer. Panels marked data-theme="dark" stay dark in
+   every combination and take the palette's display colours.
 
    This file: tokens, Pico overrides, base, nav, sections, glossary, toast,
-   footer, motion. home.css and game.css hold the pages. No inline styles
-   anywhere: the CSP forbids them. */
+   footer, picker, motion. home.css and game.css hold the pages and take
+   every colour that differs between palettes from the tokens here. No
+   inline styles anywhere: the CSP forbids them. */
 
-:root:not([data-theme=dark]),
-[data-theme=light] {
+/* Paper, light: the default. The display tokens (--lcd*, --device*,
+   --key*, --display-*) belong to the palette, not to the scheme. */
+:root {
+  --paper: #f6f3ee;
+  --band: #efeae2;
+  --surface: #fffdf9;
+  --ink: #1b1916;
+  --muted: #6a6259;
+  --secondary: #4f4840;
+  --line: #e2dbd0;
+  --line-strong: #cfc6b8;
+  --accent: #c2410c;
+  --accent-strong: #9a3412;
+  --accent-ink: #ffffff;
+  --accent-soft: #fbe6d6;
+  --tape: #fffefa;
+  --tape-edge: #e9e2d6;
+  --shadow: 0 1px 0 rgb(40 28 12 / 4%), 0 18px 36px -26px rgb(40 28 12 / 40%);
+  --grid: color-mix(in srgb, var(--accent) 5%, transparent);
+
+  --lcd: #0d0c0b;
+  --lcd-ink: #fbf4ea;
+  --lcd-muted: #9a9187;
+  --lcd-line: #3d3832;
+  --lcd-dim: #6f675e;
+  --lcd-strike: #7c736a;
+  --lcd-code: #ece6dc;
+  --lcd-scroll: #4a443d;
+  --device: #1d1b19;
+  --device-top: #24211e;
+  --device-line: #35312c;
+  --device-led: #3a3530;
+  --device-ink: #ede8e1;
+  --device-muted: #a39b91;
+  --device-field: #141311;
+  --key: #2a2724;
+  --key-fn: #221f1c;
+  --key-fn-ink: #cfc7bc;
+  --display-accent: #fb923c;
+  --display-accent-strong: #c2410c;
+  --display-accent-ink: #1b0f05;
+  --display-accent-soft: #3b2212;
+  --display-accent-hover: #fdab68;
+}
+
+/* Paper, dark: picked, or the system's scheme when none is picked. The two
+   blocks are the same; a media query and a selector cannot share one. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme=light]) {
+    --paper: #12110f;
+    --band: #181614;
+    --surface: #1b1917;
+    --ink: #ede8e1;
+    --muted: #a39b91;
+    --secondary: #c9c1b6;
+    --line: #2d2a26;
+    --line-strong: #403b35;
+    --accent: #fb923c;
+    --accent-strong: #ea7a1f;
+    --accent-ink: #1b0f05;
+    --accent-soft: #3b2212;
+    --tape: #1d1b18;
+    --tape-edge: #2d2a26;
+    --shadow: 0 1px 0 rgb(0 0 0 / 30%), 0 18px 36px -22px rgb(0 0 0 / 80%);
+  }
+}
+
+:root[data-theme=dark] {
+  --paper: #12110f;
+  --band: #181614;
+  --surface: #1b1917;
+  --ink: #ede8e1;
+  --muted: #a39b91;
+  --secondary: #c9c1b6;
+  --line: #2d2a26;
+  --line-strong: #403b35;
+  --accent: #fb923c;
+  --accent-strong: #ea7a1f;
+  --accent-ink: #1b0f05;
+  --accent-soft: #3b2212;
+  --tape: #1d1b18;
+  --tape-edge: #2d2a26;
+  --shadow: 0 1px 0 rgb(0 0 0 / 30%), 0 18px 36px -22px rgb(0 0 0 / 80%);
+}
+
+/* Blueprint, light. Comes after the paper blocks so it wins over them. */
+:root[data-palette=blueprint] {
   --paper: #f2f5f9;
   --band: #e7edf4;
   --surface: #ffffff;
@@ -25,12 +119,36 @@
   --accent-soft: #dce7ff;
   --tape: #ffffff;
   --tape-edge: #b1c0d1;
-  --grid: rgb(29 78 216 / 5%);
   --shadow: 0 1px 0 rgb(14 26 43 / 4%), 0 18px 36px -26px rgb(14 26 43 / 45%);
+
+  --lcd: #06101d;
+  --lcd-ink: #e9f3ff;
+  --lcd-muted: #86a0bf;
+  --lcd-line: #2a4a78;
+  --lcd-dim: #56708f;
+  --lcd-strike: #6d86a6;
+  --lcd-code: #dbe8f8;
+  --lcd-scroll: #2a4a78;
+  --device: #0d1a2e;
+  --device-top: #14294a;
+  --device-line: #24406a;
+  --device-led: #24406a;
+  --device-ink: #e6eefb;
+  --device-muted: #8fa3bf;
+  --device-field: #081424;
+  --key: #132744;
+  --key-fn: #0f2038;
+  --key-fn-ink: #b9cbe2;
+  --display-accent: #6cc6ff;
+  --display-accent-strong: #2f7fd0;
+  --display-accent-ink: #04121f;
+  --display-accent-soft: #12305a;
+  --display-accent-hover: #9ad9ff;
 }
 
+/* Blueprint, dark: the same pair of blocks as paper's. */
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme]) {
+  :root[data-palette=blueprint]:not([data-theme=light]) {
     --paper: #0a1322;
     --band: #0d192c;
     --surface: #101f37;
@@ -45,20 +163,34 @@
     --accent-soft: #12305a;
     --tape: #0f1d33;
     --tape-edge: #2c476f;
-    --grid: rgb(108 198 255 / 5%);
     --shadow: 0 1px 0 rgb(0 0 0 / 30%), 0 18px 36px -22px rgb(0 0 0 / 80%);
   }
 }
 
+:root[data-palette=blueprint][data-theme=dark] {
+  --paper: #0a1322;
+  --band: #0d192c;
+  --surface: #101f37;
+  --ink: #e6eefb;
+  --muted: #8fa3bf;
+  --secondary: #c0cee2;
+  --line: #1c3050;
+  --line-strong: #2c476f;
+  --accent: #6cc6ff;
+  --accent-strong: #9ad9ff;
+  --accent-ink: #04121f;
+  --accent-soft: #12305a;
+  --tape: #0f1d33;
+  --tape-edge: #2c476f;
+  --shadow: 0 1px 0 rgb(0 0 0 / 30%), 0 18px 36px -22px rgb(0 0 0 / 80%);
+}
+
 /* Shared by every scheme: Pico reads the palette above, Pico's primary is the
-   accent, monospace is the numeral face, the display colours are fixed, and
-   Pico's data: URI icons are switched off because the CSP has no img-src. */
+   accent, monospace is the numeral face, and Pico's data: URI icons are
+   switched off because the CSP has no img-src. */
 :root:not([data-theme=dark]),
 [data-theme] {
   --mono: ui-monospace, "SF Mono", "JetBrains Mono", "Cascadia Mono", "Fira Code", Menlo, Consolas, "DejaVu Sans Mono", monospace;
-  --lcd: #06101d;
-  --lcd-ink: #e9f3ff;
-  --lcd-muted: #86a0bf;
   --problem: #ff9b85;
   --r: 0.2rem;
 
@@ -80,9 +212,12 @@
   --pico-form-element-background-color: var(--surface);
   --pico-form-element-border-color: var(--line-strong);
   --pico-secondary: var(--secondary);
+  --pico-secondary-background: var(--secondary);
   --pico-secondary-border: var(--line-strong);
   --pico-secondary-hover: var(--ink);
   --pico-secondary-hover-border: var(--ink);
+  --pico-secondary-hover-background: var(--ink);
+  --pico-secondary-inverse: var(--paper);
   --pico-secondary-focus: color-mix(in srgb, var(--accent) 30%, transparent);
   --pico-primary: var(--accent);
   --pico-primary-background: var(--accent);
@@ -106,24 +241,22 @@
   :root:not([data-theme=dark]), [data-theme] { --pico-font-size: 106.25%; }
 }
 
-/* The device and the game display are always dark. */
-[data-theme=dark] {
-  --accent: #6cc6ff;
-  --accent-strong: #2f7fd0;
-  --accent-ink: #04121f;
-  --accent-soft: #12305a;
-  --accent-hover: #9ad9ff;
-  --device: #0d1a2e;
-  --device-line: #24406a;
-  --lcd-line: #2a4a78;
-  --lcd-dim: #56708f;
+/* The device, the game display and the floats output are dark panels in
+   every scheme, coloured by the palette's display tokens. :not(:root) keeps
+   this off <html> when the whole page is dark. */
+:not(:root)[data-theme=dark] {
+  --accent: var(--display-accent);
+  --accent-strong: var(--display-accent-strong);
+  --accent-ink: var(--display-accent-ink);
+  --accent-soft: var(--display-accent-soft);
+  --accent-hover: var(--display-accent-hover);
   --ok: #8fd6a4;
 
   --pico-background-color: var(--device);
-  --pico-color: #e6eefb;
-  --pico-muted-color: #8fa3bf;
+  --pico-color: var(--device-ink);
+  --pico-muted-color: var(--device-muted);
   --pico-muted-border-color: var(--device-line);
-  --pico-form-element-background-color: #081424;
+  --pico-form-element-background-color: var(--device-field);
   --pico-form-element-border-color: var(--lcd-line);
   --pico-form-element-focus-color: var(--accent);
   --pico-form-element-color: var(--lcd-ink);
@@ -405,6 +538,18 @@ body > .site-foot { padding-block: 3rem; border-top: 1px solid var(--line); }
 .foot-links { display: flex; flex-wrap: wrap; gap: 0.25rem 1.5rem; }
 .foot-links a { color: var(--ink); font-size: 0.92rem; text-decoration: none; }
 .foot-links a:hover { color: var(--accent); text-decoration: underline; }
+
+/* The colours and mode picker: two small selects, shown by theme.js. */
+.theme-picker { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; margin: 0; padding: 0; border: 0; }
+.theme-picker label { display: flex; align-items: center; gap: 0.5rem; margin: 0; color: var(--muted); font-size: 0.85rem; }
+
+.theme-picker select {
+  width: auto;
+  height: auto;
+  margin: 0;
+  padding: 0.25rem 0.6rem;
+  font-size: 0.85rem;
+}
 
 @keyframes pulse {
   0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 60%, transparent); }

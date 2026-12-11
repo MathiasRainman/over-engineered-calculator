@@ -71,8 +71,7 @@ account `calc-collector`, which `deploy/tofu` creates with the Kubernetes
 service account `collector`; run `deploy/tofu` first.
 
 The `services` ConfigMap gives every service `OTEL_EXPORTER_OTLP_ENDPOINT`,
-`OTEL_TRACES_SAMPLER_ARG=0.1` (10 % of new traces; tail sampling is not
-built) and `LOG_TRACE_PROJECT` (from `PROJECT_ID`, so Cloud Logging links log
+`OTEL_TRACES_SAMPLER_ARG=0.1` (10 % of new traces; an error is kept at the same rate, [B-15](../../docs/backlog.md)) and `LOG_TRACE_PROJECT` (from `PROJECT_ID`, so Cloud Logging links log
 lines to traces). Environment variables are read at start: after the first
 apply, restart the services (`kubectl -n calculator rollout restart
 deployment gateway calculate history game config deadletter`).

@@ -13,6 +13,7 @@
 <meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false,"responseHandling":[{"code":"204","swap":false},{"code":"...","swap":true}]}'>
 <meta name="description" content="A calculator with history, written in Go as six services. Exact decimals, scientific functions, an outbox and Pub/Sub, and far more care than a sum needs.">
 <title>{{if eq .Page "game"}}Carry the One · {{else if eq .Page "settings"}}Settings · {{end}}Over-engineered calculator</title>
+<script src="/web/static/theme.js"></script>
 <link rel="stylesheet" href="/web/static/pico.min.css">
 <link rel="stylesheet" href="/web/static/site.css">
 <link rel="stylesheet" href="/web/static/home.css">
@@ -86,6 +87,22 @@
         <li><a href="https://github.com/MathiasRainman/over-engineered-calculator">Source</a></li>
       </ul>
     </nav>
+    <fieldset class="theme-picker" data-theme-picker hidden>
+      <legend class="visually-hidden">Appearance</legend>
+      <label>Colours
+        <select name="palette">
+          <option value="paper">Paper</option>
+          <option value="blueprint">Blueprint</option>
+        </select>
+      </label>
+      <label>Mode
+        <select name="mode">
+          <option value="">System</option>
+          <option value="light">Light</option>
+          <option value="dark">Dark</option>
+        </select>
+      </label>
+    </fieldset>
   </div>
 </footer>
 </body>

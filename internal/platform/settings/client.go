@@ -90,7 +90,7 @@ func Start(ctx context.Context, opts Options, ps *pubsub.Client, logger *slog.Lo
 	if err != nil {
 		return nil, err
 	}
-	client.apply(ctx, snap, sourceStart)
+	client.apply(ctx, snap, sourceStart, nil)
 	return client, nil
 }
 
@@ -148,12 +148,14 @@ func (cli *Client) fetch(ctx context.Context) (*Snapshot, error) {
 
 // apply makes snap current when it is newer than the current one. A refetch
 // is from the source of truth, so one with a lower version (the config
-// schema was restored) is applied too, with a warning.
-func (cli *Client) apply(ctx context.Context, snap *Snapshot, source string) {
+// schema was restored) is applied too, with a warning, but only while asked,
+// the snapshot held when the refetch asked, is still current: an answer
+// never undoes a newer snapshot applied while it was on its way.
+func (cli *Client) apply(ctx context.Context, snap *Snapshot, source string, asked *Snapshot) {
 	cli.mu.Lock()
 	defer cli.mu.Unlock()
 	if cur := cli.cur.Load(); cur != nil && snap.Version() <= cur.Version() {
-		if source != sourceRefetch || snap.Version() == cur.Version() {
+		if source != sourceRefetch || snap.Version() == cur.Version() || cur != asked {
 			return
 		}
 		cli.logger.WarnContext(ctx, "config service holds an older settings version than this replica; applying it",
@@ -230,6 +232,7 @@ func (cli *Client) Background(ctx context.Context) (stop func()) {
 }
 
 func (cli *Client) refetch(ctx context.Context) {
+	asked := cli.cur.Load()
 	snap, err := cli.fetch(ctx)
 	var invalid *invalidError
 	switch {
@@ -239,7 +242,7 @@ func (cli *Client) refetch(ctx context.Context) {
 		// Expected while config is down; the snapshot stays.
 		cli.logger.WarnContext(ctx, "settings refetch failed; keeping the current snapshot", logging.KeyError, err.Error())
 	default:
-		cli.apply(ctx, snap, sourceRefetch)
+		cli.apply(ctx, snap, sourceRefetch, asked)
 	}
 }
 
@@ -269,5 +272,5 @@ func (cli *Client) handle(ctx context.Context, msg *pubsub.Message) {
 		cli.reject(ctx, cc.Version, sourceEvent, err)
 		return
 	}
-	cli.apply(ctx, snap, sourceEvent)
+	cli.apply(ctx, snap, sourceEvent, nil)
 }
