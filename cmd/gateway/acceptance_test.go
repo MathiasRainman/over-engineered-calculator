@@ -16,6 +16,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -24,6 +25,7 @@ import (
 
 	"github.com/MathiasRainman/over-engineered-calculator/api"
 	"github.com/MathiasRainman/over-engineered-calculator/api/calculateapi"
+	"github.com/MathiasRainman/over-engineered-calculator/api/deadletterapi"
 	"github.com/MathiasRainman/over-engineered-calculator/api/gameapi"
 	"github.com/MathiasRainman/over-engineered-calculator/api/historyapi"
 	"github.com/MathiasRainman/over-engineered-calculator/internal/platform/auth"
@@ -43,7 +45,9 @@ type fakes struct {
 	fail       int               // when set, every operation answers this status
 	notReady   bool
 	requestIDs []string
-	bearers    []string // the Authorization headers the services got
+	bearers    []string   // the Authorization headers the services got
+	replays    [][]string // the ids of each bulk replay deadletter got
+	deadletter int        // the calls deadletter got
 }
 
 func (fake *fakes) seen(ctx context.Context) (fail int) {
@@ -231,6 +235,7 @@ func launch(test *testing.T) *env {
 	calc := serve(func(routes *http.ServeMux) { calculateapi.Register(routes, fakeCalculate{fake}, discard) })
 	hist := serve(func(routes *http.ServeMux) { historyapi.Register(routes, fakeHistory{fake}, discard) })
 	game := serve(func(routes *http.ServeMux) { gameapi.Register(routes, fakeGame{}, discard) })
+	deadletter := serve(func(routes *http.ServeMux) { deadletterapi.Register(routes, fakeDeadletter{fake}, discard) })
 
 	logs := &syncBuffer{}
 	pubsubtest.Start(test)
@@ -249,7 +254,7 @@ func launch(test *testing.T) *env {
 	cfg := config{
 		Addr: addr, CalculateURL: calc.URL, HistoryURL: hist.URL, GameURL: game.URL, DatabaseURL: pgtest.NewDatabase(test), Auth: iss.Config(),
 		Session:   web.SessionConfig{ClientID: "calculator-web", ClientSecret: "secret", Key: make([]byte, 32), PublicURL: "http://" + addr},
-		ConfigURL: cfgSrv.URL, PubSubProjectID: pubsubtest.ProjectID, level: level,
+		ConfigURL: cfgSrv.URL, PubSubProjectID: pubsubtest.ProjectID, DeadletterURL: deadletter.URL, level: level,
 	}
 	logger := logging.New(logs, logging.Options{Level: level, Service: "gateway"})
 	go func() { done <- run(ctx, cfg, logger, func(bound net.Addr) { addrc <- bound }) }()
@@ -577,17 +582,17 @@ func TestLoadConfig(test *testing.T) {
 		"CALCULATE_URL": "http://calculate:8080", "HISTORY_URL": "http://history:8080", "GAME_URL": "http://game:8080", "DATABASE_URL": "postgres://db/calc",
 		"OIDC_ISSUER_URL": "http://localhost:8180/realms/calculator", "OIDC_AUDIENCE": "calculator-api", "OIDC_CLIENT_SECRET": "s",
 		"SESSION_KEY": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", "PUBLIC_URL": "http://localhost:8080/",
-		"CONFIG_URL": "http://config:8080", "PUBSUB_PROJECT_ID": "p",
+		"CONFIG_URL": "http://config:8080", "PUBSUB_PROJECT_ID": "p", "DEADLETTER_URL": "http://deadletter:8080",
 	}
 
 	cfg, err := loadConfig(env(urls))
 	if err != nil || cfg.Addr != ":8080" || cfg.LogLevel != slog.LevelInfo || cfg.Environment != "local" || cfg.CalculateURL != urls["CALCULATE_URL"] ||
 		cfg.Session.ClientID != "calculator-web" || cfg.Session.PublicURL != "http://localhost:8080" || len(cfg.Session.Key) != 32 ||
-		cfg.ConfigURL != "http://config:8080" || cfg.PubSubProjectID != "p" {
+		cfg.ConfigURL != "http://config:8080" || cfg.PubSubProjectID != "p" || cfg.DeadletterURL != "http://deadletter:8080" {
 		test.Errorf("defaults: %+v, %v", cfg, err)
 	}
-	_, err = loadConfig(env(map[string]string{"LOG_LEVEL": "loud", "HISTORY_URL": "history:8080", "GAME_URL": "game", "SESSION_KEY": "c2hvcnQ=", "PUBLIC_URL": "localhost", "CONFIG_URL": "config"}))
-	for _, want := range []string{"CALCULATE_URL is required", "HISTORY_URL: must be", "GAME_URL: must be", "LOG_LEVEL", "SESSION_KEY: must be", "PUBLIC_URL: must be", "OIDC_ISSUER_URL is required", "OIDC_CLIENT_SECRET is required", "DATABASE_URL is required", "CONFIG_URL: must be", "PUBSUB_PROJECT_ID is required"} {
+	_, err = loadConfig(env(map[string]string{"LOG_LEVEL": "loud", "HISTORY_URL": "history:8080", "GAME_URL": "game", "SESSION_KEY": "c2hvcnQ=", "PUBLIC_URL": "localhost", "CONFIG_URL": "config", "DEADLETTER_URL": "deadletter"}))
+	for _, want := range []string{"CALCULATE_URL is required", "HISTORY_URL: must be", "GAME_URL: must be", "LOG_LEVEL", "SESSION_KEY: must be", "PUBLIC_URL: must be", "OIDC_ISSUER_URL is required", "OIDC_CLIENT_SECRET is required", "DATABASE_URL is required", "CONFIG_URL: must be", "PUBSUB_PROJECT_ID is required", "DEADLETTER_URL: must be"} {
 		if err == nil || !strings.Contains(err.Error(), want) {
 			test.Errorf("want %q reported, got %v", want, err)
 		}
@@ -678,5 +683,110 @@ func TestGame(test *testing.T) {
 	}
 	if status, _, _ := stack.send("GET", "/web/game", "", "", map[string]string{"Sec-Fetch-Site": "same-origin"}); status != 401 {
 		test.Errorf("anonymous page game: %d", status)
+	}
+}
+
+// fakeDeadletter lists one dead letter and replays any id, checking the
+// role on the forwarded token as deadletter does.
+type fakeDeadletter struct{ fake *fakes }
+
+// operator is the refusal for a caller who is not a deadletter operator, if any.
+func (dl fakeDeadletter) operator(ctx context.Context) (status int, problem api.Problem) {
+	dl.fake.seen(ctx)
+	dl.fake.mu.Lock()
+	dl.fake.deadletter++
+	dl.fake.mu.Unlock()
+	user, ok := auth.UserFrom(ctx)
+	switch {
+	case !ok:
+		return 401, api.NewProblem(ctx, 401, "log in")
+	case !user.HasRole(web.OperatorRole):
+		return 403, api.NewProblem(ctx, 403, "needs the role")
+	}
+	return 0, api.Problem{}
+}
+
+func (dl fakeDeadletter) ListDeadLetters(ctx context.Context, _ deadletterapi.ListDeadLettersRequestObject) (deadletterapi.ListDeadLettersResponseObject, error) {
+	switch status, issue := dl.operator(ctx); status {
+	case 401:
+		return deadletterapi.ListDeadLetters401ApplicationProblemPlusJSONResponse{UnauthorizedApplicationProblemPlusJSONResponse: deadletterapi.UnauthorizedApplicationProblemPlusJSONResponse{Body: issue}}, nil
+	case 403:
+		return deadletterapi.ListDeadLetters403ApplicationProblemPlusJSONResponse{ForbiddenApplicationProblemPlusJSONResponse: deadletterapi.ForbiddenApplicationProblemPlusJSONResponse(issue)}, nil
+	}
+	return deadletterapi.ListDeadLetters200JSONResponse{Items: []deadletterapi.DeadLetter{{
+		Id: "0193a5e0-0000-7000-8000-000000000001", SourceSubscription: "history-calculations", SourceTopic: "calculations",
+		Type: new("calculation.performed"), ReceivedAt: time.Date(2026, 12, 11, 9, 30, 0, 0, time.UTC), Status: deadletterapi.DeadLetterStatusDead,
+	}}}, nil
+}
+
+func (dl fakeDeadletter) ReplayDeadLetters(ctx context.Context, req deadletterapi.ReplayDeadLettersRequestObject) (deadletterapi.ReplayDeadLettersResponseObject, error) {
+	switch status, issue := dl.operator(ctx); status {
+	case 401:
+		return deadletterapi.ReplayDeadLetters401ApplicationProblemPlusJSONResponse{UnauthorizedApplicationProblemPlusJSONResponse: deadletterapi.UnauthorizedApplicationProblemPlusJSONResponse{Body: issue}}, nil
+	case 403:
+		return deadletterapi.ReplayDeadLetters403ApplicationProblemPlusJSONResponse{ForbiddenApplicationProblemPlusJSONResponse: deadletterapi.ForbiddenApplicationProblemPlusJSONResponse(issue)}, nil
+	}
+	dl.fake.mu.Lock()
+	dl.fake.replays = append(dl.fake.replays, req.Body.Ids)
+	dl.fake.mu.Unlock()
+	results := []deadletterapi.ReplayResult{}
+	for _, id := range req.Body.Ids {
+		results = append(results, deadletterapi.ReplayResult{Id: id, Outcome: deadletterapi.ReplayResultOutcomeReplayed})
+	}
+	return deadletterapi.ReplayDeadLetters200JSONResponse{Results: results}, nil
+}
+
+func (fakeDeadletter) ReplayDeadLetter(ctx context.Context, _ deadletterapi.ReplayDeadLetterRequestObject) (deadletterapi.ReplayDeadLetterResponseObject, error) {
+	return deadletterapi.ReplayDeadLetter404ApplicationProblemPlusJSONResponse(api.NewProblem(ctx, 404, "not found")), nil
+}
+
+func (fakeDeadletter) GetHealthz(context.Context, deadletterapi.GetHealthzRequestObject) (deadletterapi.GetHealthzResponseObject, error) {
+	return deadletterapi.GetHealthz200JSONResponse{Status: "ok"}, nil
+}
+
+func (fakeDeadletter) GetReadyz(context.Context, deadletterapi.GetReadyzRequestObject) (deadletterapi.GetReadyzResponseObject, error) {
+	return deadletterapi.GetReadyz200JSONResponse{Status: "ok"}, nil
+}
+
+// The dead-letters page shows to a deadletter operator only, and reaches
+// deadletter with the session's token; without the role it answers 403
+// and deadletter is never asked.
+func TestWebDeadLetters(test *testing.T) {
+	stack := launch(test)
+	stack.token = "" // the page logs in with a session cookie
+	const form = "application/x-www-form-urlencoded"
+	htmx := map[string]string{"HX-Request": "true", "Sec-Fetch-Site": "same-origin"}
+	const id = "0193a5e0-0000-7000-8000-000000000001"
+
+	if status, _, body := stack.send("GET", "/auth/login", "", "", nil); status != 200 || strings.Contains(body, `href="/dead-letters"`) {
+		test.Fatalf("after login without the role: %d, or the navigation links to the dead letters", status)
+	}
+	if status, _, body := stack.send("GET", "/dead-letters", "", "", nil); status != 403 || !strings.Contains(body, "need the role deadletter-operator") {
+		test.Fatalf("GET /dead-letters without the role: %d %s", status, body)
+	}
+	if status, _, _ := stack.send("POST", "/web/dead-letters/replay", form, "scope=selected&id="+id, htmx); status != 403 {
+		test.Fatalf("POST /web/dead-letters/replay without the role: %d", status)
+	}
+	if stack.fake.deadletter != 0 {
+		test.Fatalf("deadletter was called %d times without the role", stack.fake.deadletter)
+	}
+
+	// A fresh session for a user with the role.
+	stack.iss.Roles = []string{web.OperatorRole}
+	jar, _ := cookiejar.New(nil)
+	stack.client = &http.Client{Jar: jar}
+	if status, _, body := stack.send("GET", "/auth/login", "", "", nil); status != 200 || !strings.Contains(body, `<a href="/dead-letters">Dead letters</a>`) {
+		test.Fatalf("after login with the role: %d, no link to the dead letters", status)
+	}
+	// The fake answers 401 without a token and 403 without the role, so a
+	// listing proves the session's token was forwarded.
+	if status, _, body := stack.send("GET", "/dead-letters", "", "", nil); status != 200 || !strings.Contains(body, `<tr data-id="`+id+`"`) || !strings.Contains(body, "history-calculations") {
+		test.Fatalf("GET /dead-letters: %d %s", status, body)
+	}
+	if status, _, body := stack.send("POST", "/web/dead-letters/replay", form, "scope=shown&shown="+id, htmx); status != 200 || !strings.Contains(body, "Replayed 1 of 1.") {
+		test.Fatalf("POST /web/dead-letters/replay: %d %s", status, body)
+	}
+	if len(stack.fake.replays) != 1 || !slices.Equal(stack.fake.replays[0], []string{id}) {
+		test.Errorf("replays %v", stack.fake.replays)
 	}
 }
