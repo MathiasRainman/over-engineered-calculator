@@ -32,6 +32,13 @@ WHERE user_id = $1;
 INSERT INTO game.processed_events (event_id) VALUES ($1)
 ON CONFLICT (event_id) DO NOTHING;
 
+-- name: TouchProcessedEvent :exec
+-- A redelivery starts the id's retention again.
+UPDATE game.processed_events SET processed_at = now() WHERE event_id = $1;
+
+-- name: DeleteProcessedEventsBefore :execrows
+DELETE FROM game.processed_events WHERE processed_at < sqlc.arg(before);
+
 -- name: InsertAchievement :exec
 INSERT INTO game.achievements (user_id, achievement, event_id, earned_at)
 VALUES ($1, $2, $3, $4)
