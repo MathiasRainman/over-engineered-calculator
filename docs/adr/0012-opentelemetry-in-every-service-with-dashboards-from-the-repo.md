@@ -99,3 +99,26 @@ open and says logs already have the shape Cloud Logging reads.
   and the label rules above keep that small. The measured cost is
   [B-16](../backlog.md).
 - Not decided: a service-level objective per route ([B-22](../backlog.md)).
+
+## Addition (proposed, 2026-12-11): alert rules as Cloud Monitoring alert policies
+
+- **Why.** The decision above says OpenTofu applies the alert rules, but not
+  how, nor who is told when one fires.
+- **What changes.** `deploy/tofu/alerts.tf` reads the rule files at plan
+  time and makes one Cloud Monitoring alert policy per alerting rule, with a
+  PromQL condition holding the rule's `expr`, `for` and labels. The rule
+  files stay the only copy. The metrics already reach Cloud Monitoring
+  through the collector's Managed Prometheus exporter, and the restart rule
+  reads a series GKE writes there, so a policy evaluates them with nothing
+  added to the cluster.
+- **Who is told.** An e-mail channel exists only when `alert_email` is given
+  at apply time; the variable has no value in the repo. Without it the
+  policies open incidents in the Console and notify nobody.
+- **Limits.** A rule must be an alerting rule with a `for` of one unit and
+  `severity` `page` (policy severity critical) or `ticket` (warning); the
+  plan stops otherwise. Only `{{ $labels.x }}` in a summary is translated.
+- **Alternative.** Managed Prometheus's rule evaluator with `Rules`
+  resources in `deploy/k8s`: the files would apply almost unchanged, but it
+  needs managed collection's evaluator and an Alertmanager with its own
+  receiver configuration in the cluster, for metrics the collector does not
+  scrape that way.

@@ -32,10 +32,13 @@ also seen working there.
 
 ### Observability and cloud
 
-- **B-12 Alert rules applied by OpenTofu.** The files in
-  `deploy/observability/alerts/` are checked by `tools/obscheck` and evaluated
-  nowhere. Needs a Cloud Monitoring alert policy in `deploy/tofu` for each
-  rule, and the same rules kept as the single source.
+- **B-12 Alert rules applied by OpenTofu.** Written, applied by the owner
+  with `tofu apply`: `deploy/tofu/alerts.tf` makes one Cloud Monitoring alert
+  policy per rule, read from the rule files, which stay the single source
+  (ADR 0012, addition of 2026-12-11). Done once the owner, in `deploy/tofu`,
+  has run `tofu init -backend-config="bucket=oec-mathias-test-tofu-state"`,
+  `tofu plan -out=plan` (with `TF_VAR_alert_email` set to be notified) and
+  `tofu apply plan`, and the five policies show in Monitoring, Alerting.
 - **B-15 Tail sampling in the cloud collector.** A trace with an error is
   always kept. Needs the SDK ratio at 1, a `tail_sampling` processor in
   `deploy/k8s/collector.yaml` (the collector holds spans in memory until a
@@ -53,8 +56,13 @@ also seen working there.
   [ADR 0012](adr/0012-opentelemetry-in-every-service-with-dashboards-from-the-repo.md).
 - **B-22 A target per route for latency and errors.** Left open in ADR 0012.
   **Needs a decision.**
-- **B-27 Old images and revisions are pruned.** A cleanup policy on the
-  Artifact Registry repository in `deploy/tofu/registry.tf`.
+- **B-27 Old images and revisions are pruned.** Written, applied by the owner
+  with `tofu apply` (the same plan and apply as B-12): cleanup policies in
+  `deploy/tofu/registry.tf` delete images older than 30 days and keep the
+  last ten builds and the `demo` tag. Done once applied and, a day later,
+  `gcloud artifacts docker images list` shows no image older than that
+  besides those. Revisions need nothing: a Deployment keeps ten old
+  ReplicaSets, the Kubernetes default.
 
 ### Features
 

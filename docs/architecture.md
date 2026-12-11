@@ -508,8 +508,12 @@ resources and `deploy/k8s` holds the manifests.
   calculation. It signs in through Workload Identity Federation, so no key file
   exists. Infrastructure changes are applied by hand with OpenTofu.
 - The alert rule files in `deploy/observability/alerts/` are checked by
-  `tools/obscheck` and are not applied in the cloud
-  ([B-12](backlog.md)).
+  `tools/obscheck`, and `deploy/tofu/alerts.tf` makes one Cloud Monitoring
+  alert policy of each, with an e-mail channel only when the owner gives an
+  address at apply time. Written, not yet applied ([B-12](backlog.md)).
+- The registry deletes images after 30 days and keeps the last ten builds and
+  the `demo` tag, what a rollback by an earlier deploy run needs. Written, not
+  yet applied ([B-27](backlog.md)).
 
 ## Confidential data
 

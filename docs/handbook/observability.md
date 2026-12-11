@@ -52,9 +52,19 @@ it within a few seconds, and edits in the Grafana UI are not kept.
 
 ## Alert rules
 
-`deploy/observability/alerts/` holds Prometheus rule files. Locally nothing
-evaluates them, and `tools/obscheck` checks them. The cloud applies none of
-them ([B-12](../backlog.md)).
+`deploy/observability/alerts/` holds Prometheus rule files, the only copy of
+the rules. Locally nothing evaluates them, and `tools/obscheck` checks them.
+In the cloud, `deploy/tofu/alerts.tf` turns each alerting rule into a Cloud
+Monitoring alert policy with the same PromQL, `for` and labels; see
+[`deploy/tofu/README.md`](../../deploy/tofu/README.md#alert-policies) for
+the mapping and the optional e-mail channel. A changed rule reaches the cloud
+with the next `tofu apply`. Until the owner runs that apply, no policy exists
+([B-12](../backlog.md)).
+
+Write a rule so that an alert policy can hold it: an alerting rule (no
+recording rules), a `for` of one number and one unit, and `severity` `page`
+or `ticket`. The plan stops otherwise. In `summary`, only `{{ $labels.x }}`
+is translated; other template functions appear as written.
 
 | Alert | Fires when |
 | --- | --- |
@@ -203,8 +213,10 @@ from the local stack.
 
 Sampling is a head ratio: an error is kept with the probability of any trace,
 10 %. Keeping every trace with an error needs a tail sampler ([B-15](../backlog.md)).
-The alert rule files are not applied in the cloud ([B-12](../backlog.md)), and
-the cost has not been measured ([B-16](../backlog.md)).
+The alert rules become Cloud Monitoring alert policies through OpenTofu,
+not through Managed Prometheus's rule evaluator: the metrics already reach
+Cloud Monitoring, so a policy reads them with nothing more in the cluster
+([B-12](../backlog.md) until applied), and the cost has not been measured ([B-16](../backlog.md)).
 
 ## In tests
 
