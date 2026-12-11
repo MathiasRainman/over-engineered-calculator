@@ -87,20 +87,21 @@ func TestGameJSMatchesRules(test *testing.T) {
 		if match[1] != up.ID || !sameNumber(test, match[2], up.Cost) {
 			test.Errorf("upgrade %d: game.js %s cost %s, rules.go %s cost %+v", idx, match[1], match[2], up.ID, up.Cost)
 		}
-		threshold, err := strconv.ParseInt(match[4], 10, 64)
+		parsed, err := strconv.ParseInt(match[4], 10, 32)
 		if err != nil {
 			test.Fatal(err)
 		}
+		threshold := int32(parsed)
 		// at builds a player with only the counter game.js reads set to count.
-		at := func(count int64) *Player {
+		at := func(count int32) *Player {
 			player := &Player{Owned: map[string]int32{}}
 			switch field := match[3]; {
 			case field == "presses":
-				player.Presses = count
+				player.Presses = int64(count)
 			case field == "calcs":
-				player.Calculations = count
+				player.Calculations = int64(count)
 			case strings.HasPrefix(field, "owned."):
-				player.Owned[strings.TrimPrefix(field, "owned.")] = int32(count)
+				player.Owned[strings.TrimPrefix(field, "owned.")] = count
 			default:
 				test.Fatalf("upgrade %s: game.js reads s.%s, unknown here", match[1], field)
 			}
