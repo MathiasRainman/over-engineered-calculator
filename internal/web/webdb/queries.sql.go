@@ -38,6 +38,15 @@ func (q *Queries) DeleteSession(ctx context.Context, idHash []byte) (GatewaySess
 	return i, err
 }
 
+const deleteUserSessions = `-- name: DeleteUserSessions :exec
+DELETE FROM gateway.sessions WHERE user_id = $1
+`
+
+func (q *Queries) DeleteUserSessions(ctx context.Context, userID string) error {
+	_, err := q.db.Exec(ctx, deleteUserSessions, userID)
+	return err
+}
+
 const getSession = `-- name: GetSession :one
 SELECT id_hash, user_id, username, tokens, access_expires_at, expires_at FROM gateway.sessions WHERE id_hash = $1 AND expires_at > now()
 `

@@ -316,3 +316,27 @@ func TestSweepDeletesExpired(test *testing.T) {
 		test.Fatalf("left %d logins and %d sessions", logins, sessions)
 	}
 }
+
+// DeleteUserSessions ends every session of the user and no one else's.
+func TestDeleteUserSessions(test *testing.T) {
+	harness := newSessions(test)
+	first, second := harness.login(), harness.login()
+	if _, err := harness.pool.Exec(context.Background(), `
+		INSERT INTO gateway.sessions (id_hash, user_id, username, tokens, access_expires_at, expires_at)
+		VALUES ('\x01', 'user-2', 'other', '\x02', now() + interval '1 hour', now() + interval '1 hour')`); err != nil {
+		test.Fatal(err)
+	}
+	for range 2 {
+		if err := harness.sess.DeleteUserSessions(context.Background(), "user-1"); err != nil {
+			test.Fatal(err)
+		}
+	}
+	for _, sessCookie := range []*http.Cookie{first, second} {
+		if _, user := harness.user(sessCookie); user != nil {
+			test.Errorf("a session of user-1 is left: %+v", user)
+		}
+	}
+	if harness.rows() != 1 {
+		test.Errorf("%d sessions left, want user-2's", harness.rows())
+	}
+}

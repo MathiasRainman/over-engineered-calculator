@@ -276,6 +276,11 @@ func (sess *Sessions) logout(res http.ResponseWriter, req *http.Request) {
 	http.Redirect(res, req, "/", http.StatusSeeOther)
 }
 
+// DeleteUserSessions ends every web session of userID, on any browser.
+func (sess *Sessions) DeleteUserSessions(ctx context.Context, userID string) error {
+	return sess.queries.DeleteUserSessions(ctx, userID)
+}
+
 func (sess *Sessions) cookie(name, value, path string, maxAge int) *http.Cookie {
 	return &http.Cookie{ //nolint:gosec // Secure only over https, so the local http demo can log in
 		Name: name, Value: value, Path: path, MaxAge: maxAge, HttpOnly: true,

@@ -1,4 +1,4 @@
-// Package web serves the calculator, game, settings and dead-letters pages and the fragments htmx swaps into them.
+// Package web serves the calculator, game, settings, dead-letters and remove-my-data pages and the fragments htmx swaps into them.
 package web
 
 //go:generate go tool -modfile=../../tools/go.mod sqlc generate
@@ -91,6 +91,7 @@ type Handler struct {
 	game        Game
 	settings    Settings    // nil until WithSettings
 	deadLetters DeadLetters // nil until WithDeadLetters
+	remover     Remover     // nil until WithRemover
 	runtime     Runtime     // nil until WithRuntime: the catalogue's defaults
 	sessions    *Sessions
 	session     func(http.Handler) http.Handler // puts the session's user in the context
@@ -122,6 +123,7 @@ func (handler *Handler) Register(mux *http.ServeMux) {
 	handler.registerGame(route)
 	handler.registerSettings(route)
 	handler.registerDeadLetters(route)
+	handler.registerRemoval(route)
 }
 
 func secure(next http.Handler) http.Handler {

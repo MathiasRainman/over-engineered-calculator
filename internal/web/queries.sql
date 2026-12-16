@@ -24,3 +24,6 @@ UPDATE gateway.sessions SET tokens = $2, access_expires_at = $3, expires_at = $4
 
 -- name: DeleteSession :one
 DELETE FROM gateway.sessions WHERE id_hash = $1 RETURNING *;
+
+-- name: DeleteUserSessions :exec
+DELETE FROM gateway.sessions WHERE user_id = $1;
