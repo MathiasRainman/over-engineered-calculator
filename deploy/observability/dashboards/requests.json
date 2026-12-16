@@ -355,6 +355,190 @@
           "sort": "desc"
         }
       }
+    },
+    {
+      "id": 7,
+      "type": "stat",
+      "title": "Requests without a 5xx by route group, 28 days",
+      "description": "At the gateway, per route group of ADR 0012 (proposed 2026-12-16). Targets: pages 99.9 %, login 99 %, the rest 99.5 %. A 4xx counts as good.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 24,
+        "w": 12,
+        "h": 6
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "1 - (sum(increase(http_server_request_duration_seconds_count{service_name=\"gateway\", http_route=~\"POST /v1/calculations|POST /web/calculate\", http_response_status_code=~\"5..\"}[28d])) or vector(0)) / sum(increase(http_server_request_duration_seconds_count{service_name=\"gateway\", http_route=~\"POST /v1/calculations|POST /web/calculate\"}[28d]))",
+          "legendFormat": "calculate",
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "1 - (sum(increase(http_server_request_duration_seconds_count{service_name=\"gateway\", http_route=~\"GET /v1/calculations|DELETE /v1/calculations|GET /v1/calculations/{id}|GET /web/history|GET /web/history/{id}|POST /web/history/clear\", http_response_status_code=~\"5..\"}[28d])) or vector(0)) / sum(increase(http_server_request_duration_seconds_count{service_name=\"gateway\", http_route=~\"GET /v1/calculations|DELETE /v1/calculations|GET /v1/calculations/{id}|GET /web/history|GET /web/history/{id}|POST /web/history/clear\"}[28d]))",
+          "legendFormat": "history",
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "1 - (sum(increase(http_server_request_duration_seconds_count{service_name=\"gateway\", http_route=~\"GET /v1/game|POST /v1/game/presses|POST /v1/game/purchases|POST /v1/game/refactor|GET /v1/game/leaderboard|GET /web/game|POST /web/game/presses|POST /web/game/purchases|POST /web/game/refactor|GET /web/game/leaderboard\", http_response_status_code=~\"5..\"}[28d])) or vector(0)) / sum(increase(http_server_request_duration_seconds_count{service_name=\"gateway\", http_route=~\"GET /v1/game|POST /v1/game/presses|POST /v1/game/purchases|POST /v1/game/refactor|GET /v1/game/leaderboard|GET /web/game|POST /web/game/presses|POST /web/game/purchases|POST /web/game/refactor|GET /web/game/leaderboard\"}[28d]))",
+          "legendFormat": "game",
+          "refId": "C"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "1 - (sum(increase(http_server_request_duration_seconds_count{service_name=\"gateway\", http_route=~\"GET /[{][$][}]|GET /game|GET /web/static/{file}|GET /docs/|GET /openapi.yaml\", http_response_status_code=~\"5..\"}[28d])) or vector(0)) / sum(increase(http_server_request_duration_seconds_count{service_name=\"gateway\", http_route=~\"GET /[{][$][}]|GET /game|GET /web/static/{file}|GET /docs/|GET /openapi.yaml\"}[28d]))",
+          "legendFormat": "pages",
+          "refId": "D"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "1 - (sum(increase(http_server_request_duration_seconds_count{service_name=\"gateway\", http_route=~\"GET /settings|POST /web/settings\", http_response_status_code=~\"5..\"}[28d])) or vector(0)) / sum(increase(http_server_request_duration_seconds_count{service_name=\"gateway\", http_route=~\"GET /settings|POST /web/settings\"}[28d]))",
+          "legendFormat": "settings",
+          "refId": "E"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "1 - (sum(increase(http_server_request_duration_seconds_count{service_name=\"gateway\", http_route=~\"GET /auth/login|GET /auth/callback|POST /auth/logout\", http_response_status_code=~\"5..\"}[28d])) or vector(0)) / sum(increase(http_server_request_duration_seconds_count{service_name=\"gateway\", http_route=~\"GET /auth/login|GET /auth/callback|POST /auth/logout\"}[28d]))",
+          "legendFormat": "login",
+          "refId": "F"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "decimals": 2
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "textMode": "value_and_name",
+        "orientation": "vertical"
+      }
+    },
+    {
+      "id": 8,
+      "type": "stat",
+      "title": "Requests under the latency target by route group, 28 days",
+      "description": "At the gateway, the share faster than each group's bucket boundary. Targets: 99 % under 0.1 s for pages, 1 s for login, 0.25 s for the rest.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 24,
+        "w": 12,
+        "h": 6
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(increase(http_server_request_duration_seconds_bucket{service_name=\"gateway\", http_route=~\"POST /v1/calculations|POST /web/calculate\", le=\"0.25\"}[28d])) / sum(increase(http_server_request_duration_seconds_count{service_name=\"gateway\", http_route=~\"POST /v1/calculations|POST /web/calculate\"}[28d]))",
+          "legendFormat": "calculate < 0.25 s",
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(increase(http_server_request_duration_seconds_bucket{service_name=\"gateway\", http_route=~\"GET /v1/calculations|DELETE /v1/calculations|GET /v1/calculations/{id}|GET /web/history|GET /web/history/{id}|POST /web/history/clear\", le=\"0.25\"}[28d])) / sum(increase(http_server_request_duration_seconds_count{service_name=\"gateway\", http_route=~\"GET /v1/calculations|DELETE /v1/calculations|GET /v1/calculations/{id}|GET /web/history|GET /web/history/{id}|POST /web/history/clear\"}[28d]))",
+          "legendFormat": "history < 0.25 s",
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(increase(http_server_request_duration_seconds_bucket{service_name=\"gateway\", http_route=~\"GET /v1/game|POST /v1/game/presses|POST /v1/game/purchases|POST /v1/game/refactor|GET /v1/game/leaderboard|GET /web/game|POST /web/game/presses|POST /web/game/purchases|POST /web/game/refactor|GET /web/game/leaderboard\", le=\"0.25\"}[28d])) / sum(increase(http_server_request_duration_seconds_count{service_name=\"gateway\", http_route=~\"GET /v1/game|POST /v1/game/presses|POST /v1/game/purchases|POST /v1/game/refactor|GET /v1/game/leaderboard|GET /web/game|POST /web/game/presses|POST /web/game/purchases|POST /web/game/refactor|GET /web/game/leaderboard\"}[28d]))",
+          "legendFormat": "game < 0.25 s",
+          "refId": "C"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(increase(http_server_request_duration_seconds_bucket{service_name=\"gateway\", http_route=~\"GET /[{][$][}]|GET /game|GET /web/static/{file}|GET /docs/|GET /openapi.yaml\", le=\"0.1\"}[28d])) / sum(increase(http_server_request_duration_seconds_count{service_name=\"gateway\", http_route=~\"GET /[{][$][}]|GET /game|GET /web/static/{file}|GET /docs/|GET /openapi.yaml\"}[28d]))",
+          "legendFormat": "pages < 0.1 s",
+          "refId": "D"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(increase(http_server_request_duration_seconds_bucket{service_name=\"gateway\", http_route=~\"GET /settings|POST /web/settings\", le=\"0.25\"}[28d])) / sum(increase(http_server_request_duration_seconds_count{service_name=\"gateway\", http_route=~\"GET /settings|POST /web/settings\"}[28d]))",
+          "legendFormat": "settings < 0.25 s",
+          "refId": "E"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(increase(http_server_request_duration_seconds_bucket{service_name=\"gateway\", http_route=~\"GET /auth/login|GET /auth/callback|POST /auth/logout\", le=\"1\"}[28d])) / sum(increase(http_server_request_duration_seconds_count{service_name=\"gateway\", http_route=~\"GET /auth/login|GET /auth/callback|POST /auth/logout\"}[28d]))",
+          "legendFormat": "login < 1 s",
+          "refId": "F"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "decimals": 2
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "textMode": "value_and_name",
+        "orientation": "vertical"
+      }
     }
   ]
 }
