@@ -51,8 +51,12 @@ also seen working there.
   retried.** The Managed Prometheus exporter cannot; this means sending OTLP
   to Google with the collector's own retry and queue, and an addition to
   [ADR 0012](adr/0012-opentelemetry-in-every-service-with-dashboards-from-the-repo.md).
-- **B-22 A target per route for latency and errors.** Left open in ADR 0012.
-  **Needs a decision.**
+- **B-22 A target per route for latency and errors.** Proposed in
+  [ADR 0012](adr/0012-opentelemetry-in-every-service-with-dashboards-from-the-repo.md#addition-proposed-2026-12-16-a-target-per-route-group)
+  (addition of 2026-12-16): six route groups measured at the gateway over 28
+  days, with burn-rate alerts in
+  `deploy/observability/alerts/route-targets.yaml`. The owner accepts the
+  groups and numbers, or changes them. **Needs a decision.**
 - **B-27 Old images and revisions are pruned.** A cleanup policy on the
   Artifact Registry repository in `deploy/tofu/registry.tf`.
 

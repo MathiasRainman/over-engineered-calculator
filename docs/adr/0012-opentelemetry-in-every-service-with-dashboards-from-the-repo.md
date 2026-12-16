@@ -99,3 +99,87 @@ open and says logs already have the shape Cloud Logging reads.
   and the label rules above keep that small. The measured cost is
   [B-16](../backlog.md).
 - Not decided: a service-level objective per route ([B-22](../backlog.md)).
+
+## Addition (proposed, 2026-12-16): a target per route group
+
+Status of this section: Proposed. The rest of this record is accepted; this
+part is not decided until a person accepts it. The groups and numbers below
+are a proposal, made from the code and ten days of the hosted copy's
+metrics.
+
+- **Why.** The decision above leaves a target per route open
+  ([B-22](../backlog.md)). `ServerErrorShareHigh` fires on 5 % of 5xx in
+  five minutes for a whole service, however few the requests, and nothing
+  watches latency.
+- **Where it is measured.** At the gateway, the only service a user reaches:
+  `http_server_request_duration_seconds` with `service_name="gateway"`, by
+  `http_route`, which is the route pattern the gateway's mux matched. Each
+  target holds over a rolling 28 days. A failure inside `calculate` or
+  `history` reaches the user as the gateway's answer, so it is counted there
+  once.
+- **What counts.** A request is good unless the answer is a 5xx; a 4xx is the
+  caller's and counts as good, as in the logging rule. A request is fast when
+  it is at or under the group's bucket boundary (`le`), which is one of the
+  histogram's default boundaries, so the share is read exactly from the
+  buckets, not estimated. Every request of a group counts for latency,
+  failed ones too.
+- **Groups.** By what the user is doing, from the routes in `api/openapi.yaml`
+  and `internal/web`. The health probes and the fallback pattern `/` (404 and
+  405 for paths no route has) have no target.
+
+  | Group | Routes | No 5xx | Fast |
+  | --- | --- | --- | --- |
+  | calculate | `POST /v1/calculations`, `POST /web/calculate` | 99.5 % | 99 % under 0.25 s |
+  | history | `GET /v1/calculations`, `GET /v1/calculations/{id}`, `DELETE /v1/calculations`, `GET /web/history`, `GET /web/history/{id}`, `POST /web/history/clear` | 99.5 % | 99 % under 0.25 s |
+  | game | `GET /v1/game`, `POST /v1/game/presses`, `POST /v1/game/purchases`, `POST /v1/game/refactor`, `GET /v1/game/leaderboard` and the same five under `/web/game` | 99.5 % | 99 % under 0.25 s |
+  | settings | `GET /settings`, `POST /web/settings` | 99.5 % | 99 % under 0.25 s |
+  | pages | `GET /{$}`, `GET /game`, `GET /web/static/{file}`, `GET /docs/`, `GET /openapi.yaml` | 99.9 % | 99 % under 0.1 s |
+  | login | `GET /auth/login`, `GET /auth/callback`, `POST /auth/logout` | 99 % | 99 % under 1 s |
+
+- **What the hosted copy does today.** Managed Prometheus holds data from
+  2026-12-06, ten days, read on 2026-12-16:
+
+  | Group | Requests | 5xx | Under its boundary |
+  | --- | --- | --- | --- |
+  | calculate | 1955 | 1 | 100 % (99.5 % under 0.1 s) |
+  | history | 11 | 0 | 100 % |
+  | game | 4567 | 0 | 100 % (99.3 % under 0.1 s) |
+  | settings | 2 | 0 | 100 % |
+  | pages | 3133 | 0 | 99.97 % |
+  | login | 19 | 0 | 100 % (5 callbacks, 0.05 to 0.5 s) |
+
+  These are thin. Almost all calculate requests came in one burst on
+  2026-12-11 and almost all game requests on 2026-12-10; history, settings
+  and login have too few to show anything. The numbers say the targets are
+  not already broken; they do not show that the targets are right.
+- **Why these numbers.** Groups that call a service behind the gateway get
+  0.25 s: today they are under 0.1 s about 99.3 to 99.5 % of the time and
+  all under 0.25 s; at 0.1 s the target would have almost no room. Pages are
+  answered by the gateway alone (the home page's history read shows its
+  failure in the page, not as a 5xx), so they get 0.1 s and 99.9 %. Login
+  waits on the login server's token endpoint, one more service that can be
+  slow or down, so it gets 1 s and 99 %. At an even load, 99.5 % allows
+  about three hours of full failure in 28 days.
+- **Alerts.** `deploy/observability/alerts/route-targets.yaml` holds four
+  rules per group, two per target, with multi-window burn rates: the budget
+  burning 14.4 times the allowed rate over both 1 h and 5 min pages, and 6
+  times over both 6 h and 30 min opens a ticket. Each rule also needs 100
+  requests in its long window, so one failure in a quiet hour cannot page.
+  For pages, with the smallest budget, one failure among fewer than 167
+  requests in six hours can still open a ticket.
+  At today's traffic that keeps the rules silent most of the time: in the ten
+  days only calculate (3 hours), game (6) and pages (5) had an hour with 100
+  requests. `ServerErrorShareHigh` stays as the alert for a service that
+  fails outright.
+- **The buckets stay.** The default boundaries give sensible targets here. A
+  target between two boundaries, such as 0.3 s, needs the buckets changed
+  first.
+- **Dashboard.** Calculator: requests shows each group's share without a 5xx
+  and its share under the boundary, over 28 days.
+- **Alternatives.** A target per route: most routes have a handful of
+  requests a day. A target per service, at each service: misses the
+  gateway's own failures and the time the user waits. A quantile from
+  `histogram_quantile`: an estimate between boundaries, not an exact share.
+  Recording rules for the ratios: shorter rules, but they would need a rule
+  evaluator, and an alert policy in Cloud Monitoring holds only an alerting
+  rule.

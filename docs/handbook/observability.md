@@ -40,7 +40,7 @@ the stack. Open <http://127.0.0.1:3000/dashboards> and pick one.
 
 | Dashboard (uid) | Panels |
 | --- | --- |
-| Calculator: requests (`calculator-requests`) | Request rate and 5xx share by service and by route; duration p50 and p95 by route. Variables: service, route. |
+| Calculator: requests (`calculator-requests`) | Request rate and 5xx share by service and by route; duration p50 and p95 by route; per route group, the share without a 5xx and the share under its latency boundary over 28 days. Variables: service, route (the route group panels ignore them). |
 | Calculator: events (`calculator-events`) | Outbox rows and oldest row age; consumer outcomes, redeliveries and delivery attempts by subscription; settings version per replica; wasm call duration by operation. |
 
 They read the data source with uid `prometheus`. Panels with no data are
@@ -63,6 +63,8 @@ them ([B-12](../backlog.md)).
 | `ConsumerMessagesFailed` | a subscription has a `failed` outcome in the last 5 minutes |
 | `MessageReachedLastDeliveryAttempt` | a message was handled on delivery attempt 5, the last before the dead-letter topic (ADR 0011) |
 | `ContainerRestartsInALoop` | a container in the `calculator` namespace restarted three times or more in 15 minutes |
+| `<Group>ErrorBudgetFastBurn`, `<Group>LatencyBudgetFastBurn` | a route group's 28-day budget burns 14.4 times the allowed rate over both 1 h and 5 min, with 100 requests in the hour (page) |
+| `<Group>ErrorBudgetSlowBurn`, `<Group>LatencyBudgetSlowBurn` | the same at 6 times over both 6 h and 30 min, with 100 requests in the six hours (ticket) |
 
 `OutboxOldestRowTooOld` reads a gauge that the relay sets at each poll; if
 the relay itself stops, the series goes stale after 5 minutes and the alert
@@ -78,6 +80,33 @@ which GKE reports and the services do not. One or two restarts are a
 dependency that came up late (ADR 0007); on 2026-12-10 a wrong setting made
 Keycloak restart six times in 15 minutes, which this rule would have paged
 for, while the services that restarted twice beside it would not.
+
+## Targets per route group
+
+Proposed in
+[ADR 0012](../adr/0012-opentelemetry-in-every-service-with-dashboards-from-the-repo.md#addition-proposed-2026-12-16-a-target-per-route-group)
+([B-22](../backlog.md)). Each target is measured at the
+gateway (`service_name="gateway"`) over 28 days. A request is good unless
+the answer is a 5xx; a 4xx counts as good. A request is fast when it is in
+the bucket `le` of the group's boundary, so the share is exact. The health
+probes and the fallback pattern `/` have no target.
+
+| Group (`<Group>` in the alert names) | Routes | No 5xx | Fast |
+| --- | --- | --- | --- |
+| `Calculate` | `POST /v1/calculations`, `POST /web/calculate` | 99.5 % | 99 % under 0.25 s |
+| `History` | `GET /v1/calculations`, `DELETE /v1/calculations`, `GET /v1/calculations/{id}`, `GET /web/history`, `GET /web/history/{id}`, `POST /web/history/clear` | 99.5 % | 99 % under 0.25 s |
+| `Game` | `GET /v1/game`, `POST /v1/game/presses`, `POST /v1/game/purchases`, `POST /v1/game/refactor`, `GET /v1/game/leaderboard`, and the same five under `/web/game` | 99.5 % | 99 % under 0.25 s |
+| `Settings` | `GET /settings`, `POST /web/settings` | 99.5 % | 99 % under 0.25 s |
+| `Pages` | `GET /{$}`, `GET /game`, `GET /web/static/{file}`, `GET /docs/`, `GET /openapi.yaml` | 99.9 % | 99 % under 0.1 s |
+| `Login` | `GET /auth/login`, `GET /auth/callback`, `POST /auth/logout` | 99 % | 99 % under 1 s |
+
+The rules are in `deploy/observability/alerts/route-targets.yaml`, four per
+group. A rule needs 100 requests in its long window, so a single failure in
+a quiet hour does not page; at the hosted copy's traffic most hours have
+fewer, and the rules stay silent. `ServerErrorShareHigh` still fires for a
+service that fails outright. A route added to the gateway belongs in a
+group: add it to the group's `http_route` pattern in the rule file and the
+dashboard.
 
 ## The gate
 
