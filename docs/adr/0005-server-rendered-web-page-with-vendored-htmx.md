@@ -33,3 +33,22 @@ tooling, and a page is open to requests other sites make for it.
 - Logged-out game progress lives in one browser and is lost with its storage.
 - Login keeps a session in the gateway (ADR 0007); the cross-site guard and
   the CSP stay as they are, so logout leaves for the issuer through `HX-Redirect`.
+
+## Addition (proposed, 2026-12-16): the page's JavaScript is tested with Node
+
+Status: Proposed.
+
+- **Why.** The page's own scripts had no tests. Presses in the logged-in game
+  are batched and sent with a keepalive request when the page is closed or
+  hidden; nothing showed that they arrive.
+- **What changes.** `internal/web/jstest/` holds tests run by Node's built-in
+  runner (`node --test`, `node:assert`). Each loads a script from `static/`
+  unchanged into a `node:vm` context with a small hand-written stand-in for
+  the browser. No `package.json`, no packages, no jsdom, no bundler.
+- **Not changed.** Node is a test tool only: nothing of it is built, served
+  or put in an image, and the page still loads no library beyond htmx and
+  Pico. The tests sit outside the embedded `static/` directory.
+- **Consequences.** "Only the Go toolchain is needed" above no longer holds
+  for the gate: it needs Node, and CI pins Node 26 with `actions/setup-node`.
+  The stand-in fakes only what the tested scripts use, so it can miss a
+  browser behaviour; it is not a browser.

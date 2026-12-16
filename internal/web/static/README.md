@@ -3,7 +3,9 @@
 `htmx.min.js` and `pico.min.css` are copied unchanged from their upstream
 releases; they are not built here and must not be edited. To update one,
 download the new file, check its sha256, and change its lines below in the
-same change. Everything else in this directory is the site's own code.
+same change. Everything else in this directory is the site's own code;
+its tests are in [`../jstest/`](../jstest/) (`node --test`), outside this
+embedded directory.
 
 | | |
 | --- | --- |

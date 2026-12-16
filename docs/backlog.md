@@ -27,8 +27,6 @@ also seen working there.
   system for a free port, closes it and listens again later, so another process
   can take it first ("address already in use" was seen once in CI). The test
   keeps its listener, or the server takes an already open one.
-- **B-26 A test harness for the page's JavaScript.** It starts with presses
-  that must survive closing the page.
 
 ### Observability and cloud
 
@@ -99,3 +97,6 @@ also seen working there.
   off and the rest go on (ADR 0003).
 - B-13 The game state carries `rate_now` and `presence`, and the page shows
   the rate that applies.
+- B-26 A test harness for the page's JavaScript under `node --test`
+  (`internal/web/jstest`); presses survive closing or hiding the page
+  (ADR 0005).
