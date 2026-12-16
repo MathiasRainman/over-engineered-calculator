@@ -156,6 +156,7 @@ expect POST /v1/calculations '{"expression":"1 + 1"}' -- 201 '.result == "2"'
 expect POST /v1/calculations '{"expression":"7"}' -- 201 '.result == "7" and has("steps") == false'
 expect GET /v1/calculations -- 401 '.status == 401'
 expect DELETE /v1/calculations -- 401 '.status == 401'
+expect DELETE /v1/me/data -- 401 '.status == 401'
 TOKEN=not-a-token
 expect GET /v1/calculations -- 401 '.status == 401'
 TOKEN=$("$(dirname "$0")/token.sh") || fail "scripts/token.sh: no token for the demo user"
