@@ -151,8 +151,9 @@ only, in review.
   status.
 - The outbox gauges are read at each relay poll, every 500 ms.
 - `outcome` is `recorded` or `credited`, `duplicate`, `cleared` (`history` only:
-  the event is for a calculation the user has since cleared), `rejected` or
-  `failed`;
+  the event is for a calculation the user has since cleared), `removed`
+  (`game` only: the event is for a calculation made before the user removed
+  their data), `rejected` or `failed`;
   for `deadletter` it is `stored`, `duplicate` or `failed`.
 - The delivery attempt is recorded only where the subscription has a
   dead-letter policy, so Pub/Sub counts.

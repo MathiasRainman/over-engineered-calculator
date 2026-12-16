@@ -64,9 +64,6 @@ also seen working there.
   setting kind and `Snapshot.Bool` arrive in the same change; see the
   proposal in [ADR 0010](adr/0010-a-config-service-and-one-way-for-settings-to-reach-services.md#addition-proposed-2026-12-03-feature-switches).
   **Needs a decision**: which feature.
-- **B-28 Removing everything about one user on request.** Today clearing the
-  history removes the entries; the player's game and the dead letters stay
-  until retention removes them.
 
 ### Design records and larger ideas
 
@@ -98,3 +95,5 @@ also seen working there.
 - B-18 Dead letters on the web page for `deadletter-operator`, and bulk replay
   (`POST /v1/dead-letters/replay`, one transaction per message); the ADR 0011
   addition is proposed.
+- B-28 Removing everything about one user: `DELETE /v1/me/data` and "Remove
+  my data" on the page; the ADR 0003 addition is proposed.

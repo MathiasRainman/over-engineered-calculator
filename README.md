@@ -48,6 +48,7 @@ in the open and are for this local demo only.
 | `/game` | An idle game. Logged out it runs in the browser; logged in, the `game` service keeps it and real calculations pay into it. |
 | `/settings` | Runtime settings (calculator limits, the game's decimal places and timings, the log level). Only for `demo`. |
 | `/dead-letters` | Messages that history or game gave up on, without their bodies; replay the selected ones or all shown. Only for `demo`. |
+| `/remove-my-data` | Remove your history, game and dead letters and log out everywhere, after a confirmation. Linked from the footer when logged in. |
 | `127.0.0.1:8082/v1/dead-letters` | Messages that history or game gave up on, with `POST /v1/dead-letters/{id}/replay` and `POST /v1/dead-letters/replay` for many. REST on `deadletter`, not through the gateway, with `demo`'s token from `scripts/token.sh`. |
 
 History is eventually consistent: a calculation answers at once and appears in
@@ -130,6 +131,14 @@ TOKEN=$(scripts/token.sh)
 curl -H "Authorization: Bearer $TOKEN" 'localhost:8080/v1/calculations?limit=2'
 curl -H "Authorization: Bearer $TOKEN" localhost:8080/v1/calculations/01a23289-5584-73c1-ba1f-8378bb381279
 curl -H "Authorization: Bearer $TOKEN" -X DELETE localhost:8080/v1/calculations
+```
+
+Remove everything the services hold about you: your history, your game and
+leaderboard place, the dead letters that carry your id and every web session.
+The login account stays.
+
+```sh
+curl -i -H "Authorization: Bearer $TOKEN" -X DELETE localhost:8080/v1/me/data
 ```
 
 Every route, status and field is in `api/openapi.yaml`.
