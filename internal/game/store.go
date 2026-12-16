@@ -23,30 +23,53 @@ func (svc *Service) change(ctx context.Context, rule rules, userID, username str
 		achs   []gamedb.ListAchievementsRow
 	)
 	err := pgx.BeginFunc(ctx, svc.pool, func(tx pgx.Tx) error {
-		queries := svc.queries.WithTx(tx)
 		var err error
-		if player, err = lockPlayer(ctx, queries, userID, username, now); err != nil {
-			return err
-		}
-		engine := &calc{ar: svc.ar, rules: rule}
-		if err := fn(queries, engine, player); err != nil {
-			return err
-		}
-		if engine.err != nil {
-			return fmt.Errorf("magnitude: %w", engine.err)
-		}
-		if err := savePlayer(ctx, queries, player); err != nil {
-			return err
-		}
-		if achs, err = queries.ListAchievements(ctx, userID); err != nil {
-			return fmt.Errorf("list achievements: %w", err)
-		}
-		return nil
+		player, achs, err = svc.changeIn(ctx, svc.queries.WithTx(tx), rule, userID, username, now, fn)
+		return err
 	})
 	if err != nil {
 		return nil, nil, err
 	}
 	return player, achs, nil
+}
+
+// changeIn is change inside a transaction the caller holds.
+func (svc *Service) changeIn(ctx context.Context, queries *gamedb.Queries, rule rules, userID, username string, now time.Time,
+	fn func(queries *gamedb.Queries, engine *calc, player *Player) error) (*Player, []gamedb.ListAchievementsRow, error) {
+	player, err := lockPlayer(ctx, queries, userID, username, now)
+	if err != nil {
+		return nil, nil, err
+	}
+	engine := &calc{ar: svc.ar, rules: rule}
+	if err := fn(queries, engine, player); err != nil {
+		return nil, nil, err
+	}
+	if engine.err != nil {
+		return nil, nil, fmt.Errorf("magnitude: %w", engine.err)
+	}
+	if err := savePlayer(ctx, queries, player); err != nil {
+		return nil, nil, err
+	}
+	achs, err := queries.ListAchievements(ctx, userID)
+	if err != nil {
+		return nil, nil, fmt.Errorf("list achievements: %w", err)
+	}
+	return player, achs, nil
+}
+
+// remove deletes the user's player and achievements and moves their
+// watermark to now, in one transaction.
+func (svc *Service) remove(ctx context.Context, userID string) error {
+	return pgx.BeginFunc(ctx, svc.pool, func(tx pgx.Tx) error {
+		queries := svc.queries.WithTx(tx)
+		if err := queries.MarkRemoved(ctx, userID); err != nil {
+			return fmt.Errorf("mark removed: %w", err)
+		}
+		if err := queries.DeletePlayer(ctx, userID); err != nil {
+			return fmt.Errorf("delete player: %w", err)
+		}
+		return nil
+	})
 }
 
 func lockPlayer(ctx context.Context, queries *gamedb.Queries, userID, username string, now time.Time) (*Player, error) {

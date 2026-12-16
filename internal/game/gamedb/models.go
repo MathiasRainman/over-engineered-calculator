@@ -45,3 +45,8 @@ type GameProcessedEvent struct {
 	EventID     uuid.UUID
 	ProcessedAt time.Time
 }
+
+type GameRemoval struct {
+	UserID    string
+	RemovedAt time.Time
+}

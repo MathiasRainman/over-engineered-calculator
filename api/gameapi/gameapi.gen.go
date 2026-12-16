@@ -134,6 +134,17 @@ type ClientInterface interface {
 	// Corresponds with GET /readyz (the `GetReadyz` operationId).
 	GetReadyz(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// RemoveGame Remove the caller's game
+	//
+	// Deletes the caller's player and achievements, so they leave the
+	// leaderboard, and moves their watermark to now: an event for a
+	// calculation made before it pays nothing and makes no player. Opening
+	// the game afterwards starts a new player from zero. Repeating it is
+	// safe.
+	//
+	// Corresponds with DELETE /v1/game (the `RemoveGame` operationId).
+	RemoveGame(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// GetGame The caller's game, settled to now
 	//
 	// Corresponds with GET /v1/game (the `GetGame` operationId).
@@ -198,6 +209,27 @@ func (c *Client) GetHealthz(ctx context.Context, reqEditors ...RequestEditorFn) 
 // Corresponds with GET /readyz (the `GetReadyz` operationId).
 func (c *Client) GetReadyz(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetReadyzRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// RemoveGame Remove the caller's game
+//
+// Deletes the caller's player and achievements, so they leave the
+// leaderboard, and moves their watermark to now: an event for a
+// calculation made before it pays nothing and makes no player. Opening
+// the game afterwards starts a new player from zero. Repeating it is
+// safe.
+//
+// Corresponds with DELETE /v1/game (the `RemoveGame` operationId).
+func (c *Client) RemoveGame(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRemoveGameRequest(c.Server)
 	if err != nil {
 		return nil, err
 	}
@@ -368,6 +400,33 @@ func NewGetReadyzRequest(server string) (*http.Request, error) {
 	}
 
 	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewRemoveGameRequest constructs an http.Request for the RemoveGame method
+func NewRemoveGameRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/v1/game")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodDelete, queryURL.String(), nil)
 	if err != nil {
 		return nil, err
 	}
@@ -621,6 +680,19 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with GET /readyz (the `GetReadyz` operationId).
 	GetReadyzWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetReadyzResponse, error)
 
+	// RemoveGameWithResponse Remove the caller's game
+	//
+	// Deletes the caller's player and achievements, so they leave the
+	// leaderboard, and moves their watermark to now: an event for a
+	// calculation made before it pays nothing and makes no player. Opening
+	// the game afterwards starts a new player from zero. Repeating it is
+	// safe.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with DELETE /v1/game (the `RemoveGame` operationId).
+	RemoveGameWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*RemoveGameResponse, error)
+
 	// GetGameWithResponse The caller's game, settled to now
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -754,6 +826,68 @@ func (r GetReadyzResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r GetReadyzResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// RemoveGameResponse401Headers the declared response headers of an HTTP 401 response for RemoveGame
+type RemoveGameResponse401Headers struct {
+	WWWAuthenticate *string
+}
+
+type RemoveGameResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *Unauthorized
+	// ApplicationproblemJSON500 the response for an HTTP 500 `application/problem+json` response
+	ApplicationproblemJSON500 *InternalError
+	// ApplicationproblemJSON503 the response for an HTTP 503 `application/problem+json` response
+	ApplicationproblemJSON503 *Unavailable
+	// Headers401 the parsed response headers for an HTTP 401 response
+	Headers401 *RemoveGameResponse401Headers
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r RemoveGameResponse) GetApplicationproblemJSON401() *Unauthorized {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON500 returns the response for an HTTP 500 `application/problem+json` response
+func (r RemoveGameResponse) GetApplicationproblemJSON500() *InternalError {
+	return r.ApplicationproblemJSON500
+}
+
+// GetApplicationproblemJSON503 returns the response for an HTTP 503 `application/problem+json` response
+func (r RemoveGameResponse) GetApplicationproblemJSON503() *Unavailable {
+	return r.ApplicationproblemJSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r RemoveGameResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r RemoveGameResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r RemoveGameResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r RemoveGameResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -1180,6 +1314,25 @@ func (c *ClientWithResponses) GetReadyzWithResponse(ctx context.Context, reqEdit
 	return ParseGetReadyzResponse(rsp)
 }
 
+// RemoveGameWithResponse Remove the caller's game
+//
+// Deletes the caller's player and achievements, so they leave the
+// leaderboard, and moves their watermark to now: an event for a
+// calculation made before it pays nothing and makes no player. Opening
+// the game afterwards starts a new player from zero. Repeating it is
+// safe.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with DELETE /v1/game (the `RemoveGame` operationId).
+func (c *ClientWithResponses) RemoveGameWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*RemoveGameResponse, error) {
+	rsp, err := c.RemoveGame(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRemoveGameResponse(rsp)
+}
+
 // GetGameWithResponse The caller's game, settled to now
 //
 // Returns a wrapper object for the known response body format(s).
@@ -1325,6 +1478,62 @@ func ParseGetReadyzResponse(rsp *http.Response) (*GetReadyzResponse, error) {
 		}
 		response.ApplicationproblemJSON503 = &dest
 
+	}
+
+	return response, nil
+}
+
+// ParseRemoveGameResponse parses an HTTP response from a RemoveGameWithResponse call
+func ParseRemoveGameResponse(rsp *http.Response) (*RemoveGameResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &RemoveGameResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case rsp.StatusCode == 204:
+		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest InternalError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Unavailable
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON503 = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 401:
+		var headers RemoveGameResponse401Headers
+		if values := rsp.Header.Values("WWW-Authenticate"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "WWW-Authenticate", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.WWWAuthenticate = &value
+		}
+		response.Headers401 = &headers
 	}
 
 	return response, nil
@@ -1687,6 +1896,9 @@ type ServerInterface interface {
 	// GetReadyz Readiness; Postgres answers and the consumer runs
 	// (GET /readyz)
 	GetReadyz(w http.ResponseWriter, r *http.Request)
+	// RemoveGame Remove the caller's game
+	// (DELETE /v1/game)
+	RemoveGame(w http.ResponseWriter, r *http.Request)
 	// GetGame The caller's game, settled to now
 	// (GET /v1/game)
 	GetGame(w http.ResponseWriter, r *http.Request)
@@ -1732,6 +1944,20 @@ func (siw *ServerInterfaceWrapper) GetReadyz(w http.ResponseWriter, r *http.Requ
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetReadyz(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RemoveGame operation middleware
+func (siw *ServerInterfaceWrapper) RemoveGame(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RemoveGame(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1950,6 +2176,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 		ErrorHandlerFunc:   options.ErrorHandlerFunc,
 	}
 
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/v1/game", wrapper.RemoveGame)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/game", wrapper.GetGame)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/game/presses", wrapper.PressEquals)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/game/purchases", wrapper.BuyItem)
@@ -2025,6 +2252,72 @@ func (response GetReadyz200JSONResponse) VisitGetReadyzResponse(w http.ResponseW
 type GetReadyz503ApplicationProblemPlusJSONResponse externalRef0.Problem
 
 func (response GetReadyz503ApplicationProblemPlusJSONResponse) VisitGetReadyzResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RemoveGameRequestObject struct {
+}
+
+type RemoveGameResponseObject interface {
+	VisitRemoveGameResponse(w http.ResponseWriter) error
+}
+
+type RemoveGame204Response struct {
+}
+
+func (response RemoveGame204Response) VisitRemoveGameResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type RemoveGame401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response RemoveGame401ApplicationProblemPlusJSONResponse) VisitRemoveGameResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		w.Header().Set("WWW-Authenticate", fmt.Sprint(*response.Headers.WWWAuthenticate))
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RemoveGame500ApplicationProblemPlusJSONResponse struct {
+	InternalErrorApplicationProblemPlusJSONResponse
+}
+
+func (response RemoveGame500ApplicationProblemPlusJSONResponse) VisitRemoveGameResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RemoveGame503ApplicationProblemPlusJSONResponse struct {
+	UnavailableApplicationProblemPlusJSONResponse
+}
+
+func (response RemoveGame503ApplicationProblemPlusJSONResponse) VisitRemoveGameResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response); err != nil {
@@ -2519,6 +2812,9 @@ type StrictServerInterface interface {
 	// GetReadyz Readiness; Postgres answers and the consumer runs
 	// (GET /readyz)
 	GetReadyz(ctx context.Context, request GetReadyzRequestObject) (GetReadyzResponseObject, error)
+	// RemoveGame Remove the caller's game
+	// (DELETE /v1/game)
+	RemoveGame(ctx context.Context, request RemoveGameRequestObject) (RemoveGameResponseObject, error)
 	// GetGame The caller's game, settled to now
 	// (GET /v1/game)
 	GetGame(ctx context.Context, request GetGameRequestObject) (GetGameResponseObject, error)
@@ -2616,6 +2912,30 @@ func (sh *strictHandler) GetReadyz(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetReadyzResponseObject); ok {
 		if err := validResponse.VisitGetReadyzResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RemoveGame operation middleware
+func (sh *strictHandler) RemoveGame(w http.ResponseWriter, r *http.Request) {
+	var request RemoveGameRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.RemoveGame(ctx, request.(RemoveGameRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RemoveGame")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RemoveGameResponseObject); ok {
+		if err := validResponse.VisitRemoveGameResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

@@ -6,6 +6,9 @@ import (
 	"fmt"
 	"log/slog"
 	"time"
+	"uuid"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/MathiasRainman/over-engineered-calculator/api/events"
 	"github.com/MathiasRainman/over-engineered-calculator/internal/game/gamedb"
@@ -21,6 +24,7 @@ const messageTimeout = 5 * time.Second
 const (
 	outcomeCredited  = "credited"
 	outcomeDuplicate = "duplicate"
+	outcomeRemoved   = "removed"
 	outcomeRejected  = "rejected"
 	outcomeFailed    = "failed"
 )
@@ -74,7 +78,9 @@ func deliveryAttempt(msg *pubsub.Message) int {
 // nothing but still counts. The order of events does not matter: the bonus
 // and the allowance use the player's state and the consumer's clock when it
 // arrives, as ADR 0008 has it, and each achievement depends only on the
-// event and the calculation count. It settles but is not presence.
+// event and the calculation count. It settles but is not presence. A
+// calculation made at or before its user last removed their game pays
+// nothing and makes no player; its id is still recorded.
 func (svc *Service) credit(ctx context.Context, attrs map[string]string, data []byte) (string, error) {
 	eventID, ev, err := events.Decode(attrs, data)
 	if err != nil {
@@ -86,7 +92,9 @@ func (svc *Service) credit(ctx context.Context, attrs map[string]string, data []
 	}
 	outcome := outcomeCredited
 	now := svc.clock()
-	_, _, err = svc.change(ctx, svc.rules(), performed.UserID, "", now, func(queries *gamedb.Queries, engine *calc, player *Player) error {
+	rule := svc.rules()
+	err = pgx.BeginFunc(ctx, svc.pool, func(tx pgx.Tx) error {
+		queries := svc.queries.WithTx(tx)
 		count, err := queries.InsertProcessedEvent(ctx, eventID)
 		if err != nil {
 			return err
@@ -95,6 +103,34 @@ func (svc *Service) credit(ctx context.Context, attrs map[string]string, data []
 			outcome = outcomeDuplicate
 			return nil
 		}
+		if err := queries.EnsureRemovals(ctx, performed.UserID); err != nil {
+			return err
+		}
+		removed, err := queries.RemovedSince(ctx, gamedb.RemovedSinceParams{UserID: performed.UserID, CreatedAt: performed.CreatedAt})
+		if err != nil {
+			return err
+		}
+		if removed {
+			outcome = outcomeRemoved
+			return nil
+		}
+		_, _, err = svc.changeIn(ctx, queries, rule, performed.UserID, "", now, creditFn(ctx, eventID, performed, now))
+		return err
+	})
+	switch {
+	case errors.Is(err, ErrArithmetic):
+		// No redelivery computes it differently: it goes to the dead-letter topic.
+		return outcomeRejected, fmt.Errorf("credit event: %w", err)
+	case err != nil:
+		return outcomeFailed, fmt.Errorf("credit event: %w", err)
+	}
+	return outcome, nil
+}
+
+// creditFn pays the bonus within the allowance, counts the calculation and
+// records the achievements it earns.
+func creditFn(ctx context.Context, eventID uuid.UUID, performed events.CalculationPerformed, now time.Time) func(*gamedb.Queries, *calc, *Player) error {
+	return func(queries *gamedb.Queries, engine *calc, player *Player) error {
 		engine.settle(player, now)
 		if engine.bonusAllowed(player, now) {
 			engine.earn(player, engine.bonus(player, performed))
@@ -108,13 +144,5 @@ func (svc *Service) credit(ctx context.Context, attrs map[string]string, data []
 			}
 		}
 		return nil
-	})
-	switch {
-	case errors.Is(err, ErrArithmetic):
-		// No redelivery computes it differently: it goes to the dead-letter topic.
-		return outcomeRejected, fmt.Errorf("credit event: %w", err)
-	case err != nil:
-		return outcomeFailed, fmt.Errorf("credit event: %w", err)
 	}
-	return outcome, nil
 }

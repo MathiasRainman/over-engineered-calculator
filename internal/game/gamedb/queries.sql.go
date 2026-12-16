@@ -12,6 +12,16 @@ import (
 	"uuid"
 )
 
+const deletePlayer = `-- name: DeletePlayer :exec
+DELETE FROM game.players WHERE user_id = $1
+`
+
+// Its achievements go with it (ON DELETE CASCADE).
+func (q *Queries) DeletePlayer(ctx context.Context, userID string) error {
+	_, err := q.db.Exec(ctx, deletePlayer, userID)
+	return err
+}
+
 const ensurePlayer = `-- name: EnsurePlayer :exec
 INSERT INTO game.players (user_id, username, settled_at, press_at, active_at)
 VALUES ($1, $2, $3, $3, $3)
@@ -28,6 +38,16 @@ type EnsurePlayerParams struct {
 // Creates the player, or keeps the username current when one is given.
 func (q *Queries) EnsurePlayer(ctx context.Context, arg EnsurePlayerParams) error {
 	_, err := q.db.Exec(ctx, ensurePlayer, arg.UserID, arg.Username, arg.Now)
+	return err
+}
+
+const ensureRemovals = `-- name: EnsureRemovals :exec
+INSERT INTO game.removals (user_id) VALUES ($1)
+ON CONFLICT (user_id) DO NOTHING
+`
+
+func (q *Queries) EnsureRemovals(ctx context.Context, userID string) error {
+	_, err := q.db.Exec(ctx, ensureRemovals, userID)
 	return err
 }
 
@@ -193,6 +213,39 @@ func (q *Queries) LockPlayer(ctx context.Context, userID string) (LockPlayerRow,
 		&i.BonusAt,
 	)
 	return i, err
+}
+
+const markRemoved = `-- name: MarkRemoved :exec
+INSERT INTO game.removals (user_id, removed_at) VALUES ($1, now())
+ON CONFLICT (user_id) DO UPDATE SET removed_at = greatest(removals.removed_at, excluded.removed_at)
+`
+
+// Moves the user's watermark to now, never back.
+func (q *Queries) MarkRemoved(ctx context.Context, userID string) error {
+	_, err := q.db.Exec(ctx, markRemoved, userID)
+	return err
+}
+
+const removedSince = `-- name: RemovedSince :one
+SELECT removed_at >= $2::timestamptz AS removed
+FROM game.removals
+WHERE user_id = $1
+FOR SHARE
+`
+
+type RemovedSinceParams struct {
+	UserID    string
+	CreatedAt time.Time
+}
+
+// Whether the user removed their game at or after created_at. FOR SHARE
+// makes a removal in progress finish first, and a removal wait for this
+// transaction.
+func (q *Queries) RemovedSince(ctx context.Context, arg RemovedSinceParams) (bool, error) {
+	row := q.db.QueryRow(ctx, removedSince, arg.UserID, arg.CreatedAt)
+	var removed bool
+	err := row.Scan(&removed)
+	return removed, err
 }
 
 const updatePlayer = `-- name: UpdatePlayer :exec

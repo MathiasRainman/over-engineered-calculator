@@ -50,3 +50,25 @@ FROM game.players
 WHERE username <> ''
 ORDER BY (total_mantissa > 0) DESC, total_exponent DESC, total_mantissa DESC, user_id
 LIMIT sqlc.arg(row_limit);
+
+-- name: DeletePlayer :exec
+-- Its achievements go with it (ON DELETE CASCADE).
+DELETE FROM game.players WHERE user_id = $1;
+
+-- name: MarkRemoved :exec
+-- Moves the user's watermark to now, never back.
+INSERT INTO game.removals (user_id, removed_at) VALUES ($1, now())
+ON CONFLICT (user_id) DO UPDATE SET removed_at = greatest(removals.removed_at, excluded.removed_at);
+
+-- name: EnsureRemovals :exec
+INSERT INTO game.removals (user_id) VALUES ($1)
+ON CONFLICT (user_id) DO NOTHING;
+
+-- name: RemovedSince :one
+-- Whether the user removed their game at or after created_at. FOR SHARE
+-- makes a removal in progress finish first, and a removal wait for this
+-- transaction.
+SELECT removed_at >= sqlc.arg(created_at)::timestamptz AS removed
+FROM game.removals
+WHERE user_id = $1
+FOR SHARE;

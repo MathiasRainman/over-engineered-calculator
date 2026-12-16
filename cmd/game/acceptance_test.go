@@ -264,3 +264,29 @@ func TestAcceptanceRejectedIsNacked(test *testing.T) {
 	}
 	dead.Wait(test, []byte(`{"id":`))
 }
+
+// DELETE /v1/game removes the caller's game, and an event first delivered
+// afterwards for a calculation made before it makes no player again.
+func TestAcceptanceRemoveGame(test *testing.T) {
+	app := startGame(test)
+	if code, _ := app.do("", "DELETE", "/v1/game", ""); code != 401 {
+		test.Fatalf("anonymous: %d", code)
+	}
+	token := app.iss.Token(test, "user-1", "demo")
+	app.publish(uuid.NewV7(), calculation("user-1", "4", true, time.Now()))
+	app.consumed(1)
+	if code, _ := app.do(token, "DELETE", "/v1/game", ""); code != 204 {
+		test.Fatalf("remove: %d", code)
+	}
+	if code, _ := app.do(token, "DELETE", "/v1/game", ""); code != 204 {
+		test.Fatalf("remove again: %d", code)
+	}
+	app.publish(uuid.NewV7(), calculation("user-1", "5", true, time.Now().Add(-time.Minute)))
+	if out := app.consumed(2); out[1] != "removed" {
+		test.Fatalf("outcomes %v", out)
+	}
+	code, st := app.do(token, "GET", "/v1/game", "")
+	if code != 200 || st["calculations"].(float64) != 0 || len(st["achievements"].([]any)) != 0 {
+		test.Fatalf("game after removal: %d %v", code, st)
+	}
+}
