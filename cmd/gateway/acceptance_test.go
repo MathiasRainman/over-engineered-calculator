@@ -48,6 +48,7 @@ type fakes struct {
 	bearers    []string   // the Authorization headers the services got
 	replays    [][]string // the ids of each bulk replay deadletter got
 	deadletter int        // the calls deadletter got
+	removals   []string   // "service user" for each removal game and deadletter got
 }
 
 func (fake *fakes) seen(ctx context.Context) (fail int) {
@@ -234,7 +235,7 @@ func launch(test *testing.T) *env {
 	discard := slog.New(slog.DiscardHandler)
 	calc := serve(func(routes *http.ServeMux) { calculateapi.Register(routes, fakeCalculate{fake}, discard) })
 	hist := serve(func(routes *http.ServeMux) { historyapi.Register(routes, fakeHistory{fake}, discard) })
-	game := serve(func(routes *http.ServeMux) { gameapi.Register(routes, fakeGame{}, discard) })
+	game := serve(func(routes *http.ServeMux) { gameapi.Register(routes, fakeGame{fake}, discard) })
 	deadletter := serve(func(routes *http.ServeMux) { deadletterapi.Register(routes, fakeDeadletter{fake}, discard) })
 
 	logs := &syncBuffer{}
@@ -611,7 +612,7 @@ func TestRuntimeLogLevel(test *testing.T) {
 
 // fakeGame answers the game's operations for a logged-in caller with a
 // fixed state; a purchase is always short of digits.
-type fakeGame struct{}
+type fakeGame struct{ fake *fakes }
 
 func gameUnauthorized(ctx context.Context) gameapi.UnauthorizedApplicationProblemPlusJSONResponse {
 	return gameapi.UnauthorizedApplicationProblemPlusJSONResponse{Body: api.NewProblem(ctx, 401, "log in"), Headers: gameapi.UnauthorizedResponseHeaders{WWWAuthenticate: new("Bearer")}}
@@ -788,5 +789,90 @@ func TestWebDeadLetters(test *testing.T) {
 	}
 	if len(stack.fake.replays) != 1 || !slices.Equal(stack.fake.replays[0], []string{id}) {
 		test.Errorf("replays %v", stack.fake.replays)
+	}
+}
+
+// removal records a removal by service for the token's user; without one it is false.
+func (fake *fakes) removal(ctx context.Context, service string) bool {
+	user, ok := auth.UserFrom(ctx)
+	if !ok {
+		return false
+	}
+	fake.mu.Lock()
+	fake.removals = append(fake.removals, service+" "+user.ID)
+	fake.mu.Unlock()
+	return true
+}
+
+func (game fakeGame) RemoveGame(ctx context.Context, _ gameapi.RemoveGameRequestObject) (gameapi.RemoveGameResponseObject, error) {
+	if !game.fake.removal(ctx, "game") {
+		return gameapi.RemoveGame401ApplicationProblemPlusJSONResponse{UnauthorizedApplicationProblemPlusJSONResponse: gameUnauthorized(ctx)}, nil
+	}
+	return gameapi.RemoveGame204Response{}, nil
+}
+
+// RemoveMyDeadLetters needs a user but not the role, as deadletter does.
+func (dl fakeDeadletter) RemoveMyDeadLetters(ctx context.Context, _ deadletterapi.RemoveMyDeadLettersRequestObject) (deadletterapi.RemoveMyDeadLettersResponseObject, error) {
+	if !dl.fake.removal(ctx, "deadletter") {
+		return deadletterapi.RemoveMyDeadLetters401ApplicationProblemPlusJSONResponse{UnauthorizedApplicationProblemPlusJSONResponse: deadletterapi.UnauthorizedApplicationProblemPlusJSONResponse{Body: api.NewProblem(ctx, 401, "log in")}}, nil
+	}
+	return deadletterapi.RemoveMyDeadLetters204Response{}, nil
+}
+
+// DELETE /v1/me/data removes in history, game and deadletter with the
+// caller's token, and answers 503 when one of them fails.
+func TestRemoveMyData(test *testing.T) {
+	stack := launch(test)
+	if status, _, _ := stack.do("POST", "/v1/calculations", `{"expression":"6*7"}`); status != 201 {
+		test.Fatalf("calculate: %d", status)
+	}
+	if status, _, body := stack.do("DELETE", "/v1/me/data", ""); status != 204 {
+		test.Fatalf("remove: %d %v", status, body)
+	}
+	slices.Sort(stack.fake.removals)
+	if len(stack.fake.items) != 0 || !slices.Equal(stack.fake.removals, []string{"deadletter user-1", "game user-1"}) {
+		test.Errorf("after removal: history %v, removals %v", stack.fake.items, stack.fake.removals)
+	}
+
+	stack.fake.fail = 500
+	status, _, body := stack.do("DELETE", "/v1/me/data", "")
+	if status != 503 || !strings.Contains(fmt.Sprint(body["detail"]), "sending the request again is safe") {
+		test.Errorf("history fails: %d %v", status, body)
+	}
+	stack.fake.fail = 0
+
+	stack.token = ""
+	if status, hdr, _ := stack.do("DELETE", "/v1/me/data", ""); status != 401 || hdr.Get("WWW-Authenticate") == "" {
+		test.Errorf("without a token: %d %v", status, hdr)
+	}
+}
+
+// The page's removal ends every session of the user and lands on the front
+// page logged out.
+func TestWebRemoveMyData(test *testing.T) {
+	stack := launch(test)
+	stack.token = "" // the page logs in with a session cookie
+	other := &http.Client{}
+	other.Jar, _ = cookiejar.New(nil)
+	first := stack.client
+	stack.client = other
+	stack.send("GET", "/auth/login", "", "", nil) // a second browser
+	stack.client = first
+	if status, _, body := stack.send("GET", "/auth/login", "", "", nil); status != 200 || !strings.Contains(body, `href="/remove-my-data"`) {
+		test.Fatalf("after login: %d, or no link to the removal", status)
+	}
+	if status, _, body := stack.send("GET", "/remove-my-data", "", "", nil); status != 200 || !strings.Contains(body, `action="/web/me/data/remove"`) {
+		test.Fatalf("GET /remove-my-data: %d %s", status, body)
+	}
+	status, _, body := stack.send("POST", "/web/me/data/remove", "", "", map[string]string{"Sec-Fetch-Site": "same-origin"})
+	if status != 200 || !strings.Contains(body, `href="/auth/login"`) || strings.Contains(body, `demo</span>`) {
+		test.Fatalf("after removal: %d, not on the front page logged out: %s", status, body)
+	}
+	if len(stack.fake.removals) != 2 {
+		test.Errorf("removals %v", stack.fake.removals)
+	}
+	stack.client = other
+	if _, _, body := stack.send("GET", "/", "", "", nil); !strings.Contains(body, `href="/auth/login"`) {
+		test.Error("the other browser is still logged in")
 	}
 }

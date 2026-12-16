@@ -67,6 +67,10 @@ func (fake stub) GetLeaderboard(context.Context, GetLeaderboardRequestObject) (G
 	return GetLeaderboard200JSONResponse{}, nil
 }
 
+func (fake stub) RemoveMyData(context.Context, RemoveMyDataRequestObject) (RemoveMyDataResponseObject, error) {
+	return RemoveMyData204Response{}, nil
+}
+
 func newServer(test *testing.T, si StrictServerInterface) (http.Handler, *bytes.Buffer) {
 	test.Helper()
 	var logs bytes.Buffer
