@@ -22,6 +22,7 @@ need sha256sum "install coreutils (sha256sum)"
 need xargs "install findutils (xargs)"
 need grep "install grep"
 need cmp "install diffutils (cmp; scripts/wasm.sh uses it)"
+need node "install Node.js (CI uses 26); it runs the page JavaScript tests, nothing else"
 # Only rustup reads magnitude/rust-toolchain.toml. Put its proxies first on
 # PATH, so that a cargo from the system's package manager cannot ignore the
 # pinned version or be missing the wasm target.
@@ -141,6 +142,11 @@ for name in TestOneTraceFollowsACalculation TestTraceFieldsInsideSpan; do
 done
 skipped=$(grep -c -E '^[[:space:]]*--- SKIP:' "$tmp/test.log" || true)
 grep -E '^[[:space:]]*--- SKIP:' "$tmp/test.log" >"$tmp/skips" || true
+
+# The page scripts run unchanged in node:vm against a small stand-in for the
+# browser (internal/web/jstest/page.mjs). Node is a test tool only.
+step "page JavaScript tests (node --test)"
+node --test internal/web/jstest/*.test.mjs
 
 step "govulncheck"
 tool govulncheck ./...
