@@ -215,6 +215,33 @@ func (svc *Service) replay(ctx context.Context, id uuid.UUID, userID string) (de
 	return deadletterdb.ListMessagesRow(row), nil
 }
 
+// RemoveMyDeadLetters deletes the dead letters whose payload carries the
+// caller's user id, and their waiting replays, in one transaction. It needs
+// a signed-in user, not the operator role, and logs counts only.
+func (svc *Service) RemoveMyDeadLetters(ctx context.Context, _ deadletterapi.RemoveMyDeadLettersRequestObject) (deadletterapi.RemoveMyDeadLettersResponseObject, error) {
+	user, ok := auth.UserFrom(ctx)
+	if !ok {
+		return removeUnauthorized(ctx), nil
+	}
+	var messages, replays int64
+	err := pgx.BeginFunc(ctx, svc.pool, func(tx pgx.Tx) error {
+		queries := svc.queries.WithTx(tx)
+		var err error
+		if messages, err = queries.DeleteUserMessages(ctx, user.ID); err != nil {
+			return fmt.Errorf("delete dead letters: %w", err)
+		}
+		if replays, err = queries.DeleteUserReplays(ctx, user.ID); err != nil {
+			return fmt.Errorf("delete replays: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	svc.logger.InfoContext(ctx, "user's dead letters removed", "dead_letters", messages, "replays", replays)
+	return deadletterapi.RemoveMyDeadLetters204Response{}, nil
+}
+
 // GetHealthz answers as long as the process serves HTTP.
 func (svc *Service) GetHealthz(context.Context, deadletterapi.GetHealthzRequestObject) (deadletterapi.GetHealthzResponseObject, error) {
 	return deadletterapi.GetHealthz200JSONResponse{Status: "ok"}, nil

@@ -50,6 +50,34 @@ func (q *Queries) DeleteOutbox(ctx context.Context, id uuid.UUID) error {
 	return err
 }
 
+const deleteUserMessages = `-- name: DeleteUserMessages :execrows
+DELETE FROM deadletter.messages
+WHERE deadletter.payload_user_id(payload) = $1::text
+`
+
+// Every dead letter, dead or replayed, whose payload carries the user id.
+func (q *Queries) DeleteUserMessages(ctx context.Context, userID string) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteUserMessages, userID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteUserReplays = `-- name: DeleteUserReplays :execrows
+DELETE FROM deadletter.outbox
+WHERE deadletter.payload_user_id(payload) = $1::text
+`
+
+// Replays of the user's dead letters still waiting in the outbox.
+func (q *Queries) DeleteUserReplays(ctx context.Context, userID string) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteUserReplays, userID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const insertMessage = `-- name: InsertMessage :execrows
 INSERT INTO deadletter.messages (id, message_id, source_subscription, source_topic, event_id, type, delivery_attempts, published_at, payload, traceparent)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)

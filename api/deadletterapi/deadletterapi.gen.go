@@ -325,6 +325,19 @@ type ClientInterface interface {
 	//
 	// Corresponds with POST /v1/dead-letters/{id}/replay (the `ReplayDeadLetter` operationId).
 	ReplayDeadLetter(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RemoveMyDeadLetters Remove the dead letters that carry the caller's user id
+	//
+	// Deletes every stored dead letter, `dead` or `replayed`, whose payload
+	// is a JSON object with the string `user_id` of the caller, and every
+	// replay of one still waiting in the outbox, in one transaction. A
+	// payload that is not such an object is left alone. Needs a signed-in
+	// user but no role; the user id comes from the token, never from the
+	// request. Removing again changes nothing and answers 204 too. The
+	// payloads are never returned or logged.
+	//
+	// Corresponds with DELETE /v1/me/dead-letters (the `RemoveMyDeadLetters` operationId).
+	RemoveMyDeadLetters(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
 }
 
 // GetHealthz Liveness; the process is running
@@ -439,6 +452,29 @@ func (c *Client) ReplayDeadLetters(ctx context.Context, body ReplayDeadLettersJS
 // Corresponds with POST /v1/dead-letters/{id}/replay (the `ReplayDeadLetter` operationId).
 func (c *Client) ReplayDeadLetter(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewReplayDeadLetterRequest(c.Server, id)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// RemoveMyDeadLetters Remove the dead letters that carry the caller's user id
+//
+// Deletes every stored dead letter, `dead` or `replayed`, whose payload
+// is a JSON object with the string `user_id` of the caller, and every
+// replay of one still waiting in the outbox, in one transaction. A
+// payload that is not such an object is left alone. Needs a signed-in
+// user but no role; the user id comes from the token, never from the
+// request. Removing again changes nothing and answers 204 too. The
+// payloads are never returned or logged.
+//
+// Corresponds with DELETE /v1/me/dead-letters (the `RemoveMyDeadLetters` operationId).
+func (c *Client) RemoveMyDeadLetters(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRemoveMyDeadLettersRequest(c.Server)
 	if err != nil {
 		return nil, err
 	}
@@ -643,6 +679,33 @@ func NewReplayDeadLetterRequest(server string, id string) (*http.Request, error)
 	return req, nil
 }
 
+// NewRemoveMyDeadLettersRequest constructs an http.Request for the RemoveMyDeadLetters method
+func NewRemoveMyDeadLettersRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/v1/me/dead-letters")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodDelete, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 func (c *Client) applyEditors(ctx context.Context, req *http.Request, additionalEditors []RequestEditorFn) error {
 	for _, r := range c.RequestEditors {
 		if err := r(ctx, req); err != nil {
@@ -756,6 +819,21 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with POST /v1/dead-letters/{id}/replay (the `ReplayDeadLetter` operationId).
 	ReplayDeadLetterWithResponse(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*ReplayDeadLetterResponse, error)
+
+	// RemoveMyDeadLettersWithResponse Remove the dead letters that carry the caller's user id
+	//
+	// Deletes every stored dead letter, `dead` or `replayed`, whose payload
+	// is a JSON object with the string `user_id` of the caller, and every
+	// replay of one still waiting in the outbox, in one transaction. A
+	// payload that is not such an object is left alone. Needs a signed-in
+	// user but no role; the user id comes from the token, never from the
+	// request. Removing again changes nothing and answers 204 too. The
+	// payloads are never returned or logged.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with DELETE /v1/me/dead-letters (the `RemoveMyDeadLetters` operationId).
+	RemoveMyDeadLettersWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*RemoveMyDeadLettersResponse, error)
 }
 
 type GetHealthzResponse struct {
@@ -1117,6 +1195,68 @@ func (r ReplayDeadLetterResponse) ContentType() string {
 	return ""
 }
 
+// RemoveMyDeadLettersResponse401Headers the declared response headers of an HTTP 401 response for RemoveMyDeadLetters
+type RemoveMyDeadLettersResponse401Headers struct {
+	WWWAuthenticate *string
+}
+
+type RemoveMyDeadLettersResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// ApplicationproblemJSON401 the response for an HTTP 401 `application/problem+json` response
+	ApplicationproblemJSON401 *Unauthorized
+	// ApplicationproblemJSON500 the response for an HTTP 500 `application/problem+json` response
+	ApplicationproblemJSON500 *InternalError
+	// ApplicationproblemJSON503 the response for an HTTP 503 `application/problem+json` response
+	ApplicationproblemJSON503 *Unavailable
+	// Headers401 the parsed response headers for an HTTP 401 response
+	Headers401 *RemoveMyDeadLettersResponse401Headers
+}
+
+// GetApplicationproblemJSON401 returns the response for an HTTP 401 `application/problem+json` response
+func (r RemoveMyDeadLettersResponse) GetApplicationproblemJSON401() *Unauthorized {
+	return r.ApplicationproblemJSON401
+}
+
+// GetApplicationproblemJSON500 returns the response for an HTTP 500 `application/problem+json` response
+func (r RemoveMyDeadLettersResponse) GetApplicationproblemJSON500() *InternalError {
+	return r.ApplicationproblemJSON500
+}
+
+// GetApplicationproblemJSON503 returns the response for an HTTP 503 `application/problem+json` response
+func (r RemoveMyDeadLettersResponse) GetApplicationproblemJSON503() *Unavailable {
+	return r.ApplicationproblemJSON503
+}
+
+// GetBody returns the raw response body bytes
+func (r RemoveMyDeadLettersResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r RemoveMyDeadLettersResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r RemoveMyDeadLettersResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r RemoveMyDeadLettersResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 // GetHealthzWithResponse Liveness; the process is running
 //
 // Returns a wrapper object for the known response body format(s).
@@ -1221,6 +1361,27 @@ func (c *ClientWithResponses) ReplayDeadLetterWithResponse(ctx context.Context, 
 		return nil, err
 	}
 	return ParseReplayDeadLetterResponse(rsp)
+}
+
+// RemoveMyDeadLettersWithResponse Remove the dead letters that carry the caller's user id
+//
+// Deletes every stored dead letter, `dead` or `replayed`, whose payload
+// is a JSON object with the string `user_id` of the caller, and every
+// replay of one still waiting in the outbox, in one transaction. A
+// payload that is not such an object is left alone. Needs a signed-in
+// user but no role; the user id comes from the token, never from the
+// request. Removing again changes nothing and answers 204 too. The
+// payloads are never returned or logged.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with DELETE /v1/me/dead-letters (the `RemoveMyDeadLetters` operationId).
+func (c *ClientWithResponses) RemoveMyDeadLettersWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*RemoveMyDeadLettersResponse, error) {
+	rsp, err := c.RemoveMyDeadLetters(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRemoveMyDeadLettersResponse(rsp)
 }
 
 // ParseGetHealthzResponse parses an HTTP response from a GetHealthzWithResponse call
@@ -1525,6 +1686,62 @@ func ParseReplayDeadLetterResponse(rsp *http.Response) (*ReplayDeadLetterRespons
 	return response, nil
 }
 
+// ParseRemoveMyDeadLettersResponse parses an HTTP response from a RemoveMyDeadLettersWithResponse call
+func ParseRemoveMyDeadLettersResponse(rsp *http.Response) (*RemoveMyDeadLettersResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &RemoveMyDeadLettersResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case rsp.StatusCode == 204:
+		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest Unauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest InternalError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest Unavailable
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON503 = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 401:
+		var headers RemoveMyDeadLettersResponse401Headers
+		if values := rsp.Header.Values("WWW-Authenticate"); len(values) > 0 {
+			var value string
+			if err := runtime.BindStyledParameterWithOptions("simple", "WWW-Authenticate", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.WWWAuthenticate = &value
+		}
+		response.Headers401 = &headers
+	}
+
+	return response, nil
+}
+
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
 	// GetHealthz Liveness; the process is running
@@ -1542,6 +1759,9 @@ type ServerInterface interface {
 	// ReplayDeadLetter Publish a dead letter again to the topic it came from
 	// (POST /v1/dead-letters/{id}/replay)
 	ReplayDeadLetter(w http.ResponseWriter, r *http.Request, id string)
+	// RemoveMyDeadLetters Remove the dead letters that carry the caller's user id
+	// (DELETE /v1/me/dead-letters)
+	RemoveMyDeadLetters(w http.ResponseWriter, r *http.Request)
 }
 
 // ServerInterfaceWrapper converts contexts to parameters.
@@ -1658,6 +1878,20 @@ func (siw *ServerInterfaceWrapper) ReplayDeadLetter(w http.ResponseWriter, r *ht
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ReplayDeadLetter(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RemoveMyDeadLetters operation middleware
+func (siw *ServerInterfaceWrapper) RemoveMyDeadLetters(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RemoveMyDeadLetters(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1790,6 +2024,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/dead-letters", wrapper.ListDeadLetters)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/dead-letters/replay", wrapper.ReplayDeadLetters)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/dead-letters/{id}/replay", wrapper.ReplayDeadLetter)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/v1/me/dead-letters", wrapper.RemoveMyDeadLetters)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/healthz", wrapper.GetHealthz)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/readyz", wrapper.GetReadyz)
 
@@ -2232,6 +2467,72 @@ func (response ReplayDeadLetter503ApplicationProblemPlusJSONResponse) VisitRepla
 	return err
 }
 
+type RemoveMyDeadLettersRequestObject struct {
+}
+
+type RemoveMyDeadLettersResponseObject interface {
+	VisitRemoveMyDeadLettersResponse(w http.ResponseWriter) error
+}
+
+type RemoveMyDeadLetters204Response struct {
+}
+
+func (response RemoveMyDeadLetters204Response) VisitRemoveMyDeadLettersResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type RemoveMyDeadLetters401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response RemoveMyDeadLetters401ApplicationProblemPlusJSONResponse) VisitRemoveMyDeadLettersResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		w.Header().Set("WWW-Authenticate", fmt.Sprint(*response.Headers.WWWAuthenticate))
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RemoveMyDeadLetters500ApplicationProblemPlusJSONResponse struct {
+	InternalErrorApplicationProblemPlusJSONResponse
+}
+
+func (response RemoveMyDeadLetters500ApplicationProblemPlusJSONResponse) VisitRemoveMyDeadLettersResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RemoveMyDeadLetters503ApplicationProblemPlusJSONResponse struct {
+	UnavailableApplicationProblemPlusJSONResponse
+}
+
+func (response RemoveMyDeadLetters503ApplicationProblemPlusJSONResponse) VisitRemoveMyDeadLettersResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
 	// GetHealthz Liveness; the process is running
@@ -2249,6 +2550,9 @@ type StrictServerInterface interface {
 	// ReplayDeadLetter Publish a dead letter again to the topic it came from
 	// (POST /v1/dead-letters/{id}/replay)
 	ReplayDeadLetter(ctx context.Context, request ReplayDeadLetterRequestObject) (ReplayDeadLetterResponseObject, error)
+	// RemoveMyDeadLetters Remove the dead letters that carry the caller's user id
+	// (DELETE /v1/me/dead-letters)
+	RemoveMyDeadLetters(ctx context.Context, request RemoveMyDeadLettersRequestObject) (RemoveMyDeadLettersResponseObject, error)
 }
 
 type StrictHandlerFunc func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error)
@@ -2414,6 +2718,30 @@ func (sh *strictHandler) ReplayDeadLetter(w http.ResponseWriter, r *http.Request
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ReplayDeadLetterResponseObject); ok {
 		if err := validResponse.VisitReplayDeadLetterResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RemoveMyDeadLetters operation middleware
+func (sh *strictHandler) RemoveMyDeadLetters(w http.ResponseWriter, r *http.Request) {
+	var request RemoveMyDeadLettersRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.RemoveMyDeadLetters(ctx, request.(RemoveMyDeadLettersRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RemoveMyDeadLetters")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RemoveMyDeadLettersResponseObject); ok {
+		if err := validResponse.VisitRemoveMyDeadLettersResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

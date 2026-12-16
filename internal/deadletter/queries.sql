@@ -56,3 +56,13 @@ WHERE id = $1;
 DELETE FROM deadletter.messages
 WHERE (status = 'replayed' AND replayed_at < now() - interval '30 days')
    OR (status = 'dead' AND received_at < now() - interval '90 days');
+
+-- name: DeleteUserMessages :execrows
+-- Every dead letter, dead or replayed, whose payload carries the user id.
+DELETE FROM deadletter.messages
+WHERE deadletter.payload_user_id(payload) = sqlc.arg(user_id)::text;
+
+-- name: DeleteUserReplays :execrows
+-- Replays of the user's dead letters still waiting in the outbox.
+DELETE FROM deadletter.outbox
+WHERE deadletter.payload_user_id(payload) = sqlc.arg(user_id)::text;
