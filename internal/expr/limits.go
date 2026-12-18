@@ -14,7 +14,7 @@ type Options struct {
 	Precision    uint32    // significant digits of the result, 1 to 100
 	Angle        AngleUnit // unit of trigonometric arguments and inverse results
 	MaxLength    int       // longest input in bytes, 1 to 65536
-	MaxDepth     int       // deepest nesting of parentheses, calls, signs and powers, 1 to 1000
+	MaxDepth     int       // deepest nesting of parentheses, calls, signs, powers and implied products, 1 to 1000
 	MaxExponent  int       // every nonzero value lies in [1e-MaxExponent, 1e(MaxExponent+1)), 1 to 9000
 	MaxFactorial int       // largest argument of "!", 0 to 10000
 }

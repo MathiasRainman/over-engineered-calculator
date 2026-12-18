@@ -101,13 +101,13 @@
       <li><button type="button" class="chip" data-example="sin(30)" data-angle="degrees">sin(30) in deg</button></li>
       <li><button type="button" class="chip" data-example="sqrt(2)" data-precision="100"{{if not .User}} data-lock="digits"{{end}}>sqrt(2) to 100 digits {{if not .User}}<small class="lock-label">members only<span class="visually-hidden"> (works anyway)</span></small>{{end}}</button></li>
       <li><button type="button" class="chip" data-example="100!"{{if not .User}} data-lock="!"{{end}}>100! {{if not .User}}<small class="lock-label">members only<span class="visually-hidden"> (works anyway)</span></small>{{end}}</button></li>
-      <li><button type="button" class="chip" data-example="2 * pi">2 * pi</button></li>
+      <li><button type="button" class="chip" data-example="2pi">2pi</button></li>
     </ul>
   </div>
   <div class="examples examples-fail">
     <span class="examples-label" id="fail-label">And some that fail <span class="examples-why">on purpose, to show the errors</span></span>
     <ul aria-labelledby="fail-label">
-      <li><button type="button" class="chip chip-fail" data-example="2pi">2pi</button></li>
+      <li><button type="button" class="chip chip-fail" data-example="2 3">2 3</button></li>
       <li><button type="button" class="chip chip-fail" data-example="1/0">1/0</button></li>
       <li><button type="button" class="chip chip-fail" data-example="sqrt(-1)">sqrt(-1)</button></li>
       <li><button type="button" class="chip chip-fail" data-example="(1 + 2">(1 + 2</button></li>

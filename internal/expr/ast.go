@@ -94,8 +94,9 @@ func format(out *strings.Builder, subtree node) {
 	case *constNode:
 		out.WriteString(typed.name)
 	case *unaryNode:
-		// Signs nest without parentheses ("--5"), so the canonical form is
-		// never nested deeper than the input and always fits MaxDepth.
+		// Signs nest without parentheses ("--5"), and the parser counts an
+		// implied product as the parentheses it gets here, so the canonical
+		// form always fits MaxDepth.
 		out.WriteByte(typed.op)
 		formatOperand(out, typed.operand, precUnary)
 	case *binaryNode:

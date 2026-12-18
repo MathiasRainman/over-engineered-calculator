@@ -60,8 +60,6 @@ also seen working there.
   list and replay for a user with `deadletter-operator`; a replay of many at
   once, for the list a long outage fills. Today both are REST on `deadletter`
   only and replay is one message at a time. Needs an ADR addition.
-- **B-19 Implicit multiplication in expressions** (`2pi`, `2(3)`). A parser
-  change with an addition to ADR 0001; today both are errors.
 - **B-20 A first feature switch, with the feature it switches.** The boolean
   setting kind and `Snapshot.Bool` arrive in the same change; see the
   proposal in [ADR 0010](adr/0010-a-config-service-and-one-way-for-settings-to-reach-services.md#addition-proposed-2026-12-03-feature-switches).
@@ -101,6 +99,8 @@ also seen working there.
 - B-17 Metrics and alerts for dead letters: received by source subscription
   and type, the number `dead` and the age of the oldest; two alert rules
   (ADR 0011). The rules take effect in the cloud with B-12.
+- B-19 Implicit multiplication in expressions: `2pi`, `2(3)`, binding
+  tighter than `*` and `/` (ADR 0001).
 - B-26 A test harness for the page's JavaScript under `node --test`
   (`internal/web/jstest`); presses survive closing or hiding the page
   (ADR 0005).

@@ -8,7 +8,7 @@ import (
 )
 
 func Example() {
-	for _, in := range []string{"0.1 + 0.2", "1/3*3", "-2^2", "2^3^2", "50%", "sqrt(2)"} {
+	for _, in := range []string{"0.1 + 0.2", "1/3*3", "-2^2", "2^3^2", "50%", "sqrt(2)", "2(3+4)"} {
 		result, err := expr.Evaluate(in, expr.DefaultOptions())
 		if err != nil {
 			fmt.Println(err)
@@ -22,7 +22,7 @@ func Example() {
 	result, _ := expr.Evaluate("sin(30)", opts)
 	fmt.Println("sin(30°) =", result)
 
-	_, err := expr.Evaluate("2pi", expr.DefaultOptions())
+	_, err := expr.Evaluate("2 3", expr.DefaultOptions())
 	var exprErr *expr.Error
 	if errors.As(err, &exprErr) {
 		fmt.Println(exprErr.Kind, "at", exprErr.Pos, "length", exprErr.Len)
@@ -34,8 +34,9 @@ func Example() {
 	// 2^3^2 = 512 (exact: true)
 	// 50% = 0.5 (exact: true)
 	// sqrt(2) = 1.414213562373095048801688724209698 (exact: false)
+	// 2(3+4) = 14 (exact: true)
 	// sin(30°) = 0.5
-	// syntax error at 1 length 2
+	// syntax error at 2 length 1
 }
 
 func ExampleParse() {
