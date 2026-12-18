@@ -72,7 +72,15 @@ is translated; other template functions appear as written.
 | `OutboxOldestRowTooOld` | `outbox_oldest_age_seconds` is over 60 s for a minute |
 | `ConsumerMessagesFailed` | a subscription has a `failed` outcome in the last 5 minutes |
 | `MessageReachedLastDeliveryAttempt` | a message was handled on delivery attempt 5, the last before the dead-letter topic (ADR 0011) |
+| `DeadLetterWaiting` | a dead letter has had status `dead` for more than 15 minutes (a ticket: list it and replay it) |
+| `DeadLetterSubscriptionNotRead` | a `deadletter-<subscription>-dead` subscription holds a message unacked for more than 5 minutes: `deadletter` is down or cannot store |
 | `ContainerRestartsInALoop` | a container in the `calculator` namespace restarted three times or more in 15 minutes |
+
+`DeadLetterSubscriptionNotRead` reads
+`pubsub_googleapis_com:subscription_oldest_unacked_message_age`, which
+Pub/Sub reports and the services do not; `DeadLetterWaiting` reads a gauge
+that the `deadletter` relay sets at each poll, so it does not fire while
+`deadletter` is down, and the other rule does.
 
 `OutboxOldestRowTooOld` reads a gauge that the relay sets at each poll; if
 the relay itself stops, the series goes stale after 5 minutes and the alert
@@ -150,22 +158,35 @@ only, in review.
 | Registered | Prometheus | Type | Labels |
 | --- | --- | --- | --- |
 | `http.server.request.duration` (s) | `http_server_request_duration_seconds` | histogram | `http_route`, `http_request_method`, `http_response_status_code` |
-| `outbox_oldest_age_seconds` (s) | `outbox_oldest_age_seconds` | gauge, `calculate` and `config` | none |
-| `outbox_rows` | `outbox_rows` | gauge, `calculate` and `config` | none |
+| `outbox_oldest_age_seconds` (s) | `outbox_oldest_age_seconds` | gauge, `calculate`, `config` and `deadletter` | none |
+| `outbox_rows` | `outbox_rows` | gauge, `calculate`, `config` and `deadletter` | none |
 | `consumer_messages_total` | `consumer_messages_total` | counter | `subscription`, `outcome` |
 | `consumer_delivery_attempt` | `consumer_delivery_attempt` | histogram, buckets 1 to 5 | `subscription`, `outcome` |
 | `settings_version` | `settings_version` | gauge, every service with a settings client | none |
 | `game_wasm_call_duration_seconds` (s) | `game_wasm_call_duration_seconds` | histogram | `operation` |
+| `deadletter_received_total` | `deadletter_received_total` | counter, `deadletter` | `source_subscription`, `type` |
+| `deadletter_dead_rows` | `deadletter_dead_rows` | gauge, `deadletter` | none |
+| `deadletter_oldest_dead_age_seconds` (s) | `deadletter_oldest_dead_age_seconds` | gauge, `deadletter` | none |
 
 - Request rate and errors come from the duration histogram's `_count`, by
   status.
-- The outbox gauges are read at each relay poll, every 500 ms.
+- The outbox gauges are read at each relay poll, every 500 ms. In
+  `deadletter` the outbox holds replays waiting to be published, and the same
+  poll reads the dead-letter gauges: the rows with status `dead` and the age
+  of the oldest, 0 when there are none.
 - `outcome` is `recorded` or `credited`, `duplicate`, `cleared` (`history` only:
   the event is for a calculation the user has since cleared), `rejected` or
   `failed`;
   for `deadletter` it is `stored`, `duplicate` or `failed`.
 - The delivery attempt is recorded only where the subscription has a
   dead-letter policy, so Pub/Sub counts.
+- `deadletter_received_total` counts a dead letter once, when it is stored;
+  a redelivery is not counted. `source_subscription` is the consumer
+  subscription it came from (`history-calculations`), `type` its event type
+  if it is one of ours, else `unknown`: the attribute is the sender's.
+- A replay is a request: its outcome is the status of
+  `POST /v1/dead-letters/{id}/replay` in the request histogram (202, 404,
+  409), and its publish is the `deadletter` outbox.
 - `operation` is `normalize`, `add`, `sub`, `mul`, `scale`, `cmp` or `format`.
 - Duration buckets are the Prometheus defaults, 5 ms to 10 s.
 
@@ -184,8 +205,14 @@ build, pinned by digest) in the `calculator` namespace. Every service gets
 ConfigMap, so only that variable and the collector's configuration differ
 from the local stack.
 
-- **Traces** go to Cloud Trace (Console, Trace explorer). Sampling is a head
-  ratio in the SDK, `OTEL_TRACES_SAMPLER_ARG=0.1`: 10 % of new traces.
+- **Traces** go to Cloud Trace (Console, Trace explorer). The services send
+  every trace (`OTEL_TRACES_SAMPLER_ARG=1`) and the collector samples by
+  tail: its `tail_sampling` processor holds a trace for 10 s after its first
+  span, then keeps it when a span has status error (a 5xx, a failed call or
+  a failed message) or the trace lasts more than 1 s, and keeps 10 % of the
+  rest. A span that arrives later follows the decision made for its trace.
+  The relay and consumer spans are traces of their own (see Spans), so each
+  is judged on its own.
 - **Metrics** go to Managed Service for Prometheus (Console, Metrics
   Explorer, PromQL). Names and labels are as in the table above. The service
   is `job` and also `service_name`, the replica `instance` and also
@@ -211,8 +238,14 @@ from the local stack.
   Kubernetes service account `collector` by Workload Identity
   (`deploy/tofu/telemetry.tf`).
 
-Sampling is a head ratio: an error is kept with the probability of any trace,
-10 %. Keeping every trace with an error needs a tail sampler ([B-15](../backlog.md)).
+Tail sampling needs every span of a trace in one collector, so the collector
+runs one replica; a second one needs a load-balancing layer that routes by
+trace id first. During a rollout two pods run for a moment and a trace can be
+split between them. Log lines carry `logging.googleapis.com/trace_sampled`
+true for every trace, since the SDK keeps them all, so a line can link to a
+trace the collector dropped. The collector configuration is a ConfigMap: the
+pod restarts on a deploy only when the `calculator/collector-config`
+annotation in `deploy/k8s/collector.yaml` changes with it.
 The alert rules become Cloud Monitoring alert policies through OpenTofu,
 not through Managed Prometheus's rule evaluator: the metrics already reach
 Cloud Monitoring, so a policy reads them with nothing more in the cluster

@@ -1,3 +1,4 @@
 # Series that the platform reports, not the services. One name per line;
 # scripts/check.sh adds them to the series a dashboard or rule may select.
 kubernetes_io:container_restart_count
+pubsub_googleapis_com:subscription_oldest_unacked_message_age

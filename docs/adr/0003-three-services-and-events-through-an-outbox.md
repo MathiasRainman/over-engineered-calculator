@@ -67,3 +67,27 @@ ADR 0008 adds `game` and ADR 0010 adds `config`, joined the same way.
   publish after failures at info level with the count; the attempts between
   are not logged. In `calculate` and `config` the outbox-age gauge shows a
   row that keeps waiting.
+
+## Addition (proposed, 2026-12-11): event ids are kept 120 days after their last delivery
+
+- **Why.** `history.processed_events` and `game.processed_events` were never
+  deleted, so they grew with every calculation.
+- **What changes.** Every hour each consumer deletes the ids whose
+  `processed_at` is more than 120 days old. A redelivery of a known id sets
+  its `processed_at` to now, so the 120 days run from the last delivery.
+- **Why 120 days.** A subscription keeps a message 7 days (the Pub/Sub
+  default), far less than this. The longest gap is a replay (ADR 0011): an
+  event one consumer handled reaches the other's dead-letter topic within the
+  7 days of its subscription, `deadletter` stores it within the 7 days of its
+  own, an operator can replay it up to 90 days after it arrived, and the
+  replay reaches the first consumer within 7 more: 111 days. A replay that
+  fails again comes back as a new dead letter and starts that count again,
+  which is why a redelivery restarts the retention.
+- **History does not depend on it.** An entry is keyed by its calculation id
+  and written with `ON CONFLICT DO NOTHING`, and an event for a calculation
+  at or before a clear writes nothing, so an event whose id was pruned still
+  writes nothing twice; it is logged `recorded` instead of `duplicate`. Game
+  depends on it: a pruned id would pay its bonus and count it again.
+- **Consequence.** The retention is a constant, as the dead-letter retention
+  is, not a runtime setting. Raising the dead-letter retention or a
+  subscription's message retention past it means raising it too.
