@@ -23,8 +23,6 @@ also seen working there.
   `game.processed_events` older than a period stated in an ADR are deleted on
   a timer. The period is longer than the longest redelivery Pub/Sub can make,
   and a test shows that a redelivery inside it is still recognised.
-- **B-26 A test harness for the page's JavaScript.** It starts with presses
-  that must survive closing the page.
 
 ### Observability and cloud
 
@@ -94,4 +92,7 @@ also seen working there.
 - B-17 Metrics and alerts for dead letters: received by source subscription
   and type, the number `dead` and the age of the oldest; two alert rules
   (ADR 0011). The rules take effect in the cloud with B-12.
+- B-26 A test harness for the page's JavaScript under `node --test`
+  (`internal/web/jstest`); presses survive closing or hiding the page
+  (ADR 0005).
 - B-29 The gateway acceptance test serves the listener it opened.
