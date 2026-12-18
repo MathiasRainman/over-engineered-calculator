@@ -56,3 +56,18 @@ WHERE id = $1;
 DELETE FROM deadletter.messages
 WHERE (status = 'replayed' AND replayed_at < now() - interval '30 days')
    OR (status = 'dead' AND received_at < now() - interval '90 days');
+
+-- name: OutboxBacklog :one
+-- The relay's reading for the outbox gauges: replays waiting; age is 0 when
+-- the outbox is empty.
+SELECT count(*)::bigint AS rows,
+       coalesce(extract(epoch FROM now() - min(created_at)), 0)::float8 AS oldest_seconds
+FROM deadletter.outbox;
+
+-- name: DeadBacklog :one
+-- The relay's reading for the dead-letter gauges: messages still dead; age is
+-- 0 when there are none.
+SELECT count(*)::bigint AS rows,
+       coalesce(extract(epoch FROM now() - min(received_at)), 0)::float8 AS oldest_seconds
+FROM deadletter.messages
+WHERE status = 'dead';

@@ -62,7 +62,15 @@ them ([B-12](../backlog.md)).
 | `OutboxOldestRowTooOld` | `outbox_oldest_age_seconds` is over 60 s for a minute |
 | `ConsumerMessagesFailed` | a subscription has a `failed` outcome in the last 5 minutes |
 | `MessageReachedLastDeliveryAttempt` | a message was handled on delivery attempt 5, the last before the dead-letter topic (ADR 0011) |
+| `DeadLetterWaiting` | a dead letter has had status `dead` for more than 15 minutes (a ticket: list it and replay it) |
+| `DeadLetterSubscriptionNotRead` | a `deadletter-<subscription>-dead` subscription holds a message unacked for more than 5 minutes: `deadletter` is down or cannot store |
 | `ContainerRestartsInALoop` | a container in the `calculator` namespace restarted three times or more in 15 minutes |
+
+`DeadLetterSubscriptionNotRead` reads
+`pubsub_googleapis_com:subscription_oldest_unacked_message_age`, which
+Pub/Sub reports and the services do not; `DeadLetterWaiting` reads a gauge
+that the `deadletter` relay sets at each poll, so it does not fire while
+`deadletter` is down, and the other rule does.
 
 `OutboxOldestRowTooOld` reads a gauge that the relay sets at each poll; if
 the relay itself stops, the series goes stale after 5 minutes and the alert
@@ -140,22 +148,35 @@ only, in review.
 | Registered | Prometheus | Type | Labels |
 | --- | --- | --- | --- |
 | `http.server.request.duration` (s) | `http_server_request_duration_seconds` | histogram | `http_route`, `http_request_method`, `http_response_status_code` |
-| `outbox_oldest_age_seconds` (s) | `outbox_oldest_age_seconds` | gauge, `calculate` and `config` | none |
-| `outbox_rows` | `outbox_rows` | gauge, `calculate` and `config` | none |
+| `outbox_oldest_age_seconds` (s) | `outbox_oldest_age_seconds` | gauge, `calculate`, `config` and `deadletter` | none |
+| `outbox_rows` | `outbox_rows` | gauge, `calculate`, `config` and `deadletter` | none |
 | `consumer_messages_total` | `consumer_messages_total` | counter | `subscription`, `outcome` |
 | `consumer_delivery_attempt` | `consumer_delivery_attempt` | histogram, buckets 1 to 5 | `subscription`, `outcome` |
 | `settings_version` | `settings_version` | gauge, every service with a settings client | none |
 | `game_wasm_call_duration_seconds` (s) | `game_wasm_call_duration_seconds` | histogram | `operation` |
+| `deadletter_received_total` | `deadletter_received_total` | counter, `deadletter` | `source_subscription`, `type` |
+| `deadletter_dead_rows` | `deadletter_dead_rows` | gauge, `deadletter` | none |
+| `deadletter_oldest_dead_age_seconds` (s) | `deadletter_oldest_dead_age_seconds` | gauge, `deadletter` | none |
 
 - Request rate and errors come from the duration histogram's `_count`, by
   status.
-- The outbox gauges are read at each relay poll, every 500 ms.
+- The outbox gauges are read at each relay poll, every 500 ms. In
+  `deadletter` the outbox holds replays waiting to be published, and the same
+  poll reads the dead-letter gauges: the rows with status `dead` and the age
+  of the oldest, 0 when there are none.
 - `outcome` is `recorded` or `credited`, `duplicate`, `cleared` (`history` only:
   the event is for a calculation the user has since cleared), `rejected` or
   `failed`;
   for `deadletter` it is `stored`, `duplicate` or `failed`.
 - The delivery attempt is recorded only where the subscription has a
   dead-letter policy, so Pub/Sub counts.
+- `deadletter_received_total` counts a dead letter once, when it is stored;
+  a redelivery is not counted. `source_subscription` is the consumer
+  subscription it came from (`history-calculations`), `type` its event type
+  if it is one of ours, else `unknown`: the attribute is the sender's.
+- A replay is a request: its outcome is the status of
+  `POST /v1/dead-letters/{id}/replay` in the request histogram (202, 404,
+  409), and its publish is the `deadletter` outbox.
 - `operation` is `normalize`, `add`, `sub`, `mul`, `scale`, `cmp` or `format`.
 - Duration buckets are the Prometheus defaults, 5 ms to 10 s.
 

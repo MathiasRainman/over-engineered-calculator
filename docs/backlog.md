@@ -23,10 +23,6 @@ also seen working there.
   `game.processed_events` older than a period stated in an ADR are deleted on
   a timer. The period is longer than the longest redelivery Pub/Sub can make,
   and a test shows that a redelivery inside it is still recognised.
-- **B-29 The gateway acceptance test picks its port by a race.** It asks the
-  system for a free port, closes it and listens again later, so another process
-  can take it first ("address already in use" was seen once in CI). The test
-  keeps its listener, or the server takes an already open one.
 
 ### Observability and cloud
 
@@ -41,10 +37,6 @@ also seen working there.
 - **B-16 The measured cost, and the hosted copy removed after the review.**
   Read the bill after a week and state the figure in `deploy/tofu/README.md`;
   `tofu destroy` when the review is over.
-- **B-17 Metrics and alerts for dead letters.** Messages received by source
-  subscription and type, the number stored `dead`, the age of the oldest, and
-  two alert files, as [ADR 0011](adr/0011-a-dead-letter-service-for-messages-that-cannot-be-consumed.md)
-  lists them. The names go into `internal/platform/telemetry/names.go`.
 - **B-21 Metric batches that Google answers with "Internal error" are
   retried.** The Managed Prometheus exporter cannot; this means sending OTLP
   to Google with the collector's own retry and queue, and an addition to
@@ -97,6 +89,10 @@ also seen working there.
   off and the rest go on (ADR 0003).
 - B-13 The game state carries `rate_now` and `presence`, and the page shows
   the rate that applies.
+- B-17 Metrics and alerts for dead letters: received by source subscription
+  and type, the number `dead` and the age of the oldest; two alert rules
+  (ADR 0011). The rules take effect in the cloud with B-12.
 - B-26 A test harness for the page's JavaScript under `node --test`
   (`internal/web/jstest`); presses survive closing or hiding the page
   (ADR 0005).
+- B-29 The gateway acceptance test serves the listener it opened.
