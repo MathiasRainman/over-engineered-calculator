@@ -64,6 +64,10 @@ No service imports another's packages.
    `history` does, on its own. An event for a calculation made at or before the user's
    removal pays nothing (outcome `removed`; see [Removing a user's data](#removing-a-users-data)).
 
+   Both keep an event id 120 days after its last delivery, which is longer
+   than a dead letter can wait for its replay, and delete older ids every
+   hour ([ADR 0003](adr/0003-three-services-and-events-through-an-outbox.md)).
+
 Sequence diagrams: [one calculation](diagrams/calculate-request.md),
 [login and tokens](diagrams/login.md), [runtime settings](diagrams/settings.md).
 
@@ -568,8 +572,12 @@ resources and `deploy/k8s` holds the manifests.
   calculation. It signs in through Workload Identity Federation, so no key file
   exists. Infrastructure changes are applied by hand with OpenTofu.
 - The alert rule files in `deploy/observability/alerts/` are checked by
-  `tools/obscheck` and are not applied in the cloud
-  ([B-12](backlog.md)).
+  `tools/obscheck`, and `deploy/tofu/alerts.tf` makes one Cloud Monitoring
+  alert policy of each, with an e-mail channel only when the owner gives an
+  address at apply time. Written, not yet applied ([B-12](backlog.md)).
+- The registry deletes images after 30 days and keeps the last ten builds and
+  the `demo` tag, what a rollback by an earlier deploy run needs. Written, not
+  yet applied ([B-27](backlog.md)).
 
 ## Confidential data
 

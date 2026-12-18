@@ -1,0 +1,518 @@
+# Prometheus rule file (ADR 0012, addition of 2026-12-16, proposed): the
+# targets per route group, measured at the gateway over 28 days. Applied in
+# the cloud by OpenTofu; locally it only has to parse. scripts/check.sh checks
+# every metric it names.
+#
+# Each target has two burn-rate rules. Fast: the budget burns 14.4 times the
+# allowed rate over both 1 h and 5 min (about 2 % of the 28-day budget in an
+# hour), a page. Slow: 6 times over both 6 h and 30 min (about 5 % in six
+# hours), a ticket. An error is a 5xx answer; a 4xx is the caller's and
+# counts as good. A slow request is one over the target's bucket boundary.
+#
+# Each rule also needs 100 requests in its long window: with fewer, one or
+# two failures decide the share, so a single failure in a quiet hour cannot
+# page.
+groups:
+  - name: calculator-target-calculate
+    # Make a calculation, through the API or the page.
+    # Targets: 99.5 % of requests without a 5xx; 99 % faster than 0.25 s.
+    rules:
+      - alert: CalculateErrorBudgetFastBurn
+        expr: |
+          (
+            sum(rate(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"POST /v1/calculations|POST /web/calculate", http_response_status_code=~"5.."}[1h]))
+              /
+            sum(rate(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"POST /v1/calculations|POST /web/calculate"}[1h]))
+          ) > 0.072
+          and
+          (
+            sum(rate(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"POST /v1/calculations|POST /web/calculate", http_response_status_code=~"5.."}[5m]))
+              /
+            sum(rate(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"POST /v1/calculations|POST /web/calculate"}[5m]))
+          ) > 0.072
+          and
+          sum(increase(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"POST /v1/calculations|POST /web/calculate"}[1h])) >= 100
+        labels:
+          severity: page
+        annotations:
+          summary: "calculate: 5xx answers burn the 28-day error budget 14.4 times too fast"
+
+      - alert: CalculateErrorBudgetSlowBurn
+        expr: |
+          (
+            sum(rate(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"POST /v1/calculations|POST /web/calculate", http_response_status_code=~"5.."}[6h]))
+              /
+            sum(rate(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"POST /v1/calculations|POST /web/calculate"}[6h]))
+          ) > 0.03
+          and
+          (
+            sum(rate(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"POST /v1/calculations|POST /web/calculate", http_response_status_code=~"5.."}[30m]))
+              /
+            sum(rate(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"POST /v1/calculations|POST /web/calculate"}[30m]))
+          ) > 0.03
+          and
+          sum(increase(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"POST /v1/calculations|POST /web/calculate"}[6h])) >= 100
+        labels:
+          severity: ticket
+        annotations:
+          summary: "calculate: 5xx answers burn the 28-day error budget 6 times too fast"
+
+      - alert: CalculateLatencyBudgetFastBurn
+        expr: |
+          (
+            1 - sum(rate(http_server_request_duration_seconds_bucket{service_name="gateway", http_route=~"POST /v1/calculations|POST /web/calculate", le="0.25"}[1h]))
+              /
+            sum(rate(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"POST /v1/calculations|POST /web/calculate"}[1h]))
+          ) > 0.144
+          and
+          (
+            1 - sum(rate(http_server_request_duration_seconds_bucket{service_name="gateway", http_route=~"POST /v1/calculations|POST /web/calculate", le="0.25"}[5m]))
+              /
+            sum(rate(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"POST /v1/calculations|POST /web/calculate"}[5m]))
+          ) > 0.144
+          and
+          sum(increase(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"POST /v1/calculations|POST /web/calculate"}[1h])) >= 100
+        labels:
+          severity: page
+        annotations:
+          summary: "calculate: requests slower than 0.25 s burn the 28-day budget 14.4 times too fast"
+
+      - alert: CalculateLatencyBudgetSlowBurn
+        expr: |
+          (
+            1 - sum(rate(http_server_request_duration_seconds_bucket{service_name="gateway", http_route=~"POST /v1/calculations|POST /web/calculate", le="0.25"}[6h]))
+              /
+            sum(rate(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"POST /v1/calculations|POST /web/calculate"}[6h]))
+          ) > 0.06
+          and
+          (
+            1 - sum(rate(http_server_request_duration_seconds_bucket{service_name="gateway", http_route=~"POST /v1/calculations|POST /web/calculate", le="0.25"}[30m]))
+              /
+            sum(rate(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"POST /v1/calculations|POST /web/calculate"}[30m]))
+          ) > 0.06
+          and
+          sum(increase(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"POST /v1/calculations|POST /web/calculate"}[6h])) >= 100
+        labels:
+          severity: ticket
+        annotations:
+          summary: "calculate: requests slower than 0.25 s burn the 28-day budget 6 times too fast"
+
+  - name: calculator-target-history
+    # Read, poll or clear the history.
+    # Targets: 99.5 % of requests without a 5xx; 99 % faster than 0.25 s.
+    rules:
+      - alert: HistoryErrorBudgetFastBurn
+        expr: |
+          (
+            sum(rate(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"GET /v1/calculations|GET /v1/calculations/{id}|DELETE /v1/calculations|GET /web/history|GET /web/history/{id}|POST /web/history/clear", http_response_status_code=~"5.."}[1h]))
+              /
+            sum(rate(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"GET /v1/calculations|GET /v1/calculations/{id}|DELETE /v1/calculations|GET /web/history|GET /web/history/{id}|POST /web/history/clear"}[1h]))
+          ) > 0.072
+          and
+          (
+            sum(rate(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"GET /v1/calculations|GET /v1/calculations/{id}|DELETE /v1/calculations|GET /web/history|GET /web/history/{id}|POST /web/history/clear", http_response_status_code=~"5.."}[5m]))
+              /
+            sum(rate(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"GET /v1/calculations|GET /v1/calculations/{id}|DELETE /v1/calculations|GET /web/history|GET /web/history/{id}|POST /web/history/clear"}[5m]))
+          ) > 0.072
+          and
+          sum(increase(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"GET /v1/calculations|GET /v1/calculations/{id}|DELETE /v1/calculations|GET /web/history|GET /web/history/{id}|POST /web/history/clear"}[1h])) >= 100
+        labels:
+          severity: page
+        annotations:
+          summary: "history: 5xx answers burn the 28-day error budget 14.4 times too fast"
+
+      - alert: HistoryErrorBudgetSlowBurn
+        expr: |
+          (
+            sum(rate(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"GET /v1/calculations|GET /v1/calculations/{id}|DELETE /v1/calculations|GET /web/history|GET /web/history/{id}|POST /web/history/clear", http_response_status_code=~"5.."}[6h]))
+              /
+            sum(rate(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"GET /v1/calculations|GET /v1/calculations/{id}|DELETE /v1/calculations|GET /web/history|GET /web/history/{id}|POST /web/history/clear"}[6h]))
+          ) > 0.03
+          and
+          (
+            sum(rate(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"GET /v1/calculations|GET /v1/calculations/{id}|DELETE /v1/calculations|GET /web/history|GET /web/history/{id}|POST /web/history/clear", http_response_status_code=~"5.."}[30m]))
+              /
+            sum(rate(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"GET /v1/calculations|GET /v1/calculations/{id}|DELETE /v1/calculations|GET /web/history|GET /web/history/{id}|POST /web/history/clear"}[30m]))
+          ) > 0.03
+          and
+          sum(increase(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"GET /v1/calculations|GET /v1/calculations/{id}|DELETE /v1/calculations|GET /web/history|GET /web/history/{id}|POST /web/history/clear"}[6h])) >= 100
+        labels:
+          severity: ticket
+        annotations:
+          summary: "history: 5xx answers burn the 28-day error budget 6 times too fast"
+
+      - alert: HistoryLatencyBudgetFastBurn
+        expr: |
+          (
+            1 - sum(rate(http_server_request_duration_seconds_bucket{service_name="gateway", http_route=~"GET /v1/calculations|GET /v1/calculations/{id}|DELETE /v1/calculations|GET /web/history|GET /web/history/{id}|POST /web/history/clear", le="0.25"}[1h]))
+              /
+            sum(rate(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"GET /v1/calculations|GET /v1/calculations/{id}|DELETE /v1/calculations|GET /web/history|GET /web/history/{id}|POST /web/history/clear"}[1h]))
+          ) > 0.144
+          and
+          (
+            1 - sum(rate(http_server_request_duration_seconds_bucket{service_name="gateway", http_route=~"GET /v1/calculations|GET /v1/calculations/{id}|DELETE /v1/calculations|GET /web/history|GET /web/history/{id}|POST /web/history/clear", le="0.25"}[5m]))
+              /
+            sum(rate(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"GET /v1/calculations|GET /v1/calculations/{id}|DELETE /v1/calculations|GET /web/history|GET /web/history/{id}|POST /web/history/clear"}[5m]))
+          ) > 0.144
+          and
+          sum(increase(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"GET /v1/calculations|GET /v1/calculations/{id}|DELETE /v1/calculations|GET /web/history|GET /web/history/{id}|POST /web/history/clear"}[1h])) >= 100
+        labels:
+          severity: page
+        annotations:
+          summary: "history: requests slower than 0.25 s burn the 28-day budget 14.4 times too fast"
+
+      - alert: HistoryLatencyBudgetSlowBurn
+        expr: |
+          (
+            1 - sum(rate(http_server_request_duration_seconds_bucket{service_name="gateway", http_route=~"GET /v1/calculations|GET /v1/calculations/{id}|DELETE /v1/calculations|GET /web/history|GET /web/history/{id}|POST /web/history/clear", le="0.25"}[6h]))
+              /
+            sum(rate(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"GET /v1/calculations|GET /v1/calculations/{id}|DELETE /v1/calculations|GET /web/history|GET /web/history/{id}|POST /web/history/clear"}[6h]))
+          ) > 0.06
+          and
+          (
+            1 - sum(rate(http_server_request_duration_seconds_bucket{service_name="gateway", http_route=~"GET /v1/calculations|GET /v1/calculations/{id}|DELETE /v1/calculations|GET /web/history|GET /web/history/{id}|POST /web/history/clear", le="0.25"}[30m]))
+              /
+            sum(rate(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"GET /v1/calculations|GET /v1/calculations/{id}|DELETE /v1/calculations|GET /web/history|GET /web/history/{id}|POST /web/history/clear"}[30m]))
+          ) > 0.06
+          and
+          sum(increase(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"GET /v1/calculations|GET /v1/calculations/{id}|DELETE /v1/calculations|GET /web/history|GET /web/history/{id}|POST /web/history/clear"}[6h])) >= 100
+        labels:
+          severity: ticket
+        annotations:
+          summary: "history: requests slower than 0.25 s burn the 28-day budget 6 times too fast"
+
+  - name: calculator-target-game
+    # Play the game: read it, press, buy, refactor, read the leaderboard.
+    # Targets: 99.5 % of requests without a 5xx; 99 % faster than 0.25 s.
+    rules:
+      - alert: GameErrorBudgetFastBurn
+        expr: |
+          (
+            sum(rate(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"GET /v1/game|POST /v1/game/presses|POST /v1/game/purchases|POST /v1/game/refactor|GET /v1/game/leaderboard|GET /web/game|POST /web/game/presses|POST /web/game/purchases|POST /web/game/refactor|GET /web/game/leaderboard", http_response_status_code=~"5.."}[1h]))
+              /
+            sum(rate(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"GET /v1/game|POST /v1/game/presses|POST /v1/game/purchases|POST /v1/game/refactor|GET /v1/game/leaderboard|GET /web/game|POST /web/game/presses|POST /web/game/purchases|POST /web/game/refactor|GET /web/game/leaderboard"}[1h]))
+          ) > 0.072
+          and
+          (
+            sum(rate(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"GET /v1/game|POST /v1/game/presses|POST /v1/game/purchases|POST /v1/game/refactor|GET /v1/game/leaderboard|GET /web/game|POST /web/game/presses|POST /web/game/purchases|POST /web/game/refactor|GET /web/game/leaderboard", http_response_status_code=~"5.."}[5m]))
+              /
+            sum(rate(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"GET /v1/game|POST /v1/game/presses|POST /v1/game/purchases|POST /v1/game/refactor|GET /v1/game/leaderboard|GET /web/game|POST /web/game/presses|POST /web/game/purchases|POST /web/game/refactor|GET /web/game/leaderboard"}[5m]))
+          ) > 0.072
+          and
+          sum(increase(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"GET /v1/game|POST /v1/game/presses|POST /v1/game/purchases|POST /v1/game/refactor|GET /v1/game/leaderboard|GET /web/game|POST /web/game/presses|POST /web/game/purchases|POST /web/game/refactor|GET /web/game/leaderboard"}[1h])) >= 100
+        labels:
+          severity: page
+        annotations:
+          summary: "game: 5xx answers burn the 28-day error budget 14.4 times too fast"
+
+      - alert: GameErrorBudgetSlowBurn
+        expr: |
+          (
+            sum(rate(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"GET /v1/game|POST /v1/game/presses|POST /v1/game/purchases|POST /v1/game/refactor|GET /v1/game/leaderboard|GET /web/game|POST /web/game/presses|POST /web/game/purchases|POST /web/game/refactor|GET /web/game/leaderboard", http_response_status_code=~"5.."}[6h]))
+              /
+            sum(rate(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"GET /v1/game|POST /v1/game/presses|POST /v1/game/purchases|POST /v1/game/refactor|GET /v1/game/leaderboard|GET /web/game|POST /web/game/presses|POST /web/game/purchases|POST /web/game/refactor|GET /web/game/leaderboard"}[6h]))
+          ) > 0.03
+          and
+          (
+            sum(rate(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"GET /v1/game|POST /v1/game/presses|POST /v1/game/purchases|POST /v1/game/refactor|GET /v1/game/leaderboard|GET /web/game|POST /web/game/presses|POST /web/game/purchases|POST /web/game/refactor|GET /web/game/leaderboard", http_response_status_code=~"5.."}[30m]))
+              /
+            sum(rate(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"GET /v1/game|POST /v1/game/presses|POST /v1/game/purchases|POST /v1/game/refactor|GET /v1/game/leaderboard|GET /web/game|POST /web/game/presses|POST /web/game/purchases|POST /web/game/refactor|GET /web/game/leaderboard"}[30m]))
+          ) > 0.03
+          and
+          sum(increase(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"GET /v1/game|POST /v1/game/presses|POST /v1/game/purchases|POST /v1/game/refactor|GET /v1/game/leaderboard|GET /web/game|POST /web/game/presses|POST /web/game/purchases|POST /web/game/refactor|GET /web/game/leaderboard"}[6h])) >= 100
+        labels:
+          severity: ticket
+        annotations:
+          summary: "game: 5xx answers burn the 28-day error budget 6 times too fast"
+
+      - alert: GameLatencyBudgetFastBurn
+        expr: |
+          (
+            1 - sum(rate(http_server_request_duration_seconds_bucket{service_name="gateway", http_route=~"GET /v1/game|POST /v1/game/presses|POST /v1/game/purchases|POST /v1/game/refactor|GET /v1/game/leaderboard|GET /web/game|POST /web/game/presses|POST /web/game/purchases|POST /web/game/refactor|GET /web/game/leaderboard", le="0.25"}[1h]))
+              /
+            sum(rate(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"GET /v1/game|POST /v1/game/presses|POST /v1/game/purchases|POST /v1/game/refactor|GET /v1/game/leaderboard|GET /web/game|POST /web/game/presses|POST /web/game/purchases|POST /web/game/refactor|GET /web/game/leaderboard"}[1h]))
+          ) > 0.144
+          and
+          (
+            1 - sum(rate(http_server_request_duration_seconds_bucket{service_name="gateway", http_route=~"GET /v1/game|POST /v1/game/presses|POST /v1/game/purchases|POST /v1/game/refactor|GET /v1/game/leaderboard|GET /web/game|POST /web/game/presses|POST /web/game/purchases|POST /web/game/refactor|GET /web/game/leaderboard", le="0.25"}[5m]))
+              /
+            sum(rate(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"GET /v1/game|POST /v1/game/presses|POST /v1/game/purchases|POST /v1/game/refactor|GET /v1/game/leaderboard|GET /web/game|POST /web/game/presses|POST /web/game/purchases|POST /web/game/refactor|GET /web/game/leaderboard"}[5m]))
+          ) > 0.144
+          and
+          sum(increase(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"GET /v1/game|POST /v1/game/presses|POST /v1/game/purchases|POST /v1/game/refactor|GET /v1/game/leaderboard|GET /web/game|POST /web/game/presses|POST /web/game/purchases|POST /web/game/refactor|GET /web/game/leaderboard"}[1h])) >= 100
+        labels:
+          severity: page
+        annotations:
+          summary: "game: requests slower than 0.25 s burn the 28-day budget 14.4 times too fast"
+
+      - alert: GameLatencyBudgetSlowBurn
+        expr: |
+          (
+            1 - sum(rate(http_server_request_duration_seconds_bucket{service_name="gateway", http_route=~"GET /v1/game|POST /v1/game/presses|POST /v1/game/purchases|POST /v1/game/refactor|GET /v1/game/leaderboard|GET /web/game|POST /web/game/presses|POST /web/game/purchases|POST /web/game/refactor|GET /web/game/leaderboard", le="0.25"}[6h]))
+              /
+            sum(rate(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"GET /v1/game|POST /v1/game/presses|POST /v1/game/purchases|POST /v1/game/refactor|GET /v1/game/leaderboard|GET /web/game|POST /web/game/presses|POST /web/game/purchases|POST /web/game/refactor|GET /web/game/leaderboard"}[6h]))
+          ) > 0.06
+          and
+          (
+            1 - sum(rate(http_server_request_duration_seconds_bucket{service_name="gateway", http_route=~"GET /v1/game|POST /v1/game/presses|POST /v1/game/purchases|POST /v1/game/refactor|GET /v1/game/leaderboard|GET /web/game|POST /web/game/presses|POST /web/game/purchases|POST /web/game/refactor|GET /web/game/leaderboard", le="0.25"}[30m]))
+              /
+            sum(rate(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"GET /v1/game|POST /v1/game/presses|POST /v1/game/purchases|POST /v1/game/refactor|GET /v1/game/leaderboard|GET /web/game|POST /web/game/presses|POST /web/game/purchases|POST /web/game/refactor|GET /web/game/leaderboard"}[30m]))
+          ) > 0.06
+          and
+          sum(increase(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"GET /v1/game|POST /v1/game/presses|POST /v1/game/purchases|POST /v1/game/refactor|GET /v1/game/leaderboard|GET /web/game|POST /web/game/presses|POST /web/game/purchases|POST /web/game/refactor|GET /web/game/leaderboard"}[6h])) >= 100
+        labels:
+          severity: ticket
+        annotations:
+          summary: "game: requests slower than 0.25 s burn the 28-day budget 6 times too fast"
+
+  - name: calculator-target-settings
+    # Read or change runtime settings; the page calls config.
+    # Targets: 99.5 % of requests without a 5xx; 99 % faster than 0.25 s.
+    rules:
+      - alert: SettingsErrorBudgetFastBurn
+        expr: |
+          (
+            sum(rate(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"GET /settings|POST /web/settings", http_response_status_code=~"5.."}[1h]))
+              /
+            sum(rate(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"GET /settings|POST /web/settings"}[1h]))
+          ) > 0.072
+          and
+          (
+            sum(rate(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"GET /settings|POST /web/settings", http_response_status_code=~"5.."}[5m]))
+              /
+            sum(rate(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"GET /settings|POST /web/settings"}[5m]))
+          ) > 0.072
+          and
+          sum(increase(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"GET /settings|POST /web/settings"}[1h])) >= 100
+        labels:
+          severity: page
+        annotations:
+          summary: "settings: 5xx answers burn the 28-day error budget 14.4 times too fast"
+
+      - alert: SettingsErrorBudgetSlowBurn
+        expr: |
+          (
+            sum(rate(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"GET /settings|POST /web/settings", http_response_status_code=~"5.."}[6h]))
+              /
+            sum(rate(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"GET /settings|POST /web/settings"}[6h]))
+          ) > 0.03
+          and
+          (
+            sum(rate(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"GET /settings|POST /web/settings", http_response_status_code=~"5.."}[30m]))
+              /
+            sum(rate(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"GET /settings|POST /web/settings"}[30m]))
+          ) > 0.03
+          and
+          sum(increase(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"GET /settings|POST /web/settings"}[6h])) >= 100
+        labels:
+          severity: ticket
+        annotations:
+          summary: "settings: 5xx answers burn the 28-day error budget 6 times too fast"
+
+      - alert: SettingsLatencyBudgetFastBurn
+        expr: |
+          (
+            1 - sum(rate(http_server_request_duration_seconds_bucket{service_name="gateway", http_route=~"GET /settings|POST /web/settings", le="0.25"}[1h]))
+              /
+            sum(rate(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"GET /settings|POST /web/settings"}[1h]))
+          ) > 0.144
+          and
+          (
+            1 - sum(rate(http_server_request_duration_seconds_bucket{service_name="gateway", http_route=~"GET /settings|POST /web/settings", le="0.25"}[5m]))
+              /
+            sum(rate(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"GET /settings|POST /web/settings"}[5m]))
+          ) > 0.144
+          and
+          sum(increase(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"GET /settings|POST /web/settings"}[1h])) >= 100
+        labels:
+          severity: page
+        annotations:
+          summary: "settings: requests slower than 0.25 s burn the 28-day budget 14.4 times too fast"
+
+      - alert: SettingsLatencyBudgetSlowBurn
+        expr: |
+          (
+            1 - sum(rate(http_server_request_duration_seconds_bucket{service_name="gateway", http_route=~"GET /settings|POST /web/settings", le="0.25"}[6h]))
+              /
+            sum(rate(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"GET /settings|POST /web/settings"}[6h]))
+          ) > 0.06
+          and
+          (
+            1 - sum(rate(http_server_request_duration_seconds_bucket{service_name="gateway", http_route=~"GET /settings|POST /web/settings", le="0.25"}[30m]))
+              /
+            sum(rate(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"GET /settings|POST /web/settings"}[30m]))
+          ) > 0.06
+          and
+          sum(increase(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"GET /settings|POST /web/settings"}[6h])) >= 100
+        labels:
+          severity: ticket
+        annotations:
+          summary: "settings: requests slower than 0.25 s burn the 28-day budget 6 times too fast"
+
+  - name: calculator-target-pages
+    # Load a page or a static file. The home page reads the history, but a failed read shows in the page, not as a 5xx.
+    # Targets: 99.9 % of requests without a 5xx; 99 % faster than 0.1 s.
+    rules:
+      - alert: PagesErrorBudgetFastBurn
+        expr: |
+          (
+            sum(rate(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"GET /[{][$][}]|GET /game|GET /web/static/{file}|GET /docs/|GET /openapi.yaml", http_response_status_code=~"5.."}[1h]))
+              /
+            sum(rate(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"GET /[{][$][}]|GET /game|GET /web/static/{file}|GET /docs/|GET /openapi.yaml"}[1h]))
+          ) > 0.0144
+          and
+          (
+            sum(rate(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"GET /[{][$][}]|GET /game|GET /web/static/{file}|GET /docs/|GET /openapi.yaml", http_response_status_code=~"5.."}[5m]))
+              /
+            sum(rate(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"GET /[{][$][}]|GET /game|GET /web/static/{file}|GET /docs/|GET /openapi.yaml"}[5m]))
+          ) > 0.0144
+          and
+          sum(increase(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"GET /[{][$][}]|GET /game|GET /web/static/{file}|GET /docs/|GET /openapi.yaml"}[1h])) >= 100
+        labels:
+          severity: page
+        annotations:
+          summary: "pages: 5xx answers burn the 28-day error budget 14.4 times too fast"
+
+      - alert: PagesErrorBudgetSlowBurn
+        expr: |
+          (
+            sum(rate(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"GET /[{][$][}]|GET /game|GET /web/static/{file}|GET /docs/|GET /openapi.yaml", http_response_status_code=~"5.."}[6h]))
+              /
+            sum(rate(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"GET /[{][$][}]|GET /game|GET /web/static/{file}|GET /docs/|GET /openapi.yaml"}[6h]))
+          ) > 0.006
+          and
+          (
+            sum(rate(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"GET /[{][$][}]|GET /game|GET /web/static/{file}|GET /docs/|GET /openapi.yaml", http_response_status_code=~"5.."}[30m]))
+              /
+            sum(rate(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"GET /[{][$][}]|GET /game|GET /web/static/{file}|GET /docs/|GET /openapi.yaml"}[30m]))
+          ) > 0.006
+          and
+          sum(increase(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"GET /[{][$][}]|GET /game|GET /web/static/{file}|GET /docs/|GET /openapi.yaml"}[6h])) >= 100
+        labels:
+          severity: ticket
+        annotations:
+          summary: "pages: 5xx answers burn the 28-day error budget 6 times too fast"
+
+      - alert: PagesLatencyBudgetFastBurn
+        expr: |
+          (
+            1 - sum(rate(http_server_request_duration_seconds_bucket{service_name="gateway", http_route=~"GET /[{][$][}]|GET /game|GET /web/static/{file}|GET /docs/|GET /openapi.yaml", le="0.1"}[1h]))
+              /
+            sum(rate(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"GET /[{][$][}]|GET /game|GET /web/static/{file}|GET /docs/|GET /openapi.yaml"}[1h]))
+          ) > 0.144
+          and
+          (
+            1 - sum(rate(http_server_request_duration_seconds_bucket{service_name="gateway", http_route=~"GET /[{][$][}]|GET /game|GET /web/static/{file}|GET /docs/|GET /openapi.yaml", le="0.1"}[5m]))
+              /
+            sum(rate(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"GET /[{][$][}]|GET /game|GET /web/static/{file}|GET /docs/|GET /openapi.yaml"}[5m]))
+          ) > 0.144
+          and
+          sum(increase(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"GET /[{][$][}]|GET /game|GET /web/static/{file}|GET /docs/|GET /openapi.yaml"}[1h])) >= 100
+        labels:
+          severity: page
+        annotations:
+          summary: "pages: requests slower than 0.1 s burn the 28-day budget 14.4 times too fast"
+
+      - alert: PagesLatencyBudgetSlowBurn
+        expr: |
+          (
+            1 - sum(rate(http_server_request_duration_seconds_bucket{service_name="gateway", http_route=~"GET /[{][$][}]|GET /game|GET /web/static/{file}|GET /docs/|GET /openapi.yaml", le="0.1"}[6h]))
+              /
+            sum(rate(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"GET /[{][$][}]|GET /game|GET /web/static/{file}|GET /docs/|GET /openapi.yaml"}[6h]))
+          ) > 0.06
+          and
+          (
+            1 - sum(rate(http_server_request_duration_seconds_bucket{service_name="gateway", http_route=~"GET /[{][$][}]|GET /game|GET /web/static/{file}|GET /docs/|GET /openapi.yaml", le="0.1"}[30m]))
+              /
+            sum(rate(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"GET /[{][$][}]|GET /game|GET /web/static/{file}|GET /docs/|GET /openapi.yaml"}[30m]))
+          ) > 0.06
+          and
+          sum(increase(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"GET /[{][$][}]|GET /game|GET /web/static/{file}|GET /docs/|GET /openapi.yaml"}[6h])) >= 100
+        labels:
+          severity: ticket
+        annotations:
+          summary: "pages: requests slower than 0.1 s burn the 28-day budget 6 times too fast"
+
+  - name: calculator-target-login
+    # Log in and out; the callback calls the login server.
+    # Targets: 99 % of requests without a 5xx; 99 % faster than 1 s.
+    rules:
+      - alert: LoginErrorBudgetFastBurn
+        expr: |
+          (
+            sum(rate(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"GET /auth/login|GET /auth/callback|POST /auth/logout", http_response_status_code=~"5.."}[1h]))
+              /
+            sum(rate(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"GET /auth/login|GET /auth/callback|POST /auth/logout"}[1h]))
+          ) > 0.144
+          and
+          (
+            sum(rate(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"GET /auth/login|GET /auth/callback|POST /auth/logout", http_response_status_code=~"5.."}[5m]))
+              /
+            sum(rate(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"GET /auth/login|GET /auth/callback|POST /auth/logout"}[5m]))
+          ) > 0.144
+          and
+          sum(increase(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"GET /auth/login|GET /auth/callback|POST /auth/logout"}[1h])) >= 100
+        labels:
+          severity: page
+        annotations:
+          summary: "login: 5xx answers burn the 28-day error budget 14.4 times too fast"
+
+      - alert: LoginErrorBudgetSlowBurn
+        expr: |
+          (
+            sum(rate(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"GET /auth/login|GET /auth/callback|POST /auth/logout", http_response_status_code=~"5.."}[6h]))
+              /
+            sum(rate(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"GET /auth/login|GET /auth/callback|POST /auth/logout"}[6h]))
+          ) > 0.06
+          and
+          (
+            sum(rate(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"GET /auth/login|GET /auth/callback|POST /auth/logout", http_response_status_code=~"5.."}[30m]))
+              /
+            sum(rate(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"GET /auth/login|GET /auth/callback|POST /auth/logout"}[30m]))
+          ) > 0.06
+          and
+          sum(increase(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"GET /auth/login|GET /auth/callback|POST /auth/logout"}[6h])) >= 100
+        labels:
+          severity: ticket
+        annotations:
+          summary: "login: 5xx answers burn the 28-day error budget 6 times too fast"
+
+      - alert: LoginLatencyBudgetFastBurn
+        expr: |
+          (
+            1 - sum(rate(http_server_request_duration_seconds_bucket{service_name="gateway", http_route=~"GET /auth/login|GET /auth/callback|POST /auth/logout", le="1"}[1h]))
+              /
+            sum(rate(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"GET /auth/login|GET /auth/callback|POST /auth/logout"}[1h]))
+          ) > 0.144
+          and
+          (
+            1 - sum(rate(http_server_request_duration_seconds_bucket{service_name="gateway", http_route=~"GET /auth/login|GET /auth/callback|POST /auth/logout", le="1"}[5m]))
+              /
+            sum(rate(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"GET /auth/login|GET /auth/callback|POST /auth/logout"}[5m]))
+          ) > 0.144
+          and
+          sum(increase(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"GET /auth/login|GET /auth/callback|POST /auth/logout"}[1h])) >= 100
+        labels:
+          severity: page
+        annotations:
+          summary: "login: requests slower than 1 s burn the 28-day budget 14.4 times too fast"
+
+      - alert: LoginLatencyBudgetSlowBurn
+        expr: |
+          (
+            1 - sum(rate(http_server_request_duration_seconds_bucket{service_name="gateway", http_route=~"GET /auth/login|GET /auth/callback|POST /auth/logout", le="1"}[6h]))
+              /
+            sum(rate(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"GET /auth/login|GET /auth/callback|POST /auth/logout"}[6h]))
+          ) > 0.06
+          and
+          (
+            1 - sum(rate(http_server_request_duration_seconds_bucket{service_name="gateway", http_route=~"GET /auth/login|GET /auth/callback|POST /auth/logout", le="1"}[30m]))
+              /
+            sum(rate(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"GET /auth/login|GET /auth/callback|POST /auth/logout"}[30m]))
+          ) > 0.06
+          and
+          sum(increase(http_server_request_duration_seconds_count{service_name="gateway", http_route=~"GET /auth/login|GET /auth/callback|POST /auth/logout"}[6h])) >= 100
+        labels:
+          severity: ticket
+        annotations:
+          summary: "login: requests slower than 1 s burn the 28-day budget 6 times too fast"

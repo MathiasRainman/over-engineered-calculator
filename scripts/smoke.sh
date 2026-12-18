@@ -168,7 +168,7 @@ demo=$TOKEN
 TOKEN=
 expect GET /v1/game -- 401 '.status == 401'
 TOKEN=$demo
-expect GET /v1/game -- 200 '(.balance.display | type) == "string" and (.operators | length) == 8 and .refactor.threshold.exponent >= 6'
+expect GET /v1/game -- 200 '(.balance.display | type) == "string" and (.operators | length) == 11 and .refactor.threshold.exponent >= 6'
 calcs=$(jq -r .calculations "$tmp")
 expect POST /v1/game/presses '{"count":1}' -- 200 '.accepted <= 1 and .game.presses >= .accepted'
 expect POST /v1/game/presses '{"count":0}' -- 400 '.errors[0].field == "count"'

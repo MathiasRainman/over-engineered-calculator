@@ -22,6 +22,18 @@ func (q *Queries) DeletePlayer(ctx context.Context, userID string) error {
 	return err
 }
 
+const deleteProcessedEventsBefore = `-- name: DeleteProcessedEventsBefore :execrows
+DELETE FROM game.processed_events WHERE processed_at < $1
+`
+
+func (q *Queries) DeleteProcessedEventsBefore(ctx context.Context, before time.Time) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteProcessedEventsBefore, before)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const ensurePlayer = `-- name: EnsurePlayer :exec
 INSERT INTO game.players (user_id, username, settled_at, press_at, active_at)
 VALUES ($1, $2, $3, $3, $3)
@@ -246,6 +258,16 @@ func (q *Queries) RemovedSince(ctx context.Context, arg RemovedSinceParams) (boo
 	var removed bool
 	err := row.Scan(&removed)
 	return removed, err
+}
+
+const touchProcessedEvent = `-- name: TouchProcessedEvent :exec
+UPDATE game.processed_events SET processed_at = now() WHERE event_id = $1
+`
+
+// A redelivery starts the id's retention again.
+func (q *Queries) TouchProcessedEvent(ctx context.Context, eventID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, touchProcessedEvent, eventID)
+	return err
 }
 
 const updatePlayer = `-- name: UpdatePlayer :exec

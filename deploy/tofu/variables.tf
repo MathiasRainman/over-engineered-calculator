@@ -38,3 +38,15 @@ variable "demo_password" {
   type        = string
   default     = "demo"
 }
+
+variable "alert_email" {
+  description = "Address that the alert policies notify by e-mail. Unset: the policies exist and notify nobody. Never commit it; pass it in terraform.tfvars or TF_VAR_alert_email."
+  type        = string
+  default     = null
+  sensitive   = true
+
+  validation {
+    condition     = var.alert_email == null || can(regex("^[^@\\s]+@[^@\\s]+$", var.alert_email))
+    error_message = "alert_email must be one e-mail address, or unset."
+  }
+}
