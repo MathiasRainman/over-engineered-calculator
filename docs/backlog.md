@@ -23,10 +23,6 @@ also seen working there.
   `game.processed_events` older than a period stated in an ADR are deleted on
   a timer. The period is longer than the longest redelivery Pub/Sub can make,
   and a test shows that a redelivery inside it is still recognised.
-- **B-29 The gateway acceptance test picks its port by a race.** It asks the
-  system for a free port, closes it and listens again later, so another process
-  can take it first ("address already in use" was seen once in CI). The test
-  keeps its listener, or the server takes an already open one.
 - **B-26 A test harness for the page's JavaScript.** It starts with presses
   that must survive closing the page.
 
@@ -98,3 +94,4 @@ also seen working there.
 - B-17 Metrics and alerts for dead letters: received by source subscription
   and type, the number `dead` and the age of the oldest; two alert rules
   (ADR 0011). The rules take effect in the cloud with B-12.
+- B-29 The gateway acceptance test serves the listener it opened.
