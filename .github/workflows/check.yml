@@ -36,6 +36,11 @@ jobs:
           cache-dependency-path: |
             go.sum
             tools/go.sum
+      # Node runs the page JavaScript tests and nothing else; no packages.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26"
+          package-manager-cache: false
       # setup-go caches the Go modules and the build cache, which also holds
       # the linters built from tools/go.mod. golangci-lint keeps its analysis
       # results in a cache of its own.

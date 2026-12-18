@@ -100,6 +100,49 @@ open and says logs already have the shape Cloud Logging reads.
   [B-16](../backlog.md).
 - Not decided: a service-level objective per route ([B-22](../backlog.md)).
 
+## Addition (2026-12-11): tail sampling in the cloud collector
+
+- **Why.** The head ratio of 10 % in the SDK kept a trace with an error at
+  the same 10 % as any other, so most failures had no trace (B-15).
+- **What changes.** In the cloud the SDK keeps every trace
+  (`OTEL_TRACES_SAMPLER_ARG=1`) and the collector decides: its
+  `tail_sampling` processor (in the contrib build already in use) waits 10 s
+  after a trace's first span, then keeps the trace when a span has status
+  error or the trace lasts more than 1 s, and 10 % of the rest. Spans that
+  arrive after the decision follow it. Locally nothing changes: the ratio is
+  1 and there is no tail sampler.
+- **One collector.** All spans of a trace must reach the same collector, so
+  it runs one replica. A second replica needs a first layer that routes by
+  trace id (the `loadbalancing` exporter) and is not built. A rollout runs
+  two pods for a moment and can split a trace.
+- **Costs.** The services send every span to the collector, which holds up
+  to 20 000 traces in memory within its 256 MiB limit. Cloud Trace receives
+  more than before: every error and every slow trace. Log lines say
+  `trace_sampled` for every trace, so a line can link to a dropped trace.
+
+## Addition (proposed, 2026-12-11): alert rules as Cloud Monitoring alert policies
+
+- **Why.** The decision above says OpenTofu applies the alert rules, but not
+  how, nor who is told when one fires.
+- **What changes.** `deploy/tofu/alerts.tf` reads the rule files at plan
+  time and makes one Cloud Monitoring alert policy per alerting rule, with a
+  PromQL condition holding the rule's `expr`, `for` and labels. The rule
+  files stay the only copy. The metrics already reach Cloud Monitoring
+  through the collector's Managed Prometheus exporter, and the restart rule
+  reads a series GKE writes there, so a policy evaluates them with nothing
+  added to the cluster.
+- **Who is told.** An e-mail channel exists only when `alert_email` is given
+  at apply time; the variable has no value in the repo. Without it the
+  policies open incidents in the Console and notify nobody.
+- **Limits.** A rule must be an alerting rule with a `for` of one unit and
+  `severity` `page` (policy severity critical) or `ticket` (warning); the
+  plan stops otherwise. Only `{{ $labels.x }}` in a summary is translated.
+- **Alternative.** Managed Prometheus's rule evaluator with `Rules`
+  resources in `deploy/k8s`: the files would apply almost unchanged, but it
+  needs managed collection's evaluator and an Alertmanager with its own
+  receiver configuration in the cluster, for metrics the collector does not
+  scrape that way.
+
 ## Addition (proposed, 2026-12-16): a target per route group
 
 Status of this section: Proposed. The rest of this record is accepted; this

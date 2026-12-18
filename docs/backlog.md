@@ -19,34 +19,23 @@ also seen working there.
   the code are cut; a hand-built mechanism is replaced only where the existing
   tests show the same behaviour. The pull request gives the lines before and
   after.
-- **B-11 Old event ids are pruned.** Rows of `history.processed_events` and
-  `game.processed_events` older than a period stated in an ADR are deleted on
-  a timer. The period is longer than the longest redelivery Pub/Sub can make,
-  and a test shows that a redelivery inside it is still recognised.
-- **B-29 The gateway acceptance test picks its port by a race.** It asks the
-  system for a free port, closes it and listens again later, so another process
-  can take it first ("address already in use" was seen once in CI). The test
-  keeps its listener, or the server takes an already open one.
-- **B-26 A test harness for the page's JavaScript.** It starts with presses
-  that must survive closing the page.
 
 ### Observability and cloud
 
-- **B-12 Alert rules applied by OpenTofu.** The files in
-  `deploy/observability/alerts/` are checked by `tools/obscheck` and evaluated
-  nowhere. Needs a Cloud Monitoring alert policy in `deploy/tofu` for each
-  rule, and the same rules kept as the single source.
-- **B-15 Tail sampling in the cloud collector.** A trace with an error is
-  always kept. Needs the SDK ratio at 1, a `tail_sampling` processor in
-  `deploy/k8s/collector.yaml` (the collector holds spans in memory until a
-  trace ends) and an addition to ADR 0012.
+- **B-12 Alert rules applied by OpenTofu.** Written, applied by the owner
+  with `tofu apply`: `deploy/tofu/alerts.tf` makes one Cloud Monitoring alert
+  policy per rule, read from the rule files, which stay the single source
+  (ADR 0012, addition of 2026-12-11). Done once the owner, in `deploy/tofu`,
+  has run `tofu init -backend-config="bucket=oec-mathias-test-tofu-state"`,
+  `tofu plan -out=plan` (with `TF_VAR_alert_email` set to be notified) and
+  `tofu apply plan`, and the five policies show in Monitoring, Alerting.
+- **B-15 Tail sampling in the cloud collector.** Written: errors and traces
+  over 1 s are kept, 10 % of the rest (ADR 0012, addition of 2026-12-11),
+  checked with the collector's `validate`. It takes effect at the next
+  deploy; done when the hosted copy shows an error trace in Cloud Trace.
 - **B-16 The measured cost, and the hosted copy removed after the review.**
   Read the bill after a week and state the figure in `deploy/tofu/README.md`;
   `tofu destroy` when the review is over.
-- **B-17 Metrics and alerts for dead letters.** Messages received by source
-  subscription and type, the number stored `dead`, the age of the oldest, and
-  two alert files, as [ADR 0011](adr/0011-a-dead-letter-service-for-messages-that-cannot-be-consumed.md)
-  lists them. The names go into `internal/platform/telemetry/names.go`.
 - **B-21 Metric batches that Google answers with "Internal error" are
   retried.** The Managed Prometheus exporter cannot; this means sending OTLP
   to Google with the collector's own retry and queue, and an addition to
@@ -57,8 +46,13 @@ also seen working there.
   days, with burn-rate alerts in
   `deploy/observability/alerts/route-targets.yaml`. The owner accepts the
   groups and numbers, or changes them. **Needs a decision.**
-- **B-27 Old images and revisions are pruned.** A cleanup policy on the
-  Artifact Registry repository in `deploy/tofu/registry.tf`.
+- **B-27 Old images and revisions are pruned.** Written, applied by the owner
+  with `tofu apply` (the same plan and apply as B-12): cleanup policies in
+  `deploy/tofu/registry.tf` delete images older than 30 days and keep the
+  last ten builds and the `demo` tag. Done once applied and, a day later,
+  `gcloud artifacts docker images list` shows no image older than that
+  besides those. Revisions need nothing: a Deployment keeps ten old
+  ReplicaSets, the Kubernetes default.
 
 ### Features
 
@@ -101,5 +95,13 @@ also seen working there.
 - B-10 Tests for a relay killed between publish and delete and for a slow
   consumer (`cmd/calculate`, `cmd/history`); a row that cannot publish backs
   off and the rest go on (ADR 0003).
+- B-11 Event ids are pruned 120 days after their last delivery (ADR 0003).
 - B-13 The game state carries `rate_now` and `presence`, and the page shows
   the rate that applies.
+- B-17 Metrics and alerts for dead letters: received by source subscription
+  and type, the number `dead` and the age of the oldest; two alert rules
+  (ADR 0011). The rules take effect in the cloud with B-12.
+- B-26 A test harness for the page's JavaScript under `node --test`
+  (`internal/web/jstest`); presses survive closing or hiding the page
+  (ADR 0005).
+- B-29 The gateway acceptance test serves the listener it opened.

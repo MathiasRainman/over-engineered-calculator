@@ -122,6 +122,7 @@ func (svc *Service) store(ctx context.Context, source, topic, messageID string, 
 	if affected == 0 {
 		return outcomeDuplicate, nil
 	}
+	svc.dead.Received(ctx, source, metricType(attrs[events.AttrType]))
 	return outcomeStored, nil
 }
 
@@ -141,4 +142,17 @@ func deliveryAttempts(attrs map[string]string) *int32 {
 		return nil
 	}
 	return new(int32(count))
+}
+
+// typeUnknown is the type label of a dead letter whose type is absent or not
+// one of ours: the attribute is the sender's, so it never becomes a label as is.
+const typeUnknown = "unknown"
+
+// metricType bounds the type label to the known event types.
+func metricType(eventType string) string {
+	switch eventType {
+	case events.TypeCalculationPerformed, events.TypeConfigChanged:
+		return eventType
+	}
+	return typeUnknown
 }
