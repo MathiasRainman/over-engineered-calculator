@@ -17,6 +17,13 @@ import (
 // messageTimeout bounds one message, also after shutdown has begun.
 const messageTimeout = 5 * time.Second
 
+// ProcessedRetention is how long an event id is kept after its last delivery
+// (ADR 0003): longer than a dead letter can wait for its replay.
+const ProcessedRetention = 120 * 24 * time.Hour
+
+// PruneInterval is how often Prune deletes old event ids.
+const PruneInterval = time.Hour
+
 // Message outcomes, as logged.
 const (
 	outcomeCredited  = "credited"
@@ -93,7 +100,7 @@ func (svc *Service) credit(ctx context.Context, attrs map[string]string, data []
 		}
 		if count == 0 {
 			outcome = outcomeDuplicate
-			return nil
+			return queries.TouchProcessedEvent(ctx, eventID)
 		}
 		engine.settle(player, now)
 		if engine.bonusAllowed(player, now) {
@@ -117,4 +124,25 @@ func (svc *Service) credit(ctx context.Context, attrs map[string]string, data []
 		return outcomeFailed, fmt.Errorf("credit event: %w", err)
 	}
 	return outcome, nil
+}
+
+// Prune deletes the event ids older than ProcessedRetention at once and then
+// every interval until ctx is done.
+func (svc *Service) Prune(ctx context.Context, interval time.Duration) {
+	tick := time.NewTicker(interval)
+	defer tick.Stop()
+	for {
+		count, err := svc.queries.DeleteProcessedEventsBefore(ctx, time.Now().Add(-ProcessedRetention))
+		switch {
+		case err != nil && ctx.Err() == nil:
+			svc.logger.ErrorContext(ctx, "pruning processed events failed; retrying at the next run", logging.KeyError, err.Error())
+		case err == nil && count > 0:
+			svc.logger.InfoContext(ctx, "processed events pruned", "deleted", count)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+	}
 }
