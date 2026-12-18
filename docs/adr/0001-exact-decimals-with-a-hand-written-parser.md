@@ -76,17 +76,23 @@ multiplies: `2pi`, `2(3)`, `(1+2)(3+4)`, `2 sin(30)`, `3!pi`. In the grammar
 of `internal/expr/doc.go`:
 
 ```ebnf
-term    = unary { ("*" | "/") unary | implied } .
-implied = ( name | name "(" [ expr { "," expr } ] ")" | "(" expr ")" )
-          { "!" | "%" } [ "^" unary ] .
+term     = unary { ("*" | "/") unary } .
+unary    = ("+" | "-") unary | implied .
+implied  = power { factor } .
+factor   = atom { "!" | "%" } [ "^" exponent ] .
+power    = postfix [ "^" exponent ] .
+exponent = ("+" | "-") exponent | power .
 ```
 
-- **Precedence.** Implicit multiplication is `*`: the same precedence, left
-  to right, and the right operand is what `*` would take. So `1/2pi` is
-  `(1/2)*pi`, `2^3pi` is `(2^3)*pi`, `2pi^2` is `2*(pi^2)`, `-2pi` is
-  `(-2)*pi`, `2pi!` is `2*(pi!)` and `2(3)!` is `12`. A tighter binding
-  (`1/2pi` as `1/(2pi)`) is a textbook habit but makes `2pi` and `2*pi`
-  differ, which no explicit form shows.
+- **Precedence.** An implied product binds tighter than `*`, `/` and a sign,
+  and looser than `^` and the postfix operators, as it reads on paper:
+  `1/2pi` is `1/(2*pi)`, `2pi/2pi` is `1`, `6/2(1+2)` is `1` and `-2pi` is
+  `-(2*pi)`; `2pi^2` is `2*(pi^2)`, `2pi!` is `2*(pi!)` and `2(3)!` is `12`.
+  Inside the product the factors multiply left to right: `2pi(3)` is
+  `(2*pi)*3`.
+- **An exponent takes no implied product.** `2^3pi` is `(2^3)*pi` and
+  `2^-3pi` is `(2^-3)*pi`, as `3x^2y` reads in a line of text. A longer
+  exponent needs parentheses: `2^(3pi)`.
 - **A number never starts an implied factor.** `2 3`, `(1+2)3`, `pi 2` and
   `3!2` are errors, "missing operator before number", at the second number:
   `2 3` is as likely a mistyped `23` as a product, and `3!2` reads as
@@ -98,11 +104,21 @@ implied = ( name | name "(" [ expr { "," expr } ] ")" | "(" expr ")" )
   and `2e+x` multiply by `e`, as the lexer already decides.
 - **Not after `%`.** `7%(2)` and `50%pi` stay errors with the modulo hint, as
   `7 % 2` does, since many read `%` there as modulo.
-- **Output.** The canonical form and the steps print an explicit `*`
-  (`2pi` is `2 * pi`), so the canonical form still parses back to the same
-  tree.
+- **Output.** The canonical form and the steps print the `*`, and
+  parentheses where the product binds tighter than `*` would: `2pi` is
+  `2 * pi`, `1/2pi` is `1 / (2 * pi)`, `-2pi` is `-(2 * pi)`. So the steps
+  show how the input was read, and the canonical form still parses back to
+  the same tree.
+- **Depth.** Because the canonical form may put an implied product in
+  parentheses, the product counts as one level of nesting against
+  `max_depth`. Otherwise an input within the limit could have a canonical
+  form beyond it.
 
-Rejected: implicit multiplication tighter than `*` and `/` (see above); a
-number after a closing parenthesis or a postfix operator (`(1+2)3`, `3!2`),
-for the reason above; splitting unknown names into constants (`pie`), which
-guesses.
+Rejected: implicit multiplication at the precedence of `*` (`1/2pi` as
+`(1/2)*pi`), which makes `2pi` and `2*pi` the same everywhere but is not how
+`1/2pi` reads; an exponent that takes an implied product (`2^3pi` as
+`2^(3pi)`), which reads `3x^2y` wrongly; a canonical form that keeps the
+implied product (`1 / 2 pi`), which repeats the ambiguity the steps are there
+to remove; a number after a closing parenthesis or a postfix operator
+(`(1+2)3`, `3!2`), for the reason above; splitting unknown names into
+constants (`pie`), which guesses.

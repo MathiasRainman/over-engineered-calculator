@@ -97,5 +97,5 @@ also seen working there.
   off and the rest go on (ADR 0003).
 - B-13 The game state carries `rate_now` and `presence`, and the page shows
   the rate that applies.
-- B-19 Implicit multiplication in expressions: `2pi`, `2(3)`, at the
-  precedence of `*` (ADR 0001).
+- B-19 Implicit multiplication in expressions: `2pi`, `2(3)`, binding
+  tighter than `*` and `/` (ADR 0001).
