@@ -90,6 +90,11 @@ func run(ctx context.Context, cfg config, logger *slog.Logger, ready func(net.Ad
 	svc := game.New(pool, mag, runtime, logger)
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
+	pruned := make(chan struct{})
+	go func() {
+		defer close(pruned)
+		svc.Prune(ctx, game.PruneInterval)
+	}()
 	consumed := make(chan error, 1)
 	go func() {
 		consumed <- svc.Consume(ctx, sub)
@@ -97,6 +102,7 @@ func run(ctx context.Context, cfg config, logger *slog.Logger, ready func(net.Ad
 	}()
 	err = httpserver.Run(ctx, httpserver.New(cfg.Addr, newHandler(svc, verifier, logger), logger), logger, shutdownTimeout, ready)
 	stop()
+	<-pruned
 	return errors.Join(err, <-consumed)
 }
 

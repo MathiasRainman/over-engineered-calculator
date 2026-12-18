@@ -1,0 +1,25 @@
+# Prometheus rule file (ADR 0011 and ADR 0012). Applied in the cloud by
+# OpenTofu; locally it only has to parse. The Pub/Sub metric comes from
+# Google, not from the services, so it is listed in ../platform-series.
+groups:
+  - name: calculator-dead-letters
+    rules:
+      - alert: DeadLetterWaiting
+        # A dead letter waits for an operator to look and replay it (ADR 0011).
+        expr: max(deadletter_oldest_dead_age_seconds) > 900
+        labels:
+          severity: ticket
+        annotations:
+          summary: "A dead letter has waited more than 15 minutes; list and replay it"
+
+      - alert: DeadLetterSubscriptionNotRead
+        # deadletter acks a message once it is stored; an old unacked one
+        # means the service is down or cannot store.
+        expr: |
+          max by (subscription_id) (
+            pubsub_googleapis_com:subscription_oldest_unacked_message_age{subscription_id=~"deadletter-.+-dead"}
+          ) > 300
+        labels:
+          severity: page
+        annotations:
+          summary: "{{ $labels.subscription_id }} holds a message unacked for more than 5 minutes"

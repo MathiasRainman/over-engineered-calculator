@@ -7,3 +7,6 @@ domain     = "example.com"
 # github_repository   = "MathiasRainman/over-engineered-calculator"
 # deletion_protection = false
 # database_tier       = "db-g1-small"
+
+# Optional: the address the alert policies notify. Unset, they notify nobody.
+# alert_email = "<an address you read>"
