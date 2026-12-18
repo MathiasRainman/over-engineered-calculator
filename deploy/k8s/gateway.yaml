@@ -53,6 +53,9 @@ spec:
               value: http://history:8080
             - name: GAME_URL
               value: http://game:8080
+            # The dead-letters page (ADR 0011).
+            - name: DEADLETTER_URL
+              value: http://deadletter:8080
             - name: OIDC_CLIENT_ID
               value: calculator-web
             # The host is set from params.env.

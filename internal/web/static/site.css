@@ -594,7 +594,7 @@ body > .site-foot { padding-block: 3rem; border-top: 1px solid var(--line); }
 @media (max-width: 1299px) {
   .brand-dim, .nav-or, .nav-member { display: none; }
 }
-.site-nav:has(a[href="/settings"]) .brand-dim { display: none; }
+.site-nav:has(a[href="/settings"], a[href="/dead-letters"]) .brand-dim { display: none; }
 @media (max-width: 599px) { .nav-user { display: none; } }
 @media (max-width: 1099px) {
   .site-nav nav { flex-wrap: wrap; justify-content: flex-start; }
@@ -620,3 +620,33 @@ body > .site-foot { padding-block: 3rem; border-top: 1px solid var(--line); }
 .setting-error { display: block; color: var(--pico-del-color); }
 .settings-notice { padding: 0.6rem 0.9rem; border-left: 3px solid var(--accent); }
 .settings-problem { padding: 0.6rem 0.9rem; border-left: 3px solid var(--pico-del-color); }
+
+/* Dead-letters page (deadletter operators only). Below 600px each row
+   stacks into a card whose cells carry their column name. */
+.dead-letters-notice { padding: 0.6rem 0.9rem; border-left: 3px solid var(--accent); }
+.dead-letters-problem { padding: 0.6rem 0.9rem; border-left: 3px solid var(--pico-del-color); }
+.dead-letters-actions { width: auto; margin-bottom: 1rem; }
+.dead-letters-table { font-size: 0.9rem; }
+.dead-letters-table th { color: var(--muted); font-size: 0.75rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
+.dead-letters-table td { vertical-align: top; }
+.dead-letters-table td small { display: block; color: var(--muted); }
+.dead-letters-table code { padding: 0; background: none; color: var(--ink); overflow-wrap: anywhere; }
+.dead-letters-table small code { color: var(--muted); }
+.dead-letters-table time { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.dead-letter-pick { width: 2.5rem; }
+.dead-letter-pick input { margin: 0; }
+.dead-letter-dead { color: var(--accent); }
+.dead-letter-replayed, .dead-letter-none { color: var(--muted); }
+.dead-letter-outcome { font-weight: 600; }
+.dead-letters-pages { display: flex; gap: 1.5rem; }
+.dead-letters-empty { padding: 1.5rem 1.25rem; border: 1px dashed var(--line-strong); border-radius: var(--r); }
+.dead-letters-empty p:last-child { margin-bottom: 0; color: var(--muted); }
+@media (max-width: 599px) {
+  .dead-letters-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .dead-letters-table, .dead-letters-table tbody, .dead-letters-table tr, .dead-letters-table td { display: block; width: 100%; }
+  .dead-letters-table tr { position: relative; margin-bottom: 0.75rem; padding: 0.5rem 0.75rem 0.5rem 2.75rem; border: 1px solid var(--line); border-radius: var(--r); }
+  .dead-letters-table td { padding: 0.2rem 0; border: 0; background: none; }
+  .dead-letters-table td[data-label]::before { content: attr(data-label); display: block; color: var(--muted); font-size: 0.7rem; letter-spacing: 0.04em; text-transform: uppercase; }
+  .dead-letter-pick { position: absolute; top: 0.75rem; left: 0.75rem; width: auto; }
+  .dead-letters-actions { display: flex; flex-direction: column; width: 100%; }
+}

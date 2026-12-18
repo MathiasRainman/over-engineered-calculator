@@ -1,4 +1,4 @@
-// Package web serves the calculator, game and settings pages and the fragments htmx swaps into them.
+// Package web serves the calculator, game, settings and dead-letters pages and the fragments htmx swaps into them.
 package web
 
 //go:generate go tool -modfile=../../tools/go.mod sqlc generate
@@ -86,14 +86,15 @@ func lostAt(calc api.Calculation) int {
 
 // Handler serves the page and its fragments.
 type Handler struct {
-	calc     Calculator
-	history  History
-	game     Game
-	settings Settings // nil until WithSettings
-	runtime  Runtime  // nil until WithRuntime: the catalogue's defaults
-	sessions *Sessions
-	session  func(http.Handler) http.Handler // puts the session's user in the context
-	logger   *slog.Logger
+	calc        Calculator
+	history     History
+	game        Game
+	settings    Settings    // nil until WithSettings
+	deadLetters DeadLetters // nil until WithDeadLetters
+	runtime     Runtime     // nil until WithRuntime: the catalogue's defaults
+	sessions    *Sessions
+	session     func(http.Handler) http.Handler // puts the session's user in the context
+	logger      *slog.Logger
 }
 
 // NewHandler returns a Handler that calculates with calc, shows the history
@@ -120,6 +121,7 @@ func (handler *Handler) Register(mux *http.ServeMux) {
 	route("POST /web/history/clear", handler.session(http.HandlerFunc(handler.clearHistory)))
 	handler.registerGame(route)
 	handler.registerSettings(route)
+	handler.registerDeadLetters(route)
 }
 
 func secure(next http.Handler) http.Handler {
@@ -170,8 +172,10 @@ type view struct {
 	Mark        *marked
 	User        *auth.User // nil when anonymous; set by render
 	Writer      bool       // the user may change settings; set by render
+	Operator    bool       // the user may see dead letters; set by render
 	Places      int        // game.mantissa_places, for the browser game; set by render
 	Settings    *settingsView
+	DeadLetters *deadLettersView
 }
 
 func (handler *Handler) calculate(res http.ResponseWriter, incoming *http.Request) {
@@ -302,6 +306,7 @@ func (handler *Handler) render(res http.ResponseWriter, req *http.Request, statu
 		if user, ok := auth.UserFrom(req.Context()); ok {
 			page.User = &user
 			page.Writer = user.HasRole(settings.WriterRole)
+			page.Operator = user.HasRole(OperatorRole)
 		}
 		snap := settings.Defaults()
 		if handler.runtime != nil {

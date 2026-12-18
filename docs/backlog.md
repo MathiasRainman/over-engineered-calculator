@@ -56,10 +56,6 @@ also seen working there.
 
 ### Features
 
-- **B-18 Dead letters on the web page, and bulk replay.** The gateway routes
-  list and replay for a user with `deadletter-operator`; a replay of many at
-  once, for the list a long outage fills. Today both are REST on `deadletter`
-  only and replay is one message at a time. Needs an ADR addition.
 - **B-19 Implicit multiplication in expressions** (`2pi`, `2(3)`). A parser
   change with an addition to ADR 0001; today both are errors.
 - **B-20 A first feature switch, with the feature it switches.** The boolean
@@ -101,6 +97,9 @@ also seen working there.
 - B-17 Metrics and alerts for dead letters: received by source subscription
   and type, the number `dead` and the age of the oldest; two alert rules
   (ADR 0011). The rules take effect in the cloud with B-12.
+- B-18 Dead letters on the web page for `deadletter-operator`, and bulk replay
+  (`POST /v1/dead-letters/replay`, one transaction per message); the ADR 0011
+  addition is proposed.
 - B-26 A test harness for the page's JavaScript under `node --test`
   (`internal/web/jstest`); presses survive closing or hiding the page
   (ADR 0005).

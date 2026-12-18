@@ -15,6 +15,8 @@ type (
 	listRes   = deadletterapi.ListDeadLettersResponseObject
 	replayReq = deadletterapi.ReplayDeadLetterRequestObject
 	replayRes = deadletterapi.ReplayDeadLetterResponseObject
+	bulkReq   = deadletterapi.ReplayDeadLettersRequestObject
+	bulkRes   = deadletterapi.ReplayDeadLettersResponseObject
 
 	unauthorized = deadletterapi.UnauthorizedApplicationProblemPlusJSONResponse
 	forbidden    = deadletterapi.ForbiddenApplicationProblemPlusJSONResponse
@@ -42,6 +44,20 @@ func (ref *refusal) replay() replayRes {
 		return deadletterapi.ReplayDeadLetter401ApplicationProblemPlusJSONResponse{UnauthorizedApplicationProblemPlusJSONResponse: ref.unauthorized()}
 	}
 	return deadletterapi.ReplayDeadLetter403ApplicationProblemPlusJSONResponse{ForbiddenApplicationProblemPlusJSONResponse: forbidden(ref.body)}
+}
+
+// bulk is the refusal as an answer to a bulk replay.
+func (ref *refusal) bulk() bulkRes {
+	if ref.status == http.StatusUnauthorized {
+		return deadletterapi.ReplayDeadLetters401ApplicationProblemPlusJSONResponse{UnauthorizedApplicationProblemPlusJSONResponse: ref.unauthorized()}
+	}
+	return deadletterapi.ReplayDeadLetters403ApplicationProblemPlusJSONResponse{ForbiddenApplicationProblemPlusJSONResponse: forbidden(ref.body)}
+}
+
+func invalidBulk(ctx context.Context, detail string) bulkRes {
+	return deadletterapi.ReplayDeadLetters400ApplicationProblemPlusJSONResponse{
+		ValidationErrorApplicationProblemPlusJSONResponse: invalid(api.NewValidationProblem(ctx, api.FieldError{Field: "ids", Detail: detail})),
+	}
 }
 
 func invalidParam(ctx context.Context, field, detail string) listRes {

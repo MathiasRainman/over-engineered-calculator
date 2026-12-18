@@ -166,7 +166,7 @@ func TestListPagesWithoutPayload(test *testing.T) {
 			test.Fatalf("page %d holds the payload: %s", page, body)
 		}
 		for _, letter := range got.Items {
-			if letter.Status != deadletterapi.Dead || *letter.DeliveryAttempts != 5 || letter.SourceSubscription != events.HistorySubscription {
+			if letter.Status != deadletterapi.DeadLetterStatusDead || *letter.DeliveryAttempts != 5 || letter.SourceSubscription != events.HistorySubscription {
 				test.Errorf("item %+v", letter)
 			}
 			ids = append(ids, letter.MessageId)
@@ -215,7 +215,7 @@ func TestReplay(test *testing.T) {
 
 	resp, err := svc.ReplayDeadLetter(asOperator(test), deadletterapi.ReplayDeadLetterRequestObject{Id: id})
 	got, ok := resp.(deadletterapi.ReplayDeadLetter202JSONResponse)
-	if err != nil || !ok || got.Status != deadletterapi.Replayed || got.SourceTopic != topic || *got.ReplayedBy != operatorUser.ID || got.ReplayedAt == nil {
+	if err != nil || !ok || got.Status != deadletterapi.DeadLetterStatusReplayed || got.SourceTopic != topic || *got.ReplayedBy != operatorUser.ID || got.ReplayedAt == nil {
 		test.Fatalf("replay: %#v %v", resp, err)
 	}
 	rows, err := deadletterdb.New(pool).LockOutboxBatch(test.Context(), 10)
@@ -308,5 +308,88 @@ func TestRetention(test *testing.T) {
 	<-done
 	if strings.Join(left, ",") != "dead-89,replayed-29" {
 		test.Fatalf("left %v, want dead-89 and replayed-29", left)
+	}
+}
+
+// bulk replays ids as the operator and fails unless the answer is a 200.
+func bulk(test *testing.T, svc *Service, ids ...string) []deadletterapi.ReplayResult {
+	test.Helper()
+	resp, err := svc.ReplayDeadLetters(asOperator(test), deadletterapi.ReplayDeadLettersRequestObject{Body: &deadletterapi.ReplayRequest{Ids: ids}})
+	got, ok := resp.(deadletterapi.ReplayDeadLetters200JSONResponse)
+	if err != nil || !ok || len(got.Results) != len(ids) {
+		test.Fatalf("bulk replay %v: %#v %v", ids, resp, err)
+	}
+	for idx, result := range got.Results {
+		if result.Id != ids[idx] {
+			test.Fatalf("result %d is for %s, want %s", idx, result.Id, ids[idx])
+		}
+	}
+	return got.Results
+}
+
+// outcomes lists the outcome of each result.
+func outcomes(results []deadletterapi.ReplayResult) string {
+	var out []string
+	for _, result := range results {
+		out = append(out, string(result.Outcome))
+	}
+	return strings.Join(out, ",")
+}
+
+// A bulk replay says per id what happened: replayed, replayed before, not
+// there, or failed; a failure rolls back only its own message.
+func TestBulkReplayPartialOutcomes(test *testing.T) {
+	pool := migratedPool(test)
+	svc := New(pool, slog.New(slog.DiscardHandler))
+	for _, msgID := range []string{"1", "2", "3"} {
+		storeOne(test, svc, events.HistorySubscription, msgID, map[string]string{events.AttrEventID: uuid.NewV7().String()})
+	}
+	resp, _ := svc.ListDeadLetters(asOperator(test), deadletterapi.ListDeadLettersRequestObject{})
+	page := resp.(deadletterapi.ListDeadLetters200JSONResponse)
+	third, second, first := page.Items[0].Id, page.Items[1].Id, page.Items[2].Id
+
+	results := bulk(test, svc, first, uuid.NewV7().String(), "not-a-uuid", second)
+	if got := outcomes(results); got != "replayed,not_found,not_found,replayed" {
+		test.Fatalf("outcomes %s", got)
+	}
+	if letter := results[0].DeadLetter; letter == nil || letter.Status != deadletterapi.DeadLetterStatusReplayed || *letter.ReplayedBy != operatorUser.ID || results[1].DeadLetter != nil {
+		test.Fatalf("results %+v", results)
+	}
+
+	// Every outbox insert now fails: the third stays dead, the first is still replayed once.
+	if _, err := pool.Exec(test.Context(), `ALTER TABLE deadletter.outbox ADD CONSTRAINT refuse CHECK (false) NOT VALID`); err != nil {
+		test.Fatal(err)
+	}
+	if got := outcomes(bulk(test, svc, first, third)); got != "already_replayed,failed" {
+		test.Fatalf("second batch: %s", got)
+	}
+	var dead, outbox int
+	if err := pool.QueryRow(test.Context(), `SELECT (SELECT count(*) FROM deadletter.messages WHERE status = 'dead'), (SELECT count(*) FROM deadletter.outbox)`).Scan(&dead, &outbox); err != nil || dead != 1 || outbox != 2 {
+		test.Fatalf("%d dead, %d in the outbox, %v; want 1 and 2", dead, outbox, err)
+	}
+}
+
+// A bulk replay holds 1 to 100 distinct ids, and needs an operator.
+func TestBulkReplayRefused(test *testing.T) {
+	svc := unreachable(test)
+	many := make([]string, maxLimit+1)
+	for idx := range many {
+		many[idx] = uuid.NewV7().String()
+	}
+	for name, ids := range map[string][]string{"none": {}, "too many": many, "twice": {many[0], many[0]}} {
+		resp, err := svc.ReplayDeadLetters(asOperator(test), deadletterapi.ReplayDeadLettersRequestObject{Body: &deadletterapi.ReplayRequest{Ids: ids}})
+		got, ok := resp.(deadletterapi.ReplayDeadLetters400ApplicationProblemPlusJSONResponse)
+		if err != nil || !ok || got.Errors[0].Field != "ids" {
+			test.Errorf("%s: %#v %v", name, resp, err)
+		}
+	}
+	body := &deadletterapi.ReplayRequest{Ids: many[:1]}
+	resp, _ := svc.ReplayDeadLetters(test.Context(), deadletterapi.ReplayDeadLettersRequestObject{Body: body})
+	if _, ok := resp.(deadletterapi.ReplayDeadLetters401ApplicationProblemPlusJSONResponse); !ok {
+		test.Errorf("anonymous: %T", resp)
+	}
+	resp, _ = svc.ReplayDeadLetters(auth.WithUser(test.Context(), plainUser), deadletterapi.ReplayDeadLettersRequestObject{Body: body})
+	if _, ok := resp.(deadletterapi.ReplayDeadLetters403ApplicationProblemPlusJSONResponse); !ok {
+		test.Errorf("no role: %T", resp)
 	}
 }

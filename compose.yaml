@@ -81,6 +81,7 @@ services:
       DATABASE_URL: postgres://calculator:calculator@postgres:5432/calculator?sslmode=disable
       PUBLIC_URL: http://localhost:8080
       CONFIG_URL: http://config:8080
+      DEADLETTER_URL: http://deadletter:8080
       PUBSUB_PROJECT_ID: calculator-local
       PUBSUB_EMULATOR_HOST: pubsub:8085
       OIDC_CLIENT_ID: calculator-web

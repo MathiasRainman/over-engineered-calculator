@@ -1,0 +1,71 @@
+{{define "dead-letters-list" -}}
+<div id="dead-letters" class="dead-letters">
+  {{- if .Problem}}
+  <p class="dead-letters-problem problem" role="alert">{{.Problem}}</p>
+  {{- end}}
+  {{- with .DeadLetters}}
+  {{- if .Notice}}
+  <p class="dead-letters-notice" role="status">{{.Notice}}</p>
+  {{- end}}
+  {{- if .Rows}}
+  <form method="post" action="/web/dead-letters/replay" hx-post="/web/dead-letters/replay" hx-target="#dead-letters" hx-swap="outerHTML">
+    <input type="hidden" name="cursor" value="{{.Cursor}}">
+    {{- range .Rows}}{{if .Dead}}
+    <input type="hidden" name="shown" value="{{.ID}}">
+    {{- end}}{{end}}
+    <div class="dead-letters-actions" role="group">
+      <button type="submit" name="scope" value="selected"{{if eq .Dead 0}} disabled{{end}}>Replay selected</button>
+      <button type="submit" name="scope" value="shown" class="secondary outline"{{if eq .Dead 0}} disabled{{end}}>Replay all shown ({{.Dead}})</button>
+    </div>
+    <table class="dead-letters-table">
+      <thead>
+        <tr>
+          <th scope="col"><span class="visually-hidden">Select</span></th>
+          <th scope="col">Source</th>
+          <th scope="col">Type</th>
+          <th scope="col">Received</th>
+          <th scope="col">Attempts</th>
+          <th scope="col">Status</th>
+        </tr>
+      </thead>
+      <tbody>
+        {{- range .Rows}}
+        <tr data-id="{{.ID}}">
+          <td class="dead-letter-pick">{{if .Dead}}<input type="checkbox" name="id" value="{{.ID}}" id="pick-{{.ID}}" aria-label="Select the dead letter from {{.Source}} received {{.ReceivedText}}">{{end}}</td>
+          <td data-label="Source"><code>{{.Source}}</code><small class="dead-letter-topic">from <code>{{.Topic}}</code></small></td>
+          <td data-label="Type">{{if .Type}}<code>{{.Type}}</code>{{else}}<span class="dead-letter-none">unknown</span>{{end}}{{if .EventID}}<small class="dead-letter-event">event <code>{{.EventID}}</code></small>{{end}}</td>
+          <td data-label="Received"><time datetime="{{.ReceivedISO}}">{{.ReceivedText}}</time></td>
+          <td data-label="Attempts">{{if .Attempts}}<span class="num">{{.Attempts}}</span>{{else}}<span class="dead-letter-none">unknown</span>{{end}}</td>
+          <td data-label="Status">{{if .Dead}}<span class="tag dead-letter-dead">dead</span>{{else}}<span class="tag dead-letter-replayed">replayed</span><small class="dead-letter-when">{{.ReplayedText}}</small>{{end}}{{if .Outcome}}<small class="dead-letter-outcome">{{.Outcome}}</small>{{end}}</td>
+        </tr>
+        {{- end}}
+      </tbody>
+    </table>
+  </form>
+  {{- if or .Cursor .Next}}
+  <nav class="dead-letters-pages" aria-label="Pages of dead letters">
+    {{if .Cursor}}<a href="/dead-letters">Newest</a>{{end}}
+    {{if .Next}}<a href="/dead-letters?cursor={{.Next}}">Older</a>{{end}}
+  </nav>
+  {{- end}}
+  {{- else}}
+  <div class="dead-letters-empty">
+    <p><strong>No dead letters{{if .Cursor}} on this page{{end}}.</strong></p>
+    <p>Every message the history and game services received was handled. A message lands here after its delivery attempts run out.</p>
+  </div>
+  {{- end}}
+  {{- end}}
+</div>
+{{- end}}
+{{template "top" .}}
+  <section class="section dead-letters-page" id="dead-letters-page" aria-labelledby="dead-letters-title">
+    <div class="wrap">
+      <header class="section-head">
+        <p class="eyebrow">Operators only</p>
+        <h1 id="dead-letters-title">Dead letters</h1>
+        <p>Messages the history and game services could not handle, newest first. The message bodies stay in the deadletter service; the reason a message failed is in that consumer's log, under its event id. A replay publishes the message again to its own consumer only.</p>
+      </header>
+      {{template "dead-letters-list" .}}
+    </div>
+  </section>
+{{template "bottom" .}}

@@ -34,6 +34,9 @@ type config struct {
 	// its config-changed topic.
 	ConfigURL       string
 	PubSubProjectID string
+	// DeadletterURL is the deadletter service, which the dead-letters page
+	// calls with the user's token (ADR 0011).
+	DeadletterURL string
 	// level is LOG_LEVEL until the runtime settings arrive; nil in tests.
 	level *slog.LevelVar
 	// settingsStart is how long the start waits for the config service; zero is ADR 0010's 30 s.
@@ -63,6 +66,7 @@ func loadConfig(lookup func(string) (string, bool)) (config, error) {
 		},
 		ConfigURL:       reader.RequiredURL("CONFIG_URL"),
 		PubSubProjectID: reader.Required("PUBSUB_PROJECT_ID"),
+		DeadletterURL:   reader.RequiredURL("DEADLETTER_URL"),
 	}
 	if cfg.DatabaseURL != "" {
 		reader.Check("DATABASE_URL", postgres.ParseURL(cfg.DatabaseURL))

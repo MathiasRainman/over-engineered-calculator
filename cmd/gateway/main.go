@@ -13,6 +13,7 @@ import (
 	"github.com/MathiasRainman/over-engineered-calculator/api"
 	"github.com/MathiasRainman/over-engineered-calculator/api/calculateapi"
 	"github.com/MathiasRainman/over-engineered-calculator/api/configapi"
+	"github.com/MathiasRainman/over-engineered-calculator/api/deadletterapi"
 	"github.com/MathiasRainman/over-engineered-calculator/api/gameapi"
 	"github.com/MathiasRainman/over-engineered-calculator/api/historyapi"
 	"github.com/MathiasRainman/over-engineered-calculator/internal/gateway"
@@ -119,10 +120,16 @@ func run(ctx context.Context, cfg config, logger *slog.Logger, ready func(net.Ad
 	if err != nil {
 		return err
 	}
+	// The dead-letters page reaches deadletter the same way; deadletter checks the role (ADR 0011).
+	dlClient, err := deadletterapi.NewClientWithResponses(cfg.DeadletterURL, deadletterapi.WithHTTPClient(hc),
+		deadletterapi.WithRequestEditorFn(forwardRequestID), deadletterapi.WithRequestEditorFn(auth.Forward))
+	if err != nil {
+		return err
+	}
 
 	mux := http.NewServeMux()
 	api.Register(mux, gateway.New(calc, hist, game, pool, logger), logger)
-	web.NewHandler(calc, hist, game, sessions, logger).WithSettings(cfgClient).WithRuntime(runtime).Register(mux)
+	web.NewHandler(calc, hist, game, sessions, logger).WithSettings(cfgClient).WithDeadLetters(dlClient).WithRuntime(runtime).Register(mux)
 	mux.Handle("/", httpserver.Fallback(mux))
 	route := func(req *http.Request) string {
 		_, pattern := mux.Handler(req)
