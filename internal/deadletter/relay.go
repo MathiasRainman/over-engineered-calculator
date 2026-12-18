@@ -49,8 +49,10 @@ func (pubs *publishers) stop() {
 
 // Relay publishes each outbox row to the topic stored in it, the topic the
 // dead letter came from, every 500 ms until ctx is done. It opens a publisher
-// for a topic on first use and stops them all on return.
+// for a topic on first use and stops them all on return. At each poll it
+// records the outbox and dead-letter gauges first, when telemetry is on.
 func Relay(ctx context.Context, pool *pgxpool.Pool, open OpenPublisher, logger *slog.Logger) {
+	gauges := newGauges()
 	pubs := &publishers{open: open, by: map[string]*pubsub.Publisher{}}
 	defer pubs.stop()
 	tick := time.NewTicker(pollInterval)
@@ -60,6 +62,9 @@ func Relay(ctx context.Context, pool *pgxpool.Pool, open OpenPublisher, logger *
 		case <-ctx.Done():
 			return
 		case <-tick.C:
+		}
+		if err := gauges.measure(ctx, pool); err != nil && ctx.Err() == nil {
+			logger.WarnContext(ctx, "gauges not read", logging.KeyError, err.Error())
 		}
 		if err := relayBatch(ctx, pool, pubs, logger); err != nil && ctx.Err() == nil {
 			logger.ErrorContext(ctx, "relay failed; retrying at the next poll", logging.KeyError, err.Error())
@@ -128,3 +133,34 @@ func replayAttributes(row deadletterdb.LockOutboxBatchRow) map[string]string {
 	}
 	return attrs
 }
+
+// gauges are the replays waiting in the outbox and the dead letters waiting for an operator.
+type gauges struct {
+	box  *telemetry.Outbox
+	dead *telemetry.DeadLetters
+}
+
+func newGauges() gauges {
+	return gauges{box: telemetry.NewOutbox(), dead: telemetry.NewDeadLetters()}
+}
+
+// measure records both readings.
+func (gau gauges) measure(ctx context.Context, pool *pgxpool.Pool) error {
+	if !gau.box.Enabled(ctx) {
+		return nil
+	}
+	queries := deadletterdb.New(pool)
+	outbox, err := queries.OutboxBacklog(ctx)
+	if err != nil {
+		return fmt.Errorf("read outbox backlog: %w", err)
+	}
+	gau.box.Record(ctx, outbox.Rows, seconds(outbox.OldestSeconds))
+	dead, err := queries.DeadBacklog(ctx)
+	if err != nil {
+		return fmt.Errorf("read dead letters: %w", err)
+	}
+	gau.dead.Record(ctx, dead.Rows, seconds(dead.OldestSeconds))
+	return nil
+}
+
+func seconds(secs float64) time.Duration { return time.Duration(secs * float64(time.Second)) }

@@ -7,7 +7,7 @@
 | `api/calculateapi/`, `api/historyapi/`, `api/gameapi/`, `api/configapi/`, `api/deadletterapi/` | The services' contracts, with generated server and client. |
 | `api/events/` | Event types, encoded as JSON. |
 | `internal/gateway/` | The public API, forwarded to the services. |
-| `internal/web/` | The web page, served by the gateway; templates, vendored htmx, login and sessions in schema `gateway`. |
+| `internal/web/` | The web page, served by the gateway; templates, vendored htmx, login and sessions in schema `gateway`. `jstest/` tests the page's JavaScript with `node --test`, outside the embedded `static/`. |
 | `internal/calculate/` | Evaluation, the outbox and its relay; schema `calculate`. |
 | `internal/expr/` | The calculator core. Pure, no I/O. |
 | `internal/history/` | The consumer, list, get and clear; schema `history`. |
