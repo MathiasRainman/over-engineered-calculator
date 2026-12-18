@@ -33,6 +33,18 @@ func (q *Queries) ClearedSince(ctx context.Context, arg ClearedSinceParams) (boo
 	return cleared, err
 }
 
+const deleteProcessedEventsBefore = `-- name: DeleteProcessedEventsBefore :execrows
+DELETE FROM history.processed_events WHERE processed_at < $1
+`
+
+func (q *Queries) DeleteProcessedEventsBefore(ctx context.Context, before time.Time) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteProcessedEventsBefore, before)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const deleteUserEntries = `-- name: DeleteUserEntries :execrows
 DELETE FROM history.entries WHERE user_id = $1
 `
@@ -236,5 +248,15 @@ ON CONFLICT (user_id) DO UPDATE SET cleared_at = greatest(clears.cleared_at, exc
 // Moves the user's watermark to now, never back.
 func (q *Queries) MarkCleared(ctx context.Context, userID string) error {
 	_, err := q.db.Exec(ctx, markCleared, userID)
+	return err
+}
+
+const touchProcessedEvent = `-- name: TouchProcessedEvent :exec
+UPDATE history.processed_events SET processed_at = now() WHERE event_id = $1
+`
+
+// A redelivery starts the id's retention again.
+func (q *Queries) TouchProcessedEvent(ctx context.Context, eventID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, touchProcessedEvent, eventID)
 	return err
 }

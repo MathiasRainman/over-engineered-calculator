@@ -63,6 +63,10 @@ No service imports another's packages.
    the player, credits the bonus and any achievement. It acks and nacks as
    `history` does, on its own.
 
+   Both keep an event id 120 days after its last delivery, which is longer
+   than a dead letter can wait for its replay, and delete older ids every
+   hour ([ADR 0003](adr/0003-three-services-and-events-through-an-outbox.md)).
+
 Sequence diagrams: [one calculation](diagrams/calculate-request.md),
 [login and tokens](diagrams/login.md), [runtime settings](diagrams/settings.md).
 
