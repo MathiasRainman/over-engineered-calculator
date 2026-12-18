@@ -53,7 +53,8 @@ type parser struct {
 	lex      lexer
 	tok      token // not yet consumed
 	prevEnd  int   // end of the last consumed token
-	depth    int
+	depth    int   // nesting of the rule being parsed
+	deepest  int   // deepest nesting inside the implied product being parsed
 	maxDepth int
 }
 
@@ -79,27 +80,10 @@ func (par *parser) parseExpr() (node, error) {
 func (par *parser) parseTerm() (node, error) {
 	start := par.tok.span.pos
 	left, err := par.parseUnary()
-	for err == nil {
-		switch par.tok.kind {
-		case '*', '/':
-			left, err = par.parseBinary(start, left, par.parseUnary)
-		case tokIdent, '(':
-			left, err = par.parseImplied(start, left)
-		default:
-			return left, nil
-		}
+	for err == nil && (par.tok.kind == '*' || par.tok.kind == '/') {
+		left, err = par.parseBinary(start, left, par.parseUnary)
 	}
-	return nil, err
-}
-
-// parseImplied joins left and the operand that follows it with no operator
-// as '*' would; parsePostfix has already refused what may not follow.
-func (par *parser) parseImplied(start int, left node) (node, error) {
-	right, err := par.parseUnary()
-	if err != nil {
-		return nil, err
-	}
-	return &binaryNode{op: '*', left: left, right: right, sp: par.spanFrom(start)}, nil
+	return left, err
 }
 
 // parseBinary consumes the operator and the right operand and joins them to left.
@@ -115,36 +99,82 @@ func (par *parser) parseBinary(start int, left node, operand func() (node, error
 	return &binaryNode{op: op, left: left, right: right, sp: par.spanFrom(start)}, nil
 }
 
-// parseUnary enforces the depth limit, since every nesting passes through it.
-func (par *parser) parseUnary() (node, error) {
+func (par *parser) parseUnary() (node, error) { return par.parseSigned(par.parseImplied) }
+
+// parseExponent takes no implied product: 2^3pi is (2^3)*pi.
+func (par *parser) parseExponent() (node, error) { return par.parseSigned(par.parsePower) }
+
+// parseSigned parses the signs before operand. It enforces the depth limit,
+// since every nesting passes through it.
+func (par *parser) parseSigned(operand func() (node, error)) (node, error) {
 	par.depth++
 	defer func() { par.depth-- }()
 	if par.depth > par.maxDepth {
-		return nil, newError(KindLimit, par.tok.span, "expression is nested deeper than %d levels", par.maxDepth)
+		return nil, par.tooDeep()
 	}
+	par.deepest = max(par.deepest, par.depth)
 	if par.tok.kind != '+' && par.tok.kind != '-' {
-		return par.parsePower()
+		return operand()
 	}
 	op := par.tok
 	if err := par.advance(); err != nil {
 		return nil, err
 	}
-	left, err := par.parseUnary()
+	left, err := par.parseSigned(operand)
 	if err != nil {
 		return nil, err
 	}
 	return &unaryNode{op: op.kind, operand: left, sp: par.spanFrom(op.span.pos)}, nil
 }
 
-// parsePower takes a unary on the right, so ^ is right-associative and
-// 2^-1 parses, and a postfix on the left, so -2^2 is -(2^2).
+// parseImplied parses a power and the factors written straight after it with
+// no operator, which multiply left to right: 2pi(3) is (2*pi)*3. It sits
+// below '*' and '/', so 1/2pi is 1/(2*pi); parsePostfix has already refused
+// what may not follow an operand.
+//
+// The canonical form writes that as 1 / (2 * pi), so an implied product
+// counts as the level of nesting those parentheses are, its first factor
+// included. Without that the canonical form could be too deep to parse.
+func (par *parser) parseImplied() (node, error) {
+	start := par.tok.span.pos
+	outer := par.deepest
+	par.deepest = par.depth
+	defer func() { par.deepest = max(par.deepest, outer) }()
+	left, err := par.parsePower()
+	if err != nil || !par.atFactor() {
+		return left, err
+	}
+	par.deepest++
+	par.depth++
+	defer func() { par.depth-- }()
+	if par.deepest > par.maxDepth {
+		return nil, par.tooDeep()
+	}
+	for err == nil && par.atFactor() {
+		var right node
+		if right, err = par.parsePower(); err == nil {
+			left = &binaryNode{op: '*', left: left, right: right, sp: par.spanFrom(start)}
+		}
+	}
+	return left, err
+}
+
+// atFactor reports whether the current token starts an implied factor.
+func (par *parser) atFactor() bool { return par.tok.kind == tokIdent || par.tok.kind == '(' }
+
+func (par *parser) tooDeep() error {
+	return newError(KindLimit, par.tok.span, "expression is nested deeper than %d levels", par.maxDepth)
+}
+
+// parsePower takes a signed power on the right, so ^ is right-associative
+// and 2^-1 parses, and a postfix on the left, so -2^2 is -(2^2).
 func (par *parser) parsePower() (node, error) {
 	start := par.tok.span.pos
 	base, err := par.parsePostfix()
 	if err != nil || par.tok.kind != '^' {
 		return base, err
 	}
-	return par.parseBinary(start, base, par.parseUnary)
+	return par.parseBinary(start, base, par.parseExponent)
 }
 
 func (par *parser) parsePostfix() (node, error) {

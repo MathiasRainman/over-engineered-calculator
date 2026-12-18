@@ -23,6 +23,7 @@ func FuzzEvaluate(fuzz *testing.F) {
 		"1+2*3", "-2^2", "2^3^2", "2^-1", "50%", "-3!", "sin(pi)",
 		"pow(2, 0.5)", "root(-8, 3)", "1/0", "0^0", "(1+2", "2pi", "1/2pi",
 		"(1+2)(3+4)", "2 3", "pi(2)", "2e3e", "3!2", "7%(2)", "2sin(30)^2",
+		"1/2pi*4", "-2pi", "2^3pi", "6/2(1+2)", "1/2(1/2(1/2pi))",
 		"-sin(30)", "--5", "+-(1/3)",
 	} {
 		fuzz.Add(str, false)
@@ -68,8 +69,8 @@ func FuzzEvaluate(fuzz *testing.F) {
 		e2, err := Parse(canon, opts)
 		if err != nil {
 			// The canonical form may only be longer than the input by
-			// spaces and the '*' of implicit multiplication, so the length
-			// limit is the one acceptable failure.
+			// spaces and by the '*' and parentheses of an implied product, so
+			// the length limit is the one acceptable failure.
 			if errors.Is(err, KindLimit) && len(canon) > opts.MaxLength {
 				return
 			}

@@ -133,6 +133,12 @@ func TestParseLimits(test *testing.T) {
 		{"---1", 3, 1, false},
 		{"2^2^2", 0, 0, true},
 		{"2^2^2^2", 6, 1, false},
+		// An implied product is a level, as its canonical parentheses are.
+		{"-2pi", 0, 0, true},
+		{"--2pi", 3, 2, false},
+		{"((1))pi", 5, 2, false},
+		{"1/2(1/2)", 0, 0, true},
+		{"1/2(1/2e)", 7, 1, false},
 		{"abs(abs(1))", 0, 0, false}, // too long; depth checked below
 	} {
 		_, err := Parse(tc.in, opts)
@@ -181,16 +187,21 @@ func TestImplicitMultiplication(test *testing.T) {
 		{"2(3+4)", "(2 * (3 + 4))", "2 * (3 + 4)", "14"},
 		{"2 sin(pi)", "(2 * sin(pi))", "2 * sin(pi)", "0"},
 		{"2sqrt(4)(3)!", "((2 * sqrt(4)) * (3!))", "2 * sqrt(4) * 3!", "24"},
-		// Same precedence as '*', left to right.
-		{"1/2pi", "((1 / 2) * pi)", "1 / 2 * pi", "1.5708"},
-		{"1/2(4)", "((1 / 2) * 4)", "1 / 2 * 4", "2"},
+		// Tighter than '*' and '/', looser than '^' and the postfix operators.
+		{"1/2pi", "(1 / (2 * pi))", "1 / (2 * pi)", "0.15915"},
+		{"1/2pi*4", "((1 / (2 * pi)) * 4)", "1 / (2 * pi) * 4", "0.63662"},
+		{"2pi/2pi", "((2 * pi) / (2 * pi))", "2 * pi / (2 * pi)", "1"},
+		{"3*2pi", "(3 * (2 * pi))", "3 * (2 * pi)", "18.85"},
+		{"6/2(1+2)", "(6 / (2 * (1 + 2)))", "6 / (2 * (1 + 2))", "1"},
+		{"1/2(4)", "(1 / (2 * 4))", "1 / (2 * 4)", "0.125"},
 		{"1+2pi", "(1 + (2 * pi))", "1 + 2 * pi", "7.2832"},
 		{"2^3pi", "((2 ^ 3) * pi)", "2^3 * pi", "25.133"},
 		{"2^3(2)", "((2 ^ 3) * 2)", "2^3 * 2", "16"},
+		{"2^-3pi", "((2 ^ (-3)) * pi)", "2^-3 * pi", "0.3927"},
 		{"2pi^2", "(2 * (pi ^ 2))", "2 * pi^2", "19.739"},
 		{"2(3)^2", "(2 * (3 ^ 2))", "2 * 3^2", "18"},
-		{"-2pi", "((-2) * pi)", "-2 * pi", "-6.2832"},
-		{"-(2)(3)", "((-2) * 3)", "-2 * 3", "-6"},
+		{"-2pi", "(-(2 * pi))", "-(2 * pi)", "-6.2832"},
+		{"-(2)(3)", "(-(2 * 3))", "-(2 * 3)", "-6"},
 		{"2(3)!", "(2 * (3!))", "2 * 3!", "12"},
 		{"3!pi", "((3!) * pi)", "3! * pi", "18.85"},
 		{"3!(2)", "((3!) * 2)", "3! * 2", "12"},
@@ -239,5 +250,32 @@ func TestImplicitMultiplication(test *testing.T) {
 	expr, err := Parse("2pi!", five)
 	if err != nil || tree(expr.root) != "(2 * (pi!))" || expr.String() != "2 * pi!" {
 		test.Errorf("2pi!: %v", err)
+	}
+}
+
+// TestImpliedNesting checks that an implied product counts as the level of
+// nesting its canonical parentheses are: the canonical form of whatever
+// parses must parse too.
+func TestImpliedNesting(test *testing.T) {
+	opts := DefaultOptions()
+	for _, unit := range []string{"1/2(", "-2(", "2(", "(1)(", "3*2sin(", "2^-2("} {
+		accepted := 0
+		for count := 1; count <= opts.MaxDepth+1; count++ {
+			in := strings.Repeat(unit, count) + "1" + strings.Repeat(")", count)
+			expr, err := Parse(in, opts)
+			if err != nil {
+				if !errors.Is(err, KindLimit) {
+					test.Errorf("%d times %q: %v", count, unit, err)
+				}
+				continue
+			}
+			accepted++
+			if _, err := Parse(expr.String(), opts); err != nil {
+				test.Errorf("%d times %q: canonical form does not parse: %v", count, unit, err)
+			}
+		}
+		if accepted == 0 || accepted > opts.MaxDepth {
+			test.Errorf("%q: %d depths parsed, want some but not all", unit, accepted)
+		}
 	}
 }
