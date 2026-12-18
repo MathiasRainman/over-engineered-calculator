@@ -1,4 +1,4 @@
-# Prometheus rule file (ADR 0012, addition of 2026-12-16, proposed): the
+# Prometheus rule file (ADR 0012, addition of 2026-12-16): the
 # targets per route group, measured at the gateway over 28 days. Applied in
 # the cloud by OpenTofu; locally it only has to parse. scripts/check.sh checks
 # every metric it names.

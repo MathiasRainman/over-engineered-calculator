@@ -28,7 +28,7 @@ also seen working there.
   (ADR 0012, addition of 2026-12-11). Done once the owner, in `deploy/tofu`,
   has run `tofu init -backend-config="bucket=oec-mathias-test-tofu-state"`,
   `tofu plan -out=plan` (with `TF_VAR_alert_email` set to be notified) and
-  `tofu apply plan`, and the five policies show in Monitoring, Alerting.
+  `tofu apply plan`, and a policy per rule shows in Monitoring, Alerting.
 - **B-15 Tail sampling in the cloud collector.** Written: errors and traces
   over 1 s are kept, 10 % of the rest (ADR 0012, addition of 2026-12-11),
   checked with the collector's `validate`. It takes effect at the next
@@ -40,12 +40,6 @@ also seen working there.
   retried.** The Managed Prometheus exporter cannot; this means sending OTLP
   to Google with the collector's own retry and queue, and an addition to
   [ADR 0012](adr/0012-opentelemetry-in-every-service-with-dashboards-from-the-repo.md).
-- **B-22 A target per route for latency and errors.** Proposed in
-  [ADR 0012](adr/0012-opentelemetry-in-every-service-with-dashboards-from-the-repo.md#addition-proposed-2026-12-16-a-target-per-route-group)
-  (addition of 2026-12-16): six route groups measured at the gateway over 28
-  days, with burn-rate alerts in
-  `deploy/observability/alerts/route-targets.yaml`. The owner accepts the
-  groups and numbers, or changes them. **Needs a decision.**
 - **B-27 Old images and revisions are pruned.** Written, applied by the owner
   with `tofu apply` (the same plan and apply as B-12): cleanup policies in
   `deploy/tofu/registry.tf` delete images older than 30 days and keep the
@@ -101,6 +95,9 @@ also seen working there.
 - B-17 Metrics and alerts for dead letters: received by source subscription
   and type, the number `dead` and the age of the oldest; two alert rules
   (ADR 0011). The rules take effect in the cloud with B-12.
+- B-22 A target per route group for latency and errors, measured at the
+  gateway over 28 days, with burn-rate alerts (ADR 0012, addition of
+  2026-12-16). The rules take effect in the cloud with B-12.
 - B-26 A test harness for the page's JavaScript under `node --test`
   (`internal/web/jstest`); presses survive closing or hiding the page
   (ADR 0005).

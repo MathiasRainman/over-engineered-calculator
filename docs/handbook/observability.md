@@ -101,8 +101,8 @@ for, while the services that restarted twice beside it would not.
 
 ## Targets per route group
 
-Proposed in
-[ADR 0012](../adr/0012-opentelemetry-in-every-service-with-dashboards-from-the-repo.md#addition-proposed-2026-12-16-a-target-per-route-group)
+Decided in
+[ADR 0012](../adr/0012-opentelemetry-in-every-service-with-dashboards-from-the-repo.md#addition-2026-12-16-a-target-per-route-group)
 ([B-22](../backlog.md)). Each target is measured at the
 gateway (`service_name="gateway"`) over 28 days. A request is good unless
 the answer is a 5xx; a 4xx counts as good. A request is fast when it is in

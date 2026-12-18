@@ -34,9 +34,9 @@ tooling, and a page is open to requests other sites make for it.
 - Login keeps a session in the gateway (ADR 0007); the cross-site guard and
   the CSP stay as they are, so logout leaves for the issuer through `HX-Redirect`.
 
-## Addition (proposed, 2026-12-16): the page's JavaScript is tested with Node
+## Addition (2026-12-16): the page's JavaScript is tested with Node
 
-Status: Proposed.
+Status: Accepted, 2026-12-18.
 
 - **Why.** The page's own scripts had no tests. Presses in the logged-in game
   are batched and sent with a keepalive request when the page is closed or

@@ -120,7 +120,7 @@ open and says logs already have the shape Cloud Logging reads.
   more than before: every error and every slow trace. Log lines say
   `trace_sampled` for every trace, so a line can link to a dropped trace.
 
-## Addition (proposed, 2026-12-11): alert rules as Cloud Monitoring alert policies
+## Addition (2026-12-11): alert rules as Cloud Monitoring alert policies
 
 - **Why.** The decision above says OpenTofu applies the alert rules, but not
   how, nor who is told when one fires.
@@ -143,12 +143,10 @@ open and says logs already have the shape Cloud Logging reads.
   receiver configuration in the cluster, for metrics the collector does not
   scrape that way.
 
-## Addition (proposed, 2026-12-16): a target per route group
+## Addition (2026-12-16): a target per route group
 
-Status of this section: Proposed. The rest of this record is accepted; this
-part is not decided until a person accepts it. The groups and numbers below
-are a proposal, made from the code and ten days of the hosted copy's
-metrics.
+Status of this section: Accepted, 2026-12-18. The groups and numbers below
+were made from the code and ten days of the hosted copy's metrics.
 
 - **Why.** The decision above leaves a target per route open
   ([B-22](../backlog.md)). `ServerErrorShareHigh` fires on 5 % of 5xx in
