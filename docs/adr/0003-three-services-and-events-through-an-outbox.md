@@ -68,7 +68,7 @@ ADR 0008 adds `game` and ADR 0010 adds `config`, joined the same way.
   are not logged. In `calculate` and `config` the outbox-age gauge shows a
   row that keeps waiting.
 
-## Addition (proposed, 2026-12-11): event ids are kept 120 days after their last delivery
+## Addition (2026-12-11): event ids are kept 120 days after their last delivery
 
 - **Why.** `history.processed_events` and `game.processed_events` were never
   deleted, so they grew with every calculation.

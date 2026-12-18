@@ -360,7 +360,7 @@
       "id": 7,
       "type": "stat",
       "title": "Requests without a 5xx by route group, 28 days",
-      "description": "At the gateway, per route group of ADR 0012 (proposed 2026-12-16). Targets: pages 99.9 %, login 99 %, the rest 99.5 %. A 4xx counts as good.",
+      "description": "At the gateway, per route group of ADR 0012 (addition of 2026-12-16). Targets: pages 99.9 %, login 99 %, the rest 99.5 %. A 4xx counts as good.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
