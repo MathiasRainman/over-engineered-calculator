@@ -80,3 +80,8 @@ func notReady(ctx context.Context, detail string) deadletterapi.GetReadyzRespons
 	return deadletterapi.GetReadyz503ApplicationProblemPlusJSONResponse(
 		api.NewProblem(ctx, http.StatusServiceUnavailable, detail))
 }
+
+func removeUnauthorized(ctx context.Context) deadletterapi.RemoveMyDeadLettersResponseObject {
+	ref := refusal{http.StatusUnauthorized, api.NewProblem(ctx, http.StatusUnauthorized, "log in to remove your dead letters")}
+	return deadletterapi.RemoveMyDeadLetters401ApplicationProblemPlusJSONResponse{UnauthorizedApplicationProblemPlusJSONResponse: ref.unauthorized()}
+}

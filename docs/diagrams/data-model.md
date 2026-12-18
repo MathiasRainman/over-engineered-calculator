@@ -11,7 +11,7 @@ up to a minute (`attempts`, `retry_at`) while later rows go.
 
 The web page's sign-in state. A login row lives from the redirect to the
 callback; a session row holds the sealed tokens. Expired logins and sessions
-are swept every minute.
+are swept every minute. Removing a user's data deletes all their sessions.
 
 ```mermaid
 erDiagram
@@ -86,7 +86,10 @@ erDiagram
 The player's state, the achievements earned and the events already paid. An
 event id, its bonus and its achievements commit in one transaction. Event ids
 are deleted 120 days after their last delivery. Magnitude values are a
-mantissa and an exponent column each.
+mantissa and an exponent column each. A removal deletes the player (the
+achievements go with it) and raises the user's `removals` watermark in the same
+transaction; the consumer pays no event for a calculation made at or before it,
+and the next visit starts a new player.
 
 ```mermaid
 erDiagram
@@ -119,6 +122,10 @@ erDiagram
   GAME_PROCESSED["game.processed_events"] {
     uuid event_id PK
     timestamptz processed_at
+  }
+  REMOVAL["game.removals"] {
+    text user_id PK "the token's sub"
+    timestamptz removed_at "the watermark"
   }
 ```
 
@@ -158,7 +165,10 @@ erDiagram
 What history and game gave up on. A message is stored once per source
 subscription. A replay marks the message and writes its outbox row in one
 transaction. Dead letters are deleted 30 days after a replay, or 90 days after
-arrival when never replayed.
+arrival when never replayed. A user's removal deletes the messages, in either status,
+and the waiting outbox rows whose payload carries their `user_id`, read by the
+function `deadletter.payload_user_id(payload)`. A payload that is not a JSON
+object with a string `user_id` matches no one and stays.
 
 ```mermaid
 erDiagram

@@ -1,4 +1,4 @@
-// Package gateway serves the public API by calling the calculate, history and game services.
+// Package gateway serves the public API by calling the calculate, history and game services, and deadletter to remove a user's data.
 package gateway
 
 import (
@@ -12,6 +12,7 @@ import (
 
 	"github.com/MathiasRainman/over-engineered-calculator/api"
 	"github.com/MathiasRainman/over-engineered-calculator/api/calculateapi"
+	"github.com/MathiasRainman/over-engineered-calculator/api/deadletterapi"
 	"github.com/MathiasRainman/over-engineered-calculator/api/gameapi"
 	"github.com/MathiasRainman/over-engineered-calculator/api/historyapi"
 	"github.com/MathiasRainman/over-engineered-calculator/internal/platform/auth"
@@ -20,11 +21,13 @@ import (
 
 // Gateway implements the public contract with the services' clients.
 type Gateway struct {
-	calc   *calculateapi.ClientWithResponses
-	hist   *historyapi.ClientWithResponses
-	game   *gameapi.ClientWithResponses
-	db     pinger
-	logger *slog.Logger
+	calc     *calculateapi.ClientWithResponses
+	hist     *historyapi.ClientWithResponses
+	game     *gameapi.ClientWithResponses
+	dl       *deadletterapi.ClientWithResponses
+	sessions sessionStore
+	db       pinger
+	logger   *slog.Logger
 }
 
 // pinger is the gateway's own database, which holds the web sessions.

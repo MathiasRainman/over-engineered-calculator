@@ -21,14 +21,14 @@ another machine.
 
 | Service | Does | Keeps |
 | --- | --- | --- |
-| `gateway` | Serves the public API (`api/openapi.yaml`), Swagger UI at `/docs/` and the web page. Calls `calculate`, `history` and `game`. | Schema `gateway`: web sessions and logins in progress. |
+| `gateway` | Serves the public API (`api/openapi.yaml`), Swagger UI at `/docs/` and the web page. Calls `calculate`, `history` and `game`, and `deadletter` for the dead-letters page and a user's removal. | Schema `gateway`: web sessions and logins in progress. |
 | `calculate` | Evaluates expressions with `internal/expr`. Stores a `CalculationPerformed` event in its outbox; its relay publishes it. | Schema `calculate`: the outbox. |
 | `history` | Consumes the events. Lists, gets and clears entries. | Schema `history`: entries, processed event ids and each user's clear watermark. |
-| `game` | Keeps each logged-in player's idle game ([ADR 0008](adr/0008-a-game-service-that-keeps-the-score.md)): settles production, takes presses, purchases and refactors, credits a bonus and achievements for each calculation from its own subscription, ranks a leaderboard. Amounts through `magnitude` as WebAssembly. | Schema `game`: players, owned operators, upgrades, achievements and processed event ids. |
+| `game` | Keeps each logged-in player's idle game ([ADR 0008](adr/0008-a-game-service-that-keeps-the-score.md)): settles production, takes presses, purchases and refactors, credits a bonus and achievements for each calculation from its own subscription, ranks a leaderboard. Amounts through `magnitude` as WebAssembly. | Schema `game`: players, owned operators, upgrades, achievements, processed event ids and each user's removal watermark. |
 | `config` | Serves the runtime settings and stores changes; its relay publishes `ConfigChanged`. Not behind the gateway. | Schema `config`: current values, the change log and the outbox. |
-| `deadletter` | Stores the messages history and game gave up on, lists them to an operator and replays one ([ADR 0011](adr/0011-a-dead-letter-service-for-messages-that-cannot-be-consumed.md)); its relay publishes a replay to the topic the message came from. Not behind the gateway. | Schema `deadletter`: the dead letters and the outbox. |
+| `deadletter` | Stores the messages history and game gave up on, lists them to an operator, replays one and removes those that carry a user's id at that user's request ([ADR 0011](adr/0011-a-dead-letter-service-for-messages-that-cannot-be-consumed.md)); its relay publishes a replay to the topic the message came from. Not behind the gateway. | Schema `deadletter`: the dead letters and the outbox. |
 
-The gateway calls `calculate`, `history` and `game` over HTTP/JSON, each through its
+The gateway calls `calculate`, `history`, `game` and `deadletter` over HTTP/JSON, each through its
 own contract and generated client ([ADR 0002](adr/0002-contract-first-http-apis-with-generated-code.md)).
 `calculate` reaches `history` only through Pub/Sub
 ([ADR 0003](adr/0003-three-services-and-events-through-an-outbox.md)).
@@ -61,7 +61,8 @@ No service imports another's packages.
 5. For a logged-in user, `game` receives the same event from
    `game-calculations` and, in one transaction, records the event id, settles
    the player, credits the bonus and any achievement. It acks and nacks as
-   `history` does, on its own.
+   `history` does, on its own. An event for a calculation made at or before the user's
+   removal pays nothing (outcome `removed`; see [Removing a user's data](#removing-a-users-data)).
 
    Both keep an event id 120 days after its last delivery, which is longer
    than a dead letter can wait for its replay, and delete older ids every
@@ -88,6 +89,8 @@ within a second.
   calculation made after the clear is recorded as usual. The consumer locks the
   watermark row, so a clear and an event for the same user take turns
   ([ADR 0003](adr/0003-three-services-and-events-through-an-outbox.md)).
+- `DELETE /v1/me/data` does the same for the game with `game.removals`; see
+  [Removing a user's data](#removing-a-users-data).
 - The web page shows the result at once and adds it to the top of the shown
   history from the same response. A reload shows what `history` has stored.
 
@@ -184,6 +187,11 @@ A message a consumer cannot handle is not acked and lost; it ends up in
 - The gateway does not route this API; its page `/dead-letters` (see
   [Web page](#web-page)) calls it with the user's token (ADR 0011, proposed
   addition of 2026-12-11).
+- `DELETE /v1/me/dead-letters` needs a signed-in user but not the role. It
+  deletes the stored messages, replayed or not, and the waiting outbox rows
+  whose payload is a JSON object with the caller's id as a string `user_id`; a
+  payload that cannot be read that way stays. It answers 204 and logs only
+  the counts. The gateway calls it when a user removes their data.
 - Every hour it deletes replayed rows 30 days after the replay and the rest
   90 days after they arrived.
 - Its log lines carry ids, type, source subscription, outcome and counts;
@@ -268,7 +276,8 @@ the page only shows and sends.
 
 - Public routes: `POST`, `GET` and `DELETE /v1/calculations`,
   `GET /v1/calculations/{id}`, the game's routes under `/v1/game`
-  (see [Game](#game)), `GET /healthz`, `GET /readyz`,
+  (see [Game](#game)), `DELETE /v1/me/data` (see
+  [Removing a user's data](#removing-a-users-data)), `GET /healthz`, `GET /readyz`,
   `GET /openapi.yaml`, `GET /docs/`.
 - Login ([ADR 0007](adr/0007-login-with-keycloak-checked-by-every-service.md)):
   every service checks the bearer token itself (issuer, audience
@@ -293,6 +302,33 @@ the page only shows and sends.
 - The history is paged newest first with an opaque keyset cursor over
   `(created_at, id)`. `limit` is 1 to 100, default 20. Keyset paging stays
   correct while rows are added, which offset paging does not.
+
+## Removing a user's data
+
+`DELETE /v1/me/data` removes everything the services hold about the caller
+([ADR 0003](adr/0003-three-services-and-events-through-an-outbox.md), proposed
+addition of 2026-12-16). It has no operator variant.
+
+- The gateway calls three services at once with the caller's token, and each
+  removes by the token's subject: `DELETE /v1/calculations` in `history`,
+  `DELETE /v1/game` in `game` and `DELETE /v1/me/dead-letters` in
+  `deadletter`. When all three answer 204 it deletes every web session of the
+  user and answers 204. Otherwise it answers 503; every step is idempotent, so
+  repeating the request finishes the job.
+- `game` deletes the player (achievements go with it, and so does the
+  leaderboard place) and moves the user's watermark in `game.removals` to now,
+  in one transaction. The consumer locks that row as `history` locks its
+  `clears` row; an event for a calculation made at or before the watermark is
+  recorded as processed and pays nothing (outcome `removed`). The next visit
+  starts a new player from zero.
+- `calculate` keeps nothing per user beyond the outbox row, which the relay
+  deletes once it is published.
+- What stays: the login account in Keycloak; the watermark rows in
+  `history.clears` and `game.removals` (a user id and a time); a config
+  writer's id in `config.changes` and on the `settings changed` log line; an
+  operator's id in `deadletter.messages.replayed_by`; and a message still in
+  Pub/Sub, until it is consumed or expires. A message that is dead-lettered
+  after the removal is stored until its retention or a repeated request.
 
 ## Calculator core
 
@@ -340,7 +376,8 @@ as where exactness was lost.
   `/web/game/purchases` and `/web/game/refactor`, `GET /web/game/leaderboard`,
   `GET /auth/login`, `GET /auth/callback`,
   `POST /auth/logout`, `GET /settings`, `POST /web/settings`,
-  `GET /dead-letters`, `POST /web/dead-letters/replay`.
+  `GET /dead-letters`, `POST /web/dead-letters/replay`, `GET /remove-my-data`,
+  `POST /web/me/data/remove`.
 - Login is the authorization code flow with PKCE and a nonce, as the
   confidential client `calculator-web`. The gateway keeps the session: the
   cookie holds a random id. The database row holds the id's hash and the
@@ -389,6 +426,11 @@ as where exactness was lost.
   bulk replay and swaps in the same page with a count of the outcomes and the
   outcome on each row. Without htmx, the same POST answers with the whole
   page. Below 600 px the table stacks into one card per dead letter.
+- A logged-in user sees "Remove my data" in the footer. It leads to
+  `/remove-my-data`, which lists what goes and what stays and asks for
+  confirmation with one button. The form posts to `POST /web/me/data/remove`
+  without a script; on success the browser lands on the front page logged out,
+  and on failure the same page says that trying again is safe.
 
 ## Storage
 
@@ -573,9 +615,10 @@ point is decided in the record it links to.
   clears them. A dead letter holds the whole message, for 30 days after a
   replay and 90 days otherwise
   ([ADR 0011](adr/0011-a-dead-letter-service-for-messages-that-cannot-be-consumed.md)).
-- **Erasure and encryption at rest.** Clearing the history removes the
-  entries; the player's game and a dead letter go when their time is up. There
-  is no per-user erasure ([B-28](backlog.md)). Encryption at rest is the
+- **Erasure and encryption at rest.** `DELETE /v1/me/data` and the page's
+  "Remove my data" remove the user's history, game and dead letters and end
+  their web sessions; what stays is listed under
+  [Removing a user's data](#removing-a-users-data). Encryption at rest is the
   provider's, with no key of our own.
 
 ## `magnitude`

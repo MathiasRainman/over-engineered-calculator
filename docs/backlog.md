@@ -62,9 +62,6 @@ also seen working there.
   setting kind and `Snapshot.Bool` arrive in the same change; see the
   proposal in [ADR 0010](adr/0010-a-config-service-and-one-way-for-settings-to-reach-services.md#addition-proposed-2026-12-03-feature-switches).
   **Needs a decision**: which feature.
-- **B-28 Removing everything about one user on request.** Today clearing the
-  history removes the entries; the player's game and the dead letters stay
-  until retention removes them.
 
 ### Design records and larger ideas
 
@@ -103,4 +100,6 @@ also seen working there.
 - B-26 A test harness for the page's JavaScript under `node --test`
   (`internal/web/jstest`); presses survive closing or hiding the page
   (ADR 0005).
+- B-28 Removing everything about one user: `DELETE /v1/me/data` and "Remove
+  my data" on the page; the ADR 0003 addition is proposed.
 - B-29 The gateway acceptance test serves the listener it opened.

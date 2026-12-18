@@ -643,6 +643,9 @@ type ServerInterface interface {
 	// RefactorGame Refactor; reset the run for a permanent production multiplier
 	// (POST /v1/game/refactor)
 	RefactorGame(w http.ResponseWriter, r *http.Request)
+	// RemoveMyData Remove everything the services hold about the caller
+	// (DELETE /v1/me/data)
+	RemoveMyData(w http.ResponseWriter, r *http.Request)
 }
 
 // ServerInterfaceWrapper converts contexts to parameters.
@@ -871,6 +874,20 @@ func (siw *ServerInterfaceWrapper) RefactorGame(w http.ResponseWriter, r *http.R
 	handler.ServeHTTP(w, r)
 }
 
+// RemoveMyData operation middleware
+func (siw *ServerInterfaceWrapper) RemoveMyData(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RemoveMyData(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 type UnescapedCookieParamError struct {
 	ParamName string
 	Err       error
@@ -1000,6 +1017,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/game/purchases", wrapper.BuyItem)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/game/refactor", wrapper.RefactorGame)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/game/leaderboard", wrapper.GetLeaderboard)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/v1/me/data", wrapper.RemoveMyData)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/healthz", wrapper.GetHealthz)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/readyz", wrapper.GetReadyz)
 
@@ -1981,6 +1999,72 @@ func (response RefactorGame503ApplicationProblemPlusJSONResponse) VisitRefactorG
 	return err
 }
 
+type RemoveMyDataRequestObject struct {
+}
+
+type RemoveMyDataResponseObject interface {
+	VisitRemoveMyDataResponse(w http.ResponseWriter) error
+}
+
+type RemoveMyData204Response struct {
+}
+
+func (response RemoveMyData204Response) VisitRemoveMyDataResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type RemoveMyData401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response RemoveMyData401ApplicationProblemPlusJSONResponse) VisitRemoveMyDataResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		w.Header().Set("WWW-Authenticate", fmt.Sprint(*response.Headers.WWWAuthenticate))
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RemoveMyData500ApplicationProblemPlusJSONResponse struct {
+	InternalErrorApplicationProblemPlusJSONResponse
+}
+
+func (response RemoveMyData500ApplicationProblemPlusJSONResponse) VisitRemoveMyDataResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RemoveMyData503ApplicationProblemPlusJSONResponse struct {
+	UnavailableApplicationProblemPlusJSONResponse
+}
+
+func (response RemoveMyData503ApplicationProblemPlusJSONResponse) VisitRemoveMyDataResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
 	// GetHealthz Liveness; the process is running
@@ -2016,6 +2100,9 @@ type StrictServerInterface interface {
 	// RefactorGame Refactor; reset the run for a permanent production multiplier
 	// (POST /v1/game/refactor)
 	RefactorGame(ctx context.Context, request RefactorGameRequestObject) (RefactorGameResponseObject, error)
+	// RemoveMyData Remove everything the services hold about the caller
+	// (DELETE /v1/me/data)
+	RemoveMyData(ctx context.Context, request RemoveMyDataRequestObject) (RemoveMyDataResponseObject, error)
 }
 
 type StrictHandlerFunc func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error)
@@ -2341,6 +2428,30 @@ func (sh *strictHandler) RefactorGame(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(RefactorGameResponseObject); ok {
 		if err := validResponse.VisitRefactorGameResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RemoveMyData operation middleware
+func (sh *strictHandler) RemoveMyData(w http.ResponseWriter, r *http.Request) {
+	var request RemoveMyDataRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.RemoveMyData(ctx, request.(RemoveMyDataRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RemoveMyData")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RemoveMyDataResponseObject); ok {
+		if err := validResponse.VisitRemoveMyDataResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

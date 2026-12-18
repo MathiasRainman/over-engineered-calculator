@@ -11,7 +11,8 @@ info:
     topic, `<subscription>-dead`, after its fifth failed delivery. An
     operator lists them and replays one, or many at once, to the topic each
     came from. Every operation on them needs a token whose user has the
-    realm role `deadletter-operator`.
+    realm role `deadletter-operator`, except `removeMyDeadLetters`: any
+    signed-in user removes the dead letters that carry their own user id.
 
     The list holds metadata only, never the payload: the payload holds the
     expression and the user id. Pub/Sub does not forward the consumer's
@@ -161,6 +162,30 @@ paths:
             application/problem+json:
               schema:
                 $ref: '../openapi.yaml#/components/schemas/Problem'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /v1/me/dead-letters:
+    delete:
+      operationId: removeMyDeadLetters
+      tags: [dead-letters]
+      security:
+        - bearer: []
+      summary: Remove the dead letters that carry the caller's user id
+      description: |
+        Deletes every stored dead letter, `dead` or `replayed`, whose payload
+        is a JSON object with the string `user_id` of the caller, and every
+        replay of one still waiting in the outbox, in one transaction. A
+        payload that is not such an object is left alone. Needs a signed-in
+        user but no role; the user id comes from the token, never from the
+        request. Removing again changes nothing and answers 204 too. The
+        payloads are never returned or logged.
+      responses:
+        '204':
+          description: The caller's dead letters are gone, or there were none.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '500':
           $ref: '#/components/responses/InternalError'
         '503':

@@ -204,8 +204,9 @@ only, in review.
   poll reads the dead-letter gauges: the rows with status `dead` and the age
   of the oldest, 0 when there are none.
 - `outcome` is `recorded` or `credited`, `duplicate`, `cleared` (`history` only:
-  the event is for a calculation the user has since cleared), `rejected` or
-  `failed`;
+  the event is for a calculation the user has since cleared), `removed`
+  (`game` only: the event is for a calculation made before the user removed
+  their data), `rejected` or `failed`;
   for `deadletter` it is `stored`, `duplicate` or `failed`.
 - The delivery attempt is recorded only where the subscription has a
   dead-letter policy, so Pub/Sub counts.

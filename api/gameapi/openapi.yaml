@@ -39,6 +39,27 @@ paths:
           $ref: '#/components/responses/InternalError'
         '503':
           $ref: '#/components/responses/Unavailable'
+    delete:
+      operationId: removeGame
+      tags: [game]
+      security:
+        - bearer: []
+      summary: Remove the caller's game
+      description: |
+        Deletes the caller's player and achievements, so they leave the
+        leaderboard, and moves their watermark to now: an event for a
+        calculation made before it pays nothing and makes no player. Opening
+        the game afterwards starts a new player from zero. Repeating it is
+        safe.
+      responses:
+        '204':
+          description: The caller has no game.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
   /v1/game/presses:
     post:
       operationId: pressEquals

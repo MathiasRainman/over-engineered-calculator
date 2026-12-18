@@ -18,7 +18,8 @@ info:
     Calculating is open to anyone. The history needs login: send an access
     token of the issuer as `Authorization: Bearer <token>`. A token that is
     not valid is a 401 on every route; a missing one only where login is
-    needed. Each user sees and clears only their own history.
+    needed. Each user sees and clears only their own history, and can remove
+    everything the services hold about them with `DELETE /v1/me/data`.
 
     The idle game "Carry the One" keeps its score on the server for
     logged-in players (ADR 0008). Every game route needs login. Game amounts
@@ -31,6 +32,8 @@ tags:
     description: Evaluate expressions and read the history.
   - name: game
     description: The idle game's state, purchases and leaderboard.
+  - name: me
+    description: The caller's own data.
   - name: health
     description: Liveness and readiness probes.
 paths:
@@ -356,6 +359,33 @@ paths:
                 $ref: '#/components/schemas/Leaderboard'
         '400':
           $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /v1/me/data:
+    delete:
+      operationId: removeMyData
+      tags: [me]
+      security:
+        - bearer: []
+      summary: Remove everything the services hold about the caller
+      description: |
+        Removes the caller's history, game and leaderboard place, and the
+        dead letters that carry their user id, then ends all their web
+        sessions. Each service removes by the user of the token, never by
+        an id in the request. A 204 means every part is gone. A 503 means
+        some part may be left; every part is safe to repeat, so sending the
+        request again finishes the job. The login account itself stays.
+
+        A calculation made before the removal whose event is still on its
+        way is not recorded afterwards; one made after it starts a new
+        history and game.
+      responses:
+        '204':
+          description: Everything the services held about the caller is gone.
         '401':
           $ref: '#/components/responses/Unauthorized'
         '500':

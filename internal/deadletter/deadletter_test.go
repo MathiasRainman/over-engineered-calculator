@@ -393,3 +393,77 @@ func TestBulkReplayRefused(test *testing.T) {
 		test.Errorf("no role: %T", resp)
 	}
 }
+
+// A signed-in user without the operator role removes the dead letters that
+// carry their user id, dead and replayed, and the replays still waiting.
+// Another user's and those whose payload does not parse stay.
+func TestRemoveMyDeadLetters(test *testing.T) {
+	pool := migratedPool(test)
+	var logs bytes.Buffer
+	svc := New(pool, slog.New(slog.NewJSONHandler(&logs, nil)))
+	mine := []byte(`{"user_id":"u-2","expression":"secret-expression"}`)
+	kept := map[string][]byte{
+		"theirs":       []byte(`{"user_id":"u-3","expression":"1"}`),
+		"not-json":     []byte(`u-2 {"user_id":"u-2"`),
+		"bad-utf8":     append([]byte(`{"user_id":"u-2","x":"`), 0xff, '"', '}'),
+		"nul":          []byte(`{"user_id":"u-2","x":"\u0000"}`),
+		"number-id":    []byte(`{"user_id":2}`),
+		"array":        []byte(`["u-2"]`),
+		"nested-owner": []byte(`{"owner":{"user_id":"u-2"}}`),
+	}
+	store := func(messageID string, data []byte) {
+		test.Helper()
+		if outcome, err := svc.store(test.Context(), events.HistorySubscription, events.Topic, messageID, nil, nil, time.Now(), data); err != nil || outcome != outcomeStored {
+			test.Fatalf("store %s: %s %v", messageID, outcome, err)
+		}
+	}
+	for _, messageID := range []string{"mine-dead", "mine-replayed", "mine-waiting"} {
+		store(messageID, mine)
+	}
+	for messageID, data := range kept {
+		store(messageID, data)
+	}
+	// One replay already published, one still in the outbox; one replay of another user waits too.
+	if _, err := pool.Exec(test.Context(), `
+		UPDATE deadletter.messages SET status = 'replayed', replayed_at = now(), replayed_by = 'u-op' WHERE message_id IN ('mine-replayed', 'mine-waiting', 'theirs');
+		INSERT INTO deadletter.outbox (id, topic, event_id, type, payload, traceparent)
+		SELECT gen_random_uuid(), source_topic, event_id, type, payload, traceparent FROM deadletter.messages WHERE message_id IN ('mine-waiting', 'theirs')`); err != nil {
+		test.Fatal(err)
+	}
+
+	ctx := auth.WithUser(test.Context(), plainUser)
+	for range 2 {
+		res, err := svc.RemoveMyDeadLetters(ctx, deadletterapi.RemoveMyDeadLettersRequestObject{})
+		if _, ok := res.(deadletterapi.RemoveMyDeadLetters204Response); !ok || err != nil {
+			test.Fatalf("remove: %#v %v", res, err)
+		}
+	}
+	var left []string
+	rows, err := pool.Query(test.Context(), `SELECT message_id FROM deadletter.messages ORDER BY message_id`)
+	if err != nil {
+		test.Fatal(err)
+	}
+	for rows.Next() {
+		var messageID string
+		if err := rows.Scan(&messageID); err != nil {
+			test.Fatal(err)
+		}
+		left = append(left, messageID)
+	}
+	if want := "array,bad-utf8,nested-owner,not-json,nul,number-id,theirs"; strings.Join(left, ",") != want {
+		test.Errorf("left %v, want %s", left, want)
+	}
+	var outbox []byte
+	var waiting int
+	if err := pool.QueryRow(test.Context(), `SELECT count(*), min(payload) FROM deadletter.outbox`).Scan(&waiting, &outbox); err != nil || waiting != 1 || !bytes.Equal(outbox, kept["theirs"]) {
+		test.Errorf("outbox: %d rows, %s, %v; want only the other user's", waiting, outbox, err)
+	}
+	if strings.Contains(logs.String(), "secret-expression") {
+		test.Errorf("a payload was logged: %s", logs.String())
+	}
+
+	anonymous, err := svc.RemoveMyDeadLetters(test.Context(), deadletterapi.RemoveMyDeadLettersRequestObject{})
+	if got, ok := anonymous.(deadletterapi.RemoveMyDeadLetters401ApplicationProblemPlusJSONResponse); !ok || err != nil || *got.Headers.WWWAuthenticate != "Bearer" {
+		test.Errorf("anonymous: %#v %v", anonymous, err)
+	}
+}

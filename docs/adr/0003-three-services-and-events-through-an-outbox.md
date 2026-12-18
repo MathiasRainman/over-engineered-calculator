@@ -91,3 +91,74 @@ ADR 0008 adds `game` and ADR 0010 adds `config`, joined the same way.
 - **Consequence.** The retention is a constant, as the dead-letter retention
   is, not a runtime setting. Raising the dead-letter retention or a
   subscription's message retention past it means raising it too.
+
+## Addition (proposed, 2026-12-16): removing everything about one user
+
+Status of this section: Proposed. The rest of this record is accepted; this
+part is not decided until a person accepts it.
+
+- **Why.** B-28: a user should be able to have everything the services hold
+  about them removed. Clearing the history left the player's game and the
+  dead letters that carry the user's calculations.
+- **Who.** The caller removes their own data only: `DELETE /v1/me/data` on
+  the gateway, and "Remove my data" on the web page with a confirmation
+  step. There is no route that removes another user's data.
+- **How.** The gateway calls `history`, `game` and `deadletter` at once,
+  each with the caller's own token. Each service removes by the token's
+  subject, never by an id in the request, and each step is idempotent. The
+  answer is 204 only when every service answered 204; then the gateway
+  deletes all the user's web sessions. Otherwise it answers 503, and
+  repeating the request is safe and finishes the job.
+- **history.** The existing clear: the entries go and the `history.clears`
+  watermark moves to now.
+- **game.** `DELETE /v1/game` deletes the player row, and with it the
+  achievements and the leaderboard place, and moves a new watermark in
+  `game.removals` to now, in one transaction. The consumer locks the row
+  `FOR SHARE` as `history` does, so an event for a calculation made at or
+  before the removal pays nothing (outcome `removed`). Opening the game
+  afterwards starts a new player from zero.
+- **deadletter.** `DELETE /v1/me/dead-letters` needs a signed-in caller but
+  not the role `deadletter-operator`. It deletes the stored messages, in
+  status `dead` and `replayed` alike, and the waiting rows in
+  `deadletter.outbox`, whose payload is a JSON object with the caller's id
+  as the string `user_id`. A payload that cannot be read that way (not UTF-8,
+  not JSON, another shape) matches no one and stays. It never returns or
+  logs a payload; it logs the two counts.
+- **calculate** keeps nothing per user beyond the outbox row, which the relay
+  deletes once the event is published.
+- **The web page.** The form posts without a script and lands on the
+  signed-out front page. The page's CSP allows form posts only to its own
+  origin, so the removal does not pass through the issuer's end-session
+  endpoint as logout does: the login server's own session stays until it
+  times out (30 minutes idle, 10 hours at most, `keycloak/realm.json`), and
+  "Log in" within that time signs the user in again without a password.
+- **What stays, and for how long.**
+  - The account in Keycloak. Removing it is the login server's business, and
+    the user can log in again to an empty history and a new game.
+  - The watermark rows in `history.clears` and `game.removals`: an opaque
+    user id and a time. Nothing deletes them; they keep a late event from
+    bringing the data back.
+  - A config writer's id in `config.changes.changed_by` and on the
+    `settings changed` log line, and an operator's id in
+    `deadletter.messages.replayed_by`, until that dead letter's retention.
+    Both belong to other records than the user's own data.
+  - Log lines that carry a user id: only the `settings changed` line above.
+    No other line and no span carries one (`docs/handbook/observability.md`).
+    In the cloud the lines are kept by Cloud Logging's default retention;
+    locally by the `grafana/otel-lgtm` image's Loki default. No file sets
+    either.
+  - Pub/Sub messages that carry the user id, until they are consumed or
+    expire. The `calculations` subscriptions and the dead-letter
+    subscriptions set no `message_retention_duration`
+    (`deploy/tofu/pubsub.tf`), so the cloud default applies.
+  - A message dead-lettered after the removal, until its retention (30 days
+    after a replay, 90 days otherwise, ADR 0011) or a repeated request.
+- **Alternatives looked at.** An operator route that removes any user: a
+  second, more powerful door, and the user can do it themselves. An
+  asynchronous removal through an event: needs a new topic and a status to
+  poll, where three calls answer within a request. Removing by an id in the
+  request: lets a mistake or a forged id remove someone else's data.
+- **Consequences.** The public API gains `DELETE /v1/me/data`, `game` gains
+  `DELETE /v1/game` and a third watermark-style table, and `deadletter`
+  gains a route that any signed-in user may call. A partial failure leaves
+  some parts removed; the 503 says so and repeating completes it.

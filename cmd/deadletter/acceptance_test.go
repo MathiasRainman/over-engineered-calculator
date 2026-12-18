@@ -473,3 +473,31 @@ func TestAcceptanceBulkReplay(test *testing.T) {
 		test.Errorf("logs hold the payload or the token: %s", logs)
 	}
 }
+
+// Any signed-in user removes the dead letters that carry their user id,
+// without the operator role; the others stay.
+func TestAcceptanceRemoveMyDeadLetters(test *testing.T) {
+	rig := newHarness(test)
+	if err := rig.start(); err != nil {
+		test.Fatal(err)
+	}
+	topic := events.DeadLetterTopic(events.HistorySubscription)
+	attrs := events.Attributes(uuid.NewV7(), events.TypeCalculationPerformed)
+	rig.deadLetter(topic, attrs, []byte(`{"user_id":"user-2","expression":"1+1"}`))
+	rig.deadLetter(topic, attrs, []byte(`{"user_id":"user-3","expression":"1+1"}`))
+	rig.deadLetter(topic, attrs, poison)
+	if status, _ := rig.do("", "DELETE", "/v1/me/dead-letters"); status != 401 {
+		test.Errorf("without a token: %d", status)
+	}
+	plain := rig.iss.Token(test, "user-2", "other")
+	if status, body := rig.do(plain, "DELETE", "/v1/me/dead-letters"); status != 204 {
+		test.Fatalf("remove: %d %v", status, body)
+	}
+	operator := rig.iss.TokenWithRoles(test, "user-op", "demo", deadletter.OperatorRole)
+	if status, page := rig.do(operator, "GET", "/v1/dead-letters"); status != 200 || len(page["items"].([]any)) != 2 {
+		test.Errorf("after removal: %d %v, want 2 left", status, page)
+	}
+	if strings.Contains(rig.logs.String(), "1+1") {
+		test.Errorf("a payload was logged: %s", rig.logs.String())
+	}
+}

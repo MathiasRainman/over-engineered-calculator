@@ -1,5 +1,5 @@
 // Command gateway serves the public API and the web pages by calling calculate, history and game,
-// and config for the settings page.
+// and config for the settings page and deadletter for the dead-letters page and removing a user's data.
 package main
 
 import (
@@ -128,8 +128,10 @@ func run(ctx context.Context, cfg config, logger *slog.Logger, ready func(net.Ad
 	}
 
 	mux := http.NewServeMux()
-	api.Register(mux, gateway.New(calc, hist, game, pool, logger), logger)
-	web.NewHandler(calc, hist, game, sessions, logger).WithSettings(cfgClient).WithDeadLetters(dlClient).WithRuntime(runtime).Register(mux)
+	// Removing a user's data fans out with their token and ends their sessions.
+	gate := gateway.New(calc, hist, game, pool, logger).WithRemoval(dlClient, sessions)
+	api.Register(mux, gate, logger)
+	web.NewHandler(calc, hist, game, sessions, logger).WithSettings(cfgClient).WithDeadLetters(dlClient).WithRemover(gate).WithRuntime(runtime).Register(mux)
 	mux.Handle("/", httpserver.Fallback(mux))
 	route := func(req *http.Request) string {
 		_, pattern := mux.Handler(req)

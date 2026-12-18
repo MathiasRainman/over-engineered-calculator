@@ -91,6 +91,19 @@ func (svc *Service) GetGame(ctx context.Context, _ gameapi.GetGameRequestObject)
 	return gameapi.GetGame200JSONResponse(st), nil
 }
 
+// RemoveGame deletes the caller's player and achievements and moves their
+// watermark, so a late event for an earlier calculation pays nothing.
+func (svc *Service) RemoveGame(ctx context.Context, _ gameapi.RemoveGameRequestObject) (gameapi.RemoveGameResponseObject, error) {
+	user, ok := auth.UserFrom(ctx)
+	if !ok {
+		return gameapi.RemoveGame401ApplicationProblemPlusJSONResponse{UnauthorizedApplicationProblemPlusJSONResponse: unauthorized(ctx)}, nil
+	}
+	if err := svc.remove(ctx, user.ID); err != nil {
+		return nil, fmt.Errorf("remove game: %w", err)
+	}
+	return gameapi.RemoveGame204Response{}, nil
+}
+
 // PressEquals records a batch of presses.
 func (svc *Service) PressEquals(ctx context.Context, req gameapi.PressEqualsRequestObject) (gameapi.PressEqualsResponseObject, error) {
 	user, ok := auth.UserFrom(ctx)

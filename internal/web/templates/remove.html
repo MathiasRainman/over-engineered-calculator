@@ -1,0 +1,41 @@
+{{template "top" .}}
+  <section class="section remove-page" id="remove-page" aria-labelledby="remove-title">
+    <div class="wrap">
+      <header class="section-head">
+        <p class="eyebrow">Your data</p>
+        <h1 id="remove-title">Remove my data</h1>
+        <p>Remove everything the calculator holds about you. It cannot be undone.</p>
+      </header>
+      {{- if .Problem}}
+      <p class="remove-problem" role="alert">{{.Problem}}</p>
+      {{- end}}
+      {{- if .User}}
+      <div class="remove-what">
+        <div>
+          <h2>What goes</h2>
+          <ul>
+            <li>Your history: every calculation you made while logged in.</li>
+            <li>Your game: digits, purchases, achievements and your place on the leaderboard.</li>
+            <li>Stored copies of your calculations that a service could not handle.</li>
+            <li>Your login to the calculator on every browser.</li>
+          </ul>
+        </div>
+        <div>
+          <h2>What stays</h2>
+          <ul>
+            <li>Your account at the login server, and its own session: until that ends, "Log in" may not ask for your password. Logging in again starts an empty history and a new game.</li>
+            <li>Your user id with the time of the removal, so a calculation still on its way does not come back.</li>
+            <li>If you may change settings: your user id on each change you made, in the settings history and its log line.</li>
+          </ul>
+        </div>
+      </div>
+      <form class="remove-form" method="post" action="/web/me/data/remove">
+        <button type="submit" class="remove-confirm">Remove my data</button>
+        <a href="/">Cancel</a>
+      </form>
+      {{- else}}
+      <p><a href="/auth/login">Log in</a> to remove your data.</p>
+      {{- end}}
+    </div>
+  </section>
+{{template "bottom" .}}

@@ -49,13 +49,15 @@ func TestHandlersNeedAUser(test *testing.T) {
 	buy, _ := svc.BuyItem(ctx, gameapi.BuyItemRequestObject{Body: &api.PurchaseRequest{Kind: api.Operator, Id: "add"}})
 	ref, _ := svc.RefactorGame(ctx, gameapi.RefactorGameRequestObject{})
 	board, _ := svc.GetLeaderboard(ctx, gameapi.GetLeaderboardRequestObject{})
+	removed, _ := svc.RemoveGame(ctx, gameapi.RemoveGameRequestObject{})
 	_, ok1 := get.(gameapi.GetGame401ApplicationProblemPlusJSONResponse)
 	_, ok2 := press.(gameapi.PressEquals401ApplicationProblemPlusJSONResponse)
 	_, ok3 := buy.(gameapi.BuyItem401ApplicationProblemPlusJSONResponse)
 	_, ok4 := ref.(gameapi.RefactorGame401ApplicationProblemPlusJSONResponse)
 	_, ok5 := board.(gameapi.GetLeaderboard401ApplicationProblemPlusJSONResponse)
-	if !ok1 || !ok2 || !ok3 || !ok4 || !ok5 {
-		test.Errorf("got %T %T %T %T %T; want 401s", get, press, buy, ref, board)
+	_, ok6 := removed.(gameapi.RemoveGame401ApplicationProblemPlusJSONResponse)
+	if !ok1 || !ok2 || !ok3 || !ok4 || !ok5 || !ok6 {
+		test.Errorf("got %T %T %T %T %T %T; want 401s", get, press, buy, ref, board, removed)
 	}
 }
 
@@ -445,5 +447,79 @@ func TestCreditAllowance(test *testing.T) {
 	}
 	if bal := balance(user("u3", "cy"), test, svc); bal.Mantissa != 6.5 || bal.Exponent != 2 {
 		test.Errorf("5 s later: %+v, want 650", bal)
+	}
+}
+
+// eventAt is event for a calculation made at created.
+func eventAt(userID, result string, created time.Time) (map[string]string, []byte) {
+	attrs, _ := event(userID, result)
+	data, err := events.Encode(events.CalculationPerformed{
+		ID: uuid.NewV7(), UserID: userID, Expression: result, Canonical: result, Result: result,
+		Exact: true, AngleUnit: "radians", Precision: 20, CreatedAt: created,
+	})
+	if err != nil {
+		panic(err)
+	}
+	return attrs, data
+}
+
+// A removal deletes the player and their achievements, takes them off the
+// leaderboard, and holds against a late event for an earlier calculation.
+func TestRemoveGame(test *testing.T) {
+	svc, _ := newService(test)
+	ctx := user("u1", "ada")
+	attrs, data := event("u1", "42")
+	if _, err := svc.credit(context.Background(), attrs, data); err != nil {
+		test.Fatal(err)
+	}
+	if _, err := svc.GetGame(ctx, gameapi.GetGameRequestObject{}); err != nil {
+		test.Fatal(err)
+	}
+	// Twice: a repeat is safe.
+	for range 2 {
+		res, err := svc.RemoveGame(ctx, gameapi.RemoveGameRequestObject{})
+		if _, ok := res.(gameapi.RemoveGame204Response); !ok || err != nil {
+			test.Fatalf("remove: %T %v", res, err)
+		}
+	}
+	var players, achievements int
+	if err := svc.pool.QueryRow(context.Background(),
+		`SELECT (SELECT count(*) FROM game.players WHERE user_id = 'u1'), (SELECT count(*) FROM game.achievements WHERE user_id = 'u1')`).Scan(&players, &achievements); err != nil {
+		test.Fatal(err)
+	}
+	if players != 0 || achievements != 0 {
+		test.Fatalf("after removal: %d players, %d achievements", players, achievements)
+	}
+	board, err := svc.GetLeaderboard(user("u2", "bo"), gameapi.GetLeaderboardRequestObject{})
+	if err != nil {
+		test.Fatal(err)
+	}
+	if entries := board.(gameapi.GetLeaderboard200JSONResponse).Entries; len(entries) != 0 {
+		test.Errorf("leaderboard after removal: %+v", entries)
+	}
+
+	// An event for a calculation made before the removal, first delivered now.
+	attrs, data = event("u1", "7")
+	if got, err := svc.credit(context.Background(), attrs, data); got != outcomeRemoved || err != nil {
+		test.Fatalf("late event: %s %v, want %s", got, err, outcomeRemoved)
+	}
+	if err := svc.pool.QueryRow(context.Background(), `SELECT count(*) FROM game.players WHERE user_id = 'u1'`).Scan(&players); err != nil {
+		test.Fatal(err)
+	}
+	if players != 0 {
+		test.Fatal("a late event made the player again")
+	}
+
+	// Opening the game starts from zero; a later calculation counts again.
+	res, err := svc.GetGame(ctx, gameapi.GetGameRequestObject{})
+	if err != nil {
+		test.Fatal(err)
+	}
+	if st := api.GameState(res.(gameapi.GetGame200JSONResponse)); st.Calculations != 0 || st.Balance.Mantissa != 0 || len(st.Achievements) != 0 {
+		test.Errorf("new game after removal: %+v", st)
+	}
+	attrs, data = eventAt("u1", "7", time.Now().Add(time.Minute))
+	if got, err := svc.credit(context.Background(), attrs, data); got != outcomeCredited || err != nil {
+		test.Errorf("event after removal: %s %v", got, err)
 	}
 }
